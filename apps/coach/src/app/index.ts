@@ -2,7 +2,9 @@
  * Coach composition root (Phase 4). Electron-free so the whole flow is testable in Node:
  * electron-main.ts passes a CoachSession channel and a BrowserWindow viewer; tests pass fakes.
  */
-import type { CoachConfig } from "@vaim-coach/contracts";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+import type { CoachConfig, PanelState } from "@vaim-coach/contracts";
 import type { ParserPack } from "@vaim-coach/replay";
 import { ingestExport } from "@vaim-coach/replay";
 import { startCoachData, type CoachData } from "../api/index.js";
@@ -12,10 +14,13 @@ import { resolvePaths, type CoachPaths } from "../db/paths.js";
 import type { CoachSession } from "../launcher/session.js";
 import { MinimapStore } from "../viewer/minimaps.js";
 import { ViewerService, type ViewerWindow } from "../viewer/service.js";
+import { agentNames } from "./agents.js";
 import { createAnalyzer, type MatchLoader } from "./analyzer.js";
-import { CoachController, type UpdateStatus } from "./controller.js";
+import { CoachController } from "./controller.js";
 import { createServices, type PageChannel } from "./services.js";
-import { loadConfig, loadIdentity, loadParserPack } from "./settings.js";
+import { detectMe } from "./identity-detect.js";
+import { ParserUpdater } from "./parser-updater.js";
+import { loadConfig, loadIdentity, loadParserPack, saveIdentity } from "./settings.js";
 import { createViewerSource } from "./viewer-source.js";
 
 export interface StartCoachOptions {
@@ -29,7 +34,10 @@ export interface StartCoachOptions {
   workerUrl?: URL;
   /** null disables minimaps (tests, offline). Default: valorant-api.com, cached in <home>/maps. */
   minimaps?: MinimapStore | null;
-  updates?: UpdateStatus;
+  /** Coach's own updater (electron-updater in the packaged app). */
+  coachUpdates?: { status(): PanelState["update"]["coach"]; check(): Promise<void> };
+  /** Parser pack auto-install. Default: from this repo's published releases; null disables (tests). */
+  parser?: ParserUpdater | null;
   demosSettleMs?: number;
   analyzeWaitMs?: number;
 }
@@ -57,15 +65,27 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     pack = await loadParserPack(paths, log);
   };
 
-  const loader = o.loader;
-  const ingest = loader ? (dir: string) => loader.ingest(dir) : (dir: string) => ingestExport({ exportDir: dir });
+  const names = o.loader ? async () => ({}) : agentNames({ file: join(paths.home, "agents.json"), log });
+  const loader: MatchLoader | undefined = o.loader;
+  const ingest = loader
+    ? (dir: string) => loader.ingest(dir)
+    : async (dir: string) => ingestExport({ exportDir: dir, agentNames: await names() });
   const analyzer = createAnalyzer({
     paths,
     log,
     config: () => config,
     meSubject: () => meSubject,
+    detectMe: async (subjects) => {
+      const r = await detectMe(subjects, config.demos.folder ?? paths.demos);
+      if (r.subject) log.info("identity found on this PC", { via: r.via });
+      return r.subject;
+    },
+    rememberMe: async (subject) => {
+      meSubject = subject;
+      await saveIdentity(paths, { meSubject: subject });
+    },
     parserPack: () => pack,
-    ...(o.loader ? { loader: o.loader } : {}),
+    ...(loader ? { loader } : { ingest }),
     ...(o.workerUrl ? { workerUrl: o.workerUrl } : {}),
   });
 
@@ -113,13 +133,36 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     services,
     viewer,
     log,
-    updates: o.updates ?? {
-      coach: () => "current",
+    updates: {
+      coach: () => o.coachUpdates?.status() ?? "current",
       parser: () => (pack ? "current" : "waiting"),
-      checkCoach: async () => {},
+      checkCoach: async () => {
+        await Promise.all([o.coachUpdates?.check(), refreshParser()]);
+      },
     },
   });
   controller.start();
+
+  // Parser pack: install/update in the background, then retry replays that were waiting for it.
+  const parser = o.parser === undefined ? new ParserUpdater({ paths, log }) : o.parser;
+  let parserTag: string | null = null;
+  async function refreshParser(): Promise<void> {
+    if (!parser) return;
+    const st = await parser.ensure();
+    if (st.status !== "current" || st.tag === parserTag) return;
+    const first = parserTag === null;
+    parserTag = st.tag;
+    pack = await loadParserPack(paths, log);
+    if (!pack) return;
+    const demos = config.demos.folder ?? paths.demos;
+    const names = await readdir(demos).catch(() => [] as string[]);
+    if (!first || names.length) log.info("parser pack ready, retrying waiting replays", { tag: st.tag });
+    for (const n of names) {
+      if (n.toLowerCase().endsWith(".vrf")) await data?.ops.ingestFile(join(demos, n)).catch(() => undefined);
+    }
+  }
+  void refreshParser();
+
   const ctl = controller;
   const d = data;
   log.info("coach started", { version: o.version ?? null, home: paths.home, parserPack: !!pack, meSubject: !!meSubject });
@@ -155,4 +198,6 @@ export function sessionChannel(session: CoachSession): PageChannel {
 export { CoachController, TRAIN_PLAYLIST, type UpdateStatus } from "./controller.js";
 export { createServices, type PageChannel } from "./services.js";
 export { createAnalyzer, exportDirFor, type MatchLoader } from "./analyzer.js";
+export { ParserUpdater, ParserPackManifest } from "./parser-updater.js";
+export { detectMe } from "./identity-detect.js";
 export { loadConfig, loadIdentity, saveIdentity, loadParserPack, identityPath, parserPackPath } from "./settings.js";

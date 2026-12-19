@@ -151,6 +151,7 @@ describe("Phase 4 end to end", { timeout: 120_000 }, () => {
       paths,
       log: quiet,
       minimaps: null,
+      parser: null,
       workerUrl: pathToFileURL(workerOut),
       demosSettleMs: 50,
       loader: {

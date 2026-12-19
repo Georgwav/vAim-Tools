@@ -90,9 +90,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     env:
-      VRFKIT_REPO: ${{ vars.VRFKIT_REPO }}
-      VRFKIT_ASSET: ${{ vars.VRFKIT_ASSET || 'windows|win64|\.exe$' }}
+      VRFKIT_REPO: ${{ vars.VRFKIT_REPO || 'yakisoba0728/vrfkit' }}
+      VRFKIT_ASSET: ${{ vars.VRFKIT_ASSET || 'windows-x64\.zip$' }}
       VRFKIT_TAG: ${{ inputs.vrfkit_tag }}
+      # Embedded CPython for vrfkit's tools/ (pyarrow + numpy), so the user needs no Python install.
+      PYTHON_EMBED: "3.12.10"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -100,19 +102,28 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_EMBED }}
       - run: |
           pnpm install --frozen-lockfile
           pnpm --filter @vaim-coach/canary build
       - name: Assemble pack
         shell: pwsh
         run: |
-          if (-not $env:VRFKIT_REPO) { Write-Host "::error::set the VRFKIT_REPO repo variable"; exit 1 }
           if ($env:VRFKIT_TAG -notmatch '^[\w.+-]+$') { Write-Host "::error::bad vrfkit tag"; exit 1 }
           New-Item -ItemType Directory -Force dl, pack | Out-Null
           $assets = gh api "repos/$env:VRFKIT_REPO/releases/tags/$env:VRFKIT_TAG" --jq '.assets[].name'
           $asset = $assets | Where-Object { $_ -match $env:VRFKIT_ASSET } | Select-Object -First 1
           if (-not $asset) { Write-Host "::error::no asset matches /$env:VRFKIT_ASSET/ in $env:VRFKIT_TAG ($($assets -join ', '))"; exit 1 }
           gh release download $env:VRFKIT_TAG --repo $env:VRFKIT_REPO --pattern $asset --dir dl
+          # vrfkit publishes <zip>.sha256 next to the zip: check it before packing.
+          gh release download $env:VRFKIT_TAG --repo $env:VRFKIT_REPO --pattern "$asset.sha256" --dir dl 2>$null
+          if (Test-Path "dl/$asset.sha256") {
+            $want = ((Get-Content "dl/$asset.sha256" -Raw).Trim() -split '\s+')[0].ToLower()
+            $got = (Get-FileHash "dl/$asset" -Algorithm SHA256).Hash.ToLower()
+            if ($want -ne $got) { Write-Host "::error::$asset SHA-256 mismatch ($got, expected $want)"; exit 1 }
+          } else { Write-Host "::warning::no $asset.sha256 published; skipping the download check" }
           if ($asset -match '\.zip$') { tar -xf "dl/$asset" -C dl }
           $exe = Get-ChildItem dl -Recurse -File -Filter 'vrfkit*.exe' | Select-Object -First 1
           if (-not $exe) { Write-Host "::error::no vrfkit*.exe in $asset"; exit 1 }
@@ -126,6 +137,27 @@ jobs:
           $tools = Get-ChildItem dl/src -Directory -Recurse -Filter tools | Select-Object -First 1
           if (-not $tools) { Write-Host "::error::no tools/ directory in vrfkit $env:VRFKIT_TAG source"; exit 1 }
           Copy-Item $tools.FullName pack/tools -Recurse
+          # Embedded Python + vrfkit's requirements, so Coach runs the tools with no Python on the PC.
+          Invoke-WebRequest "https://www.python.org/ftp/python/$env:PYTHON_EMBED/python-$env:PYTHON_EMBED-embed-amd64.zip" -OutFile dl/python.zip
+          Expand-Archive dl/python.zip pack/python
+          $pth = Get-ChildItem pack/python -Filter 'python*._pth' | Select-Object -First 1
+          $zip = (Get-Content $pth.FullName | Where-Object { $_ -match '\.zip$' } | Select-Object -First 1)
+          Set-Content $pth.FullName -Value @($zip, ".", "Lib\site-packages") -Encoding ascii
+          $req = Join-Path $tools.Parent.FullName "requirements.txt"
+          if (-not (Test-Path $req)) { Set-Content dl/requirements.txt "pyarrow>=15`nnumpy>=1.26"; $req = "dl/requirements.txt" }
+          python -m pip install --only-binary=:all: --no-compile --target pack/python/Lib/site-packages -r $req
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::pip install of vrfkit requirements failed"; exit 1 }
+          & pack/python/python.exe -I -c "import pyarrow, numpy; print('pyarrow', pyarrow.__version__, 'numpy', numpy.__version__)"
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::embedded Python cannot import pyarrow/numpy"; exit 1 }
+          # Same launcher Coach uses (packages/replay PY_BOOT): -I, plus the tool's own folder on sys.path.
+          $boot = "import os,runpy,sys;s=sys.argv[1];sys.argv=sys.argv[1:];sys.path.insert(0,os.path.dirname(os.path.abspath(s)));runpy.run_path(s,run_name='__main__')"
+          foreach ($t in "extract_damage_events", "extract_rounds", "extract_gunfight_state", "extract_player_profiles") {
+            & pack/python/python.exe -I -c $boot "pack/tools/$t.py" --help | Out-Null
+            if ($LASTEXITCODE -ne 0) { Write-Host "::error::$t.py does not start under the embedded Python"; exit 1 }
+          }
+          # The ParserPack Coach reads (<home>/parser/pack.json); "./" paths are relative to it.
+          $sha = (Get-FileHash pack/vrfkit.exe -Algorithm SHA256).Hash.ToLower()
+          @{ vrfkit_exe = "./vrfkit.exe"; vrfkit_sha256 = $sha; python_exe = "./python/python.exe"; tools_dir = "./tools" } | ConvertTo-Json | Set-Content pack/pack.json -Encoding utf8
           node tools/canary/dist/canary.mjs parser-manifest --dir pack --version $env:VRFKIT_TAG
           Compress-Archive -Path pack/* -DestinationPath "vaim-parser-pack-$env:VRFKIT_TAG.zip" -Force
       - name: Create draft prerelease
