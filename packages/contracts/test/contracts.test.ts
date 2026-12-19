@@ -65,6 +65,12 @@ describe("drills (mirrors build-scenarios --check)", () => {
     const d = Drill.parse(drill("Micro tiles"));
     expect((d.item as Record<string, unknown>)["featured"]).toBe(false);
   });
+  it("accepts every lobby type upstream uses, nothing else", () => {
+    for (const type of ["basic", "flash", "hold", "aim", "moment"]) {
+      expect(Drill.safeParse({ ...drill("x"), item: { ...drill("x").item, type } }).success).toBe(true);
+    }
+    expect(Drill.safeParse({ ...drill("x"), item: { ...drill("x").item, type: "other" } }).success).toBe(false);
+  });
   it("rejects bad shareCode / sceneKey / mismatched scene code", () => {
     expect(Drill.safeParse(drill("x", "XYZ")).success).toBe(false);
     const badKey = drill("x");
