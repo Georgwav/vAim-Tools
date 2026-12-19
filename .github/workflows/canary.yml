@@ -1,31 +1,151 @@
 name: canary
 
-# Stub for T8 (ARCHITECTURE §11). Nightly + on demand. T8 replaces the placeholder
-# step with: download latest openVaim portable build → run with AIM_PROFILE=<temp>
-# → Coach attaches → all probes must pass → screenshot → stop; same for latest vrfkit
-# against the golden replays. On failure: open an issue and hold the update channel.
+# ARCHITECTURE §11. Latest openVaim release, launched with a temp AIM_PROFILE, gets the adapter injected
+# over CDP; every probe must pass. Latest vrfkit must start (golden replays are private and run locally:
+# `pnpm --filter @vaim-coach/replay test:golden`).
+# Red → open/update the "canary-hold" issue: release.yml keeps new Coach and parser releases as drafts.
+# Green → close the hold issue and publish the newest held drafts.
+#
+# Repo variables (Settings → Variables): OPENVAIM_REPO (default unkwsr/open-aim), OPENVAIM_ASSET
+# (regex for the portable build asset, default "portable"), VRFKIT_REPO (vrfkit check skipped if unset),
+# VRFKIT_ASSET (regex for the Windows binary asset).
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 3 * * *" # nightly, always runs
+    - cron: "47 */4 * * *" # watch: runs only when openVaim or vrfkit has a release the canary hasn't passed yet
   workflow_dispatch:
+    inputs:
+      break_probe:
+        description: "Drill: mark this feature's probe as failed (e.g. playlistsWrite) to test the hold path"
+        required: false
+        default: ""
 
 permissions:
-  contents: read
+  contents: write # publish held drafts on green
+  issues: write # hold issue
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+env:
+  OPENVAIM_REPO: ${{ vars.OPENVAIM_REPO || 'unkwsr/open-aim' }}
+  OPENVAIM_ASSET: ${{ vars.OPENVAIM_ASSET || 'portable' }}
+  VRFKIT_REPO: ${{ vars.VRFKIT_REPO }}
+  VRFKIT_ASSET: ${{ vars.VRFKIT_ASSET || 'windows|win64|\.exe$' }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  HOLD_LABEL: canary-hold
 
 jobs:
   canary:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
+      - name: Latest upstream releases
+        id: latest
+        shell: pwsh
+        run: |
+          $ov = gh api "repos/$env:OPENVAIM_REPO/releases/latest" --jq .tag_name 2>$null
+          if (-not $ov) { $ov = "unknown" }
+          $vk = "none"
+          if ($env:VRFKIT_REPO) { $vk = gh api "repos/$env:VRFKIT_REPO/releases/latest" --jq .tag_name 2>$null; if (-not $vk) { $vk = "unknown" } }
+          "key=canary-green-$ov-$vk-$env:GITHUB_SHA" -replace '[^\w.=-]', '_' >> $env:GITHUB_OUTPUT
+          Write-Host "openVaim $ov, vrfkit $vk"
+          $global:LASTEXITCODE = 0
+
+      - name: Already green for these releases?
+        id: seen
+        if: github.event.schedule == '47 */4 * * *'
+        uses: actions/cache/restore@v4
+        with:
+          path: canary-out/result.json
+          key: ${{ steps.latest.outputs.key }}
+          lookup-only: true
+
+      - name: Decide
+        id: gate
+        shell: pwsh
+        run: |
+          $run = "${{ steps.seen.outputs.cache-hit }}" -ne "true"
+          "run=$($run.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          if (-not $run) { Write-Host "Nothing new upstream since the last green run." }
+
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
       - uses: pnpm/action-setup@v4
+        if: steps.gate.outputs.run == 'true'
       - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Canary (placeholder)
+      - name: Build adapter + canary
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Run canary
+        id: canary
+        if: steps.gate.outputs.run == 'true'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          BREAK_PROBE: ${{ inputs.break_probe }}
+        run: |
+          $a = @("tools/canary/dist/canary.mjs", "run", "--out", "canary-out",
+                 "--openvaim-repo", $env:OPENVAIM_REPO, "--openvaim-asset", $env:OPENVAIM_ASSET)
+          if ($env:VRFKIT_REPO) { $a += @("--vrfkit-repo", $env:VRFKIT_REPO, "--vrfkit-asset", $env:VRFKIT_ASSET) }
+          if ($env:BREAK_PROBE) { $a += @("--break-probe", $env:BREAK_PROBE) }
+          node @a
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.gate.outputs.run == 'true'
+        with:
+          name: canary-${{ github.run_id }}
+          path: canary-out/
+          if-no-files-found: warn
+
+      - name: Hold the update channel
+        if: steps.gate.outputs.run == 'true' && steps.canary.outcome != 'success'
         shell: pwsh
         run: |
-          $env:AIM_PROFILE = Join-Path $env:RUNNER_TEMP "aim-profile"
-          New-Item -ItemType Directory -Force $env:AIM_PROFILE | Out-Null
-          Write-Host "Canary not implemented yet (T8). AIM_PROFILE=$env:AIM_PROFILE"
+          gh label create $env:HOLD_LABEL --color B60205 --description "Canary red: Coach and parser releases stay as drafts" --force | Out-Null
+          $body = "Canary run: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID`n`n"
+          if (Test-Path canary-out/summary.md) { $body += Get-Content canary-out/summary.md -Raw } else { $body += "The canary failed before it produced a result. See the run log." }
+          $body | Set-Content -Encoding utf8 hold.md
+          $open = gh issue list --label $env:HOLD_LABEL --state open --json number --jq '.[0].number'
+          if ($open) { gh issue comment $open --body-file hold.md }
+          else { gh issue create --title "Canary red: update channel held" --label $env:HOLD_LABEL --body-file hold.md }
+
+      - name: Release the hold
+        if: steps.gate.outputs.run == 'true' && steps.canary.outcome == 'success' && inputs.break_probe == ''
+        shell: pwsh
+        run: |
+          $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          foreach ($n in (gh issue list --label $env:HOLD_LABEL --state open --json number --jq '.[].number')) {
+            gh issue close $n --comment "Canary green again: $url. Held drafts are published."
+          }
+          # Publish the newest held draft of each kind. Coach (v*) becomes "latest" for electron-updater;
+          # parser packs (parser-*) stay prereleases so electron-updater never picks them up.
+          $drafts = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json | Where-Object { $_.draft } | Sort-Object created_at -Descending
+          $coach = $drafts | Where-Object { $_.tag_name -like 'v*' } | Select-Object -First 1
+          $parser = $drafts | Where-Object { $_.tag_name -like 'parser-*' } | Select-Object -First 1
+          if ($coach) { gh release edit $coach.tag_name --draft=false --latest; Write-Host "Published $($coach.tag_name)" }
+          if ($parser) { gh release edit $parser.tag_name --draft=false --prerelease --latest=false; Write-Host "Published $($parser.tag_name)" }
+
+      - name: Remember green for these releases
+        if: steps.gate.outputs.run == 'true' && steps.canary.outcome == 'success' && inputs.break_probe == ''
+        uses: actions/cache/save@v4
+        with:
+          path: canary-out/result.json
+          key: ${{ steps.latest.outputs.key }}
+
+      - name: Fail the run when red
+        if: steps.gate.outputs.run == 'true' && steps.canary.outcome != 'success'
+        shell: pwsh
+        run: |
+          Write-Host "::error::Canary red. Update channel held. See the job summary."
+          exit 1

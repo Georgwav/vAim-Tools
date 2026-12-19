@@ -1,0 +1,147 @@
+name: release
+
+# ARCHITECTURE §11. Two kinds of release, both gated by the canary:
+#   Coach        push tag v<version> (= apps/coach/package.json version). Builds the electron-builder
+#                installer + latest.yml for electron-updater (GitHub provider, published non-prerelease only).
+#   Parser pack  run this workflow by hand with a vrfkit tag. Ships vrfkit.exe + tools/ + parser-pack.json
+#                (SHA-256 of every file) as prerelease "parser-<vrfkitTag>", so electron-updater never sees it.
+# Every release is created as a draft. It is published only if the canary is green (latest run passed and
+# no open "canary-hold" issue). Otherwise it stays a draft until canary.yml goes green and publishes it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      vrfkit_tag:
+        description: "Parser pack: vrfkit release tag to pack (from VRFKIT_REPO)"
+        required: true
+
+permissions:
+  contents: write
+  issues: read
+  actions: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  HOLD_LABEL: canary-hold
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      held: ${{ steps.gate.outputs.held }}
+    steps:
+      - id: gate
+        run: |
+          hold=$(gh issue list --label "$HOLD_LABEL" --state open --json number --jq 'length')
+          last=$(gh api "repos/$GH_REPO/actions/workflows/canary.yml/runs?branch=${{ github.event.repository.default_branch }}&status=completed&per_page=1" --jq '.workflow_runs[0].conclusion // "none"')
+          echo "open hold issues: $hold, last canary: $last"
+          if [ "$hold" = "0" ] && [ "$last" = "success" ]; then echo "held=false" >> "$GITHUB_OUTPUT"; else echo "held=true" >> "$GITHUB_OUTPUT"; fi
+
+  coach:
+    if: github.event_name == 'push'
+    needs: gate
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm build
+      - name: Tag matches Coach version
+        shell: pwsh
+        run: |
+          $v = (Get-Content apps/coach/package.json -Raw | ConvertFrom-Json).version
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { Write-Host "::error::tag $env:GITHUB_REF_NAME but apps/coach/package.json is $v"; exit 1 }
+      - name: Package Coach (electron-builder, no publish)
+        shell: pwsh
+        run: |
+          $scripts = (Get-Content apps/coach/package.json -Raw | ConvertFrom-Json).scripts
+          if (-not $scripts -or -not $scripts.dist) { Write-Host "::error::apps/coach has no 'dist' script (electron-builder --win --publish never, output apps/coach/release/)"; exit 1 }
+          pnpm --filter @vaim-coach/coach run dist
+      - name: Create draft release
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem apps/coach/release -File | Where-Object { $_.Name -match '\.(exe|blockmap)$|^latest\.yml$' } | ForEach-Object FullName
+          if (-not ($files | Where-Object { $_ -like '*latest.yml' })) { Write-Host "::error::no latest.yml in apps/coach/release: electron-updater needs it"; exit 1 }
+          gh release create $env:GITHUB_REF_NAME --draft --verify-tag --title "Coach $env:GITHUB_REF_NAME" --generate-notes @files
+      - name: Publish if the canary is green
+        shell: pwsh
+        run: |
+          if ("${{ needs.gate.outputs.held }}" -eq "true") {
+            Write-Host "::warning::Canary red or not yet green: $env:GITHUB_REF_NAME stays a draft. canary.yml publishes it when it goes green."
+          } else {
+            gh release edit $env:GITHUB_REF_NAME --draft=false --latest
+          }
+
+  parser:
+    if: github.event_name == 'workflow_dispatch'
+    needs: gate
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      VRFKIT_REPO: ${{ vars.VRFKIT_REPO }}
+      VRFKIT_ASSET: ${{ vars.VRFKIT_ASSET || 'windows|win64|\.exe$' }}
+      VRFKIT_TAG: ${{ inputs.vrfkit_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @vaim-coach/canary build
+      - name: Assemble pack
+        shell: pwsh
+        run: |
+          if (-not $env:VRFKIT_REPO) { Write-Host "::error::set the VRFKIT_REPO repo variable"; exit 1 }
+          if ($env:VRFKIT_TAG -notmatch '^[\w.+-]+$') { Write-Host "::error::bad vrfkit tag"; exit 1 }
+          New-Item -ItemType Directory -Force dl, pack | Out-Null
+          $assets = gh api "repos/$env:VRFKIT_REPO/releases/tags/$env:VRFKIT_TAG" --jq '.assets[].name'
+          $asset = $assets | Where-Object { $_ -match $env:VRFKIT_ASSET } | Select-Object -First 1
+          if (-not $asset) { Write-Host "::error::no asset matches /$env:VRFKIT_ASSET/ in $env:VRFKIT_TAG ($($assets -join ', '))"; exit 1 }
+          gh release download $env:VRFKIT_TAG --repo $env:VRFKIT_REPO --pattern $asset --dir dl
+          if ($asset -match '\.zip$') { tar -xf "dl/$asset" -C dl }
+          $exe = Get-ChildItem dl -Recurse -File -Filter 'vrfkit*.exe' | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::no vrfkit*.exe in $asset"; exit 1 }
+          Copy-Item $exe.FullName pack/vrfkit.exe
+          & pack/vrfkit.exe --version
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::vrfkit.exe --version failed"; exit 1 }
+          # vrfkit's Python tools (damage events, rounds, ammo) come from the source at the same tag.
+          gh release download $env:VRFKIT_TAG --repo $env:VRFKIT_REPO --archive zip --output dl/src.zip
+          New-Item -ItemType Directory -Force dl/src | Out-Null
+          tar -xf dl/src.zip -C dl/src
+          $tools = Get-ChildItem dl/src -Directory -Recurse -Filter tools | Select-Object -First 1
+          if (-not $tools) { Write-Host "::error::no tools/ directory in vrfkit $env:VRFKIT_TAG source"; exit 1 }
+          Copy-Item $tools.FullName pack/tools -Recurse
+          node tools/canary/dist/canary.mjs parser-manifest --dir pack --version $env:VRFKIT_TAG
+          Compress-Archive -Path pack/* -DestinationPath "vaim-parser-pack-$env:VRFKIT_TAG.zip" -Force
+      - name: Create draft prerelease
+        shell: pwsh
+        run: |
+          $tag = "parser-$env:VRFKIT_TAG"
+          gh release create $tag --draft --prerelease --latest=false --target $env:GITHUB_SHA `
+            --title "Parser pack (vrfkit $env:VRFKIT_TAG)" `
+            --notes "vrfkit $env:VRFKIT_TAG from $env:VRFKIT_REPO. Coach checks parser-pack.json (SHA-256 of every file) before it swaps packs." `
+            "vaim-parser-pack-$env:VRFKIT_TAG.zip" pack/parser-pack.json
+      - name: Publish if the canary is green
+        shell: pwsh
+        run: |
+          $tag = "parser-$env:VRFKIT_TAG"
+          if ("${{ needs.gate.outputs.held }}" -eq "true") {
+            Write-Host "::warning::Canary red or not yet green: $tag stays a draft. canary.yml publishes it when it goes green."
+          } else {
+            gh release edit $tag --draft=false --prerelease --latest=false
+          }
