@@ -1,2 +1,4 @@
 /** T7 MCP server. Owner: packages/mcp. */
-export const PACKAGE = "mcp";
+export { createVaimServer, runTool, SERVER_NAME, type VaimServerOptions } from "./server.js";
+export { callLocalApi, type RpcResult } from "./client.js";
+export { CoachOfflineError, queueWrite, readOffline } from "./offline.js";
