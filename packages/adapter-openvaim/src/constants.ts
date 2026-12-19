@@ -3,5 +3,5 @@
 export const AI_PREFIX = "AI · ";
 export const BRIDGE_BINDING = "__coach";
 export const BRIDGE_PROTOCOL = 1;
-/** Coach → page: the bridge calls window[BRIDGE_RECEIVE](msg) with a CoachToPage (apps/coach/src/bridge/inject.ts). */
+/** Coach → page: the bridge calls window[BRIDGE_RECEIVE](msg). Owned by contracts (T1 PR #3); copied here like the rest. */
 export const BRIDGE_RECEIVE = "__coachReceive";

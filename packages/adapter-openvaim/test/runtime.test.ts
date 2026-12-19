@@ -3,6 +3,7 @@
 // @vitest-environment-options { "url": "http://localhost:8000/aim" }
 import { beforeEach, describe, expect, it } from "vitest";
 import { AI_PREFIX, BRIDGE_BINDING, BRIDGE_PROTOCOL, CoachToPage, Feature, PageToCoach } from "@vaim-coach/contracts";
+import * as contracts from "@vaim-coach/contracts";
 import * as local from "../src/constants.js";
 import { createRuntime, type Runtime } from "../src/runtime.js";
 import { installGame, aiDrill } from "./fixtures/game.js";
@@ -32,6 +33,9 @@ beforeEach(async () => {
 describe("contract constants", () => {
   it("match @vaim-coach/contracts", () => {
     expect([local.AI_PREFIX, local.BRIDGE_BINDING, local.BRIDGE_PROTOCOL]).toEqual([AI_PREFIX, BRIDGE_BINDING, BRIDGE_PROTOCOL]);
+    // BRIDGE_RECEIVE moves into contracts with T1's PR #3; compare once it is there.
+    const receive = (contracts as Record<string, unknown>).BRIDGE_RECEIVE;
+    if (receive !== undefined) expect(local.BRIDGE_RECEIVE).toBe(receive);
   });
 });
 

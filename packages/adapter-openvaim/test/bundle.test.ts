@@ -3,6 +3,14 @@ import { describe, expect, it } from "vitest";
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 
+describe("package entry", () => {
+  it("imports in Node with no DOM side effects (Coach imports OPENVAIM_ORIGINS)", async () => {
+    const mod = await import("../src/index.js");
+    expect(mod.OPENVAIM_ORIGINS).toContain("http://localhost:8000");
+    expect("document" in globalThis).toBe(false);
+  });
+});
+
 describe("in-page bundle", () => {
   it("is a small zero-dep IIFE (no zod)", async () => {
     const out = await build({
