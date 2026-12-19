@@ -12,7 +12,7 @@ Read `ARCHITECTURE.md` first. Your track and the files you own are in `TASKS.md`
 7. **Writes into openVaim are prefixed `AI · `, validated, logged and undoable.** Never edit or delete the user's own drills or playlists.
 8. **Local only.** Never upload replays, Parquet or derived data. Never redistribute openVaim map/game files (not MIT). Load them from the user's install at runtime.
 9. **Tests with temp profiles.** Anything that launches openVaim sets `AIM_PROFILE` to a temp dir. Never use the real profile in tests.
-10. **Golden fixtures** (`fixtures/replays/*.vrf` + expected JSON) are private. Keep the repo private or keep fixtures out of git.
+10. **No test data or personal files in git.** The repo is public: replays, expected JSON, snapshots, `identity.json` and parser packs stay local (`fixtures/` is git-ignored). Tests that need them skip when they are missing; small synthetic data lives inline in test code.
 
 ## Conventions
 - pnpm workspaces, TypeScript strict, Node 24, vitest, esbuild for the in-page bundle (IIFE, zero deps).
@@ -33,8 +33,8 @@ Typed against contracts · tests pass · failure paths logged and degrade gracef
 - Coach app (Phase 4): `apps/coach/src/app` wires every track (`startCoach`, Electron-free, e2e-tested); `src/main` is the Electron shell. `pnpm --filter @vaim-coach/coach run dist` builds the installer into `apps/coach/release/`. Per-user files beside `config.json`: `identity.json` `{ meSubject: <PUUID> }` and `parser/pack.json` (ParserPack, `./` paths relative to it). Without them replays wait as failed / `waiting_for_parser` and retry on the next ingest.
 - The Local API is `POST /v1/rpc/<tool>` for every `MCP_TOOLS` entry, plus `GET /v1/health`, with `Authorization: Bearer <token>`.
 
-## Fixtures (private, git-ignored)
+## Fixtures (local only, `fixtures/` is git-ignored)
 - `fixtures/replays/<matchId>.vrf`: your own replays, copied from `%LOCALAPPDATA%\VALORANT\Saved\Demos` before Act end.
 - `fixtures/expected/<matchId>.private.json`: `{ riotId, subject, gameBuild, knownKill: { round, tRoundMs, victimAgent, crosshair } }`. `subject` is your account PUUID (replays carry PUUIDs, not Riot IDs). `knownKill` drives the sign test (§6). Run with `VAIM_PARSER_PACK=<pack.json> pnpm --filter @vaim-coach/replay test:golden`; the first run writes `<matchId>.report.private.json` to review and keep.
-- `fixtures/snapshots/openvaim/<version>/`: saved DOM + storage for adapter probe tests (T2). Tiny synthetic tables for replay unit tests go under `fixtures/snapshots/parquet/` (T3).
+- Adapter tests use a made-up openVaim lobby inline in `packages/adapter-openvaim/test/fixtures/game.ts`; replay unit tests build synthetic matches in code (`packages/replay/test/synth.ts`).
 - Keep repo additions lean: no extra README/notes files. Docs live in `CLAUDE.md`, `ARCHITECTURE.md`, `TASKS.md`; changes get one line in `CHANGELOG.md`.

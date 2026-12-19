@@ -50,8 +50,8 @@ describe("config", () => {
     expect(DEFAULT_CONFIG.baseline).toEqual({ window: 200, minSamples: 30 });
   });
   it("fills partial user config from defaults", () => {
-    const c = parseConfig({ riotId: "Goat#EUW", engagement: { viewConeHalfAngleDeg: 40 } });
-    expect(c.riotId).toBe("Goat#EUW");
+    const c = parseConfig({ riotId: "Player#0000", engagement: { viewConeHalfAngleDeg: 40 } });
+    expect(c.riotId).toBe("Player#0000");
     expect(c.engagement.viewConeHalfAngleDeg).toBe(40);
     expect(c.engagement.quietEndMs).toBe(1500);
   });
