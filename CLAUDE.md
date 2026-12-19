@@ -34,6 +34,6 @@ Typed against contracts · tests pass · failure paths logged and degrade gracef
 
 ## Fixtures (private, git-ignored)
 - `fixtures/replays/<matchId>.vrf`: your own replays, copied from `%LOCALAPPDATA%\VALORANT\Saved\Demos` before Act end.
-- `fixtures/expected/<matchId>.private.json`: `{ riotId, gameBuild, knownKill: { round, tRoundMs, victimAgent, crosshair } }`. `knownKill` drives the sign test (§6).
+- `fixtures/expected/<matchId>.private.json`: `{ riotId, subject, gameBuild, knownKill: { round, tRoundMs, victimAgent, crosshair } }`. `subject` is your account PUUID (replays carry PUUIDs, not Riot IDs). `knownKill` drives the sign test (§6). Run with `VAIM_PARSER_PACK=<pack.json> pnpm --filter @vaim-coach/replay test:golden`; the first run writes `<matchId>.report.private.json` to review and keep.
 - `fixtures/snapshots/openvaim/<version>/`: saved DOM + storage for adapter probe tests (T2). Tiny synthetic tables for replay unit tests go under `fixtures/snapshots/parquet/` (T3).
 - Keep repo additions lean: no extra README/notes files. Docs live in `CLAUDE.md`, `ARCHITECTURE.md`, `TASKS.md`; changes get one line in `CHANGELOG.md`.
