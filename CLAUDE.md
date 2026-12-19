@@ -31,3 +31,9 @@ Typed against contracts · tests pass · failure paths logged and degrade gracef
 - Tests live in `<pkg>/test/**/*.test.ts` (or next to source as `*.test.ts`). One root vitest run covers all packages.
 - Contract map: `common` (ids, ProbeResult, ErrorBody, `AI · ` prefix) · `metrics` · `config` (CoachConfig + `DEFAULT_CONFIG` + `parseConfig`) · `replay` (Replay, Engagement, Clip, WeaknessReport, `estimateTokens`) · `trainer` (Drill/AiDrill mirroring openVaim `scenario-format.md`, Playlist, RoundResult, templates, UndoSnapshot) · `track` (viewer data) · `bridge` (PageToCoach / CoachToPage, FeatureMatrix) · `mcp` (`MCP_TOOLS` input/output per §10 tool) · `api` (api.json, Local API paths, InboxItem, app paths, log line).
 - The Local API is `POST /v1/rpc/<tool>` for every `MCP_TOOLS` entry, plus `GET /v1/health`, with `Authorization: Bearer <token>`.
+
+## Fixtures (private, git-ignored)
+- `fixtures/replays/<matchId>.vrf`: your own replays, copied from `%LOCALAPPDATA%\VALORANT\Saved\Demos` before Act end.
+- `fixtures/expected/<matchId>.private.json`: `{ riotId, gameBuild, knownKill: { round, tRoundMs, victimAgent, crosshair } }`. `knownKill` drives the sign test (§6).
+- `fixtures/snapshots/openvaim/<version>/`: saved DOM + storage for adapter probe tests (T2). Tiny synthetic tables for replay unit tests go under `fixtures/snapshots/parquet/` (T3).
+- Keep repo additions lean: no extra README/notes files. Docs live in `CLAUDE.md`, `ARCHITECTURE.md`, `TASKS.md`; changes get one line in `CHANGELOG.md`.
