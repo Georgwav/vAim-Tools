@@ -1,10 +1,5 @@
-import { BRIDGE_BINDING, BRIDGE_PROTOCOL } from "@vaim-coach/contracts";
+import { BRIDGE_BINDING, BRIDGE_PROTOCOL, BRIDGE_RECEIVE } from "@vaim-coach/contracts";
 
-/**
- * Global the adapter defines to receive Coach → page messages: `window.__coachReceive(msg)`.
- * Ours, not openVaim's. TODO: move next to BRIDGE_BINDING in packages/contracts (additive contract change).
- */
-export const BRIDGE_RECEIVE = "__coachReceive";
 /** Guard so the bundle runs once per document even if both injection paths fire. */
 export const INJECTED_FLAG = "__coachInjected";
 
