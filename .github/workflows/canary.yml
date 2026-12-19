@@ -7,7 +7,7 @@ name: canary
 # Green → close the hold issue and publish the newest held drafts.
 #
 # Repo variables (Settings → Variables): OPENVAIM_REPO (default unkwsr/open-aim), OPENVAIM_ASSET
-# (regex for the portable build asset, default "portable"), VRFKIT_REPO (vrfkit check skipped if unset),
+# (regex for the portable build asset, default "portable"), VRFKIT_REPO (default yakisoba0728/vrfkit),
 # VRFKIT_ASSET (regex for the Windows binary asset).
 on:
   schedule:
@@ -31,8 +31,8 @@ concurrency:
 env:
   OPENVAIM_REPO: ${{ vars.OPENVAIM_REPO || 'unkwsr/open-aim' }}
   OPENVAIM_ASSET: ${{ vars.OPENVAIM_ASSET || 'portable' }}
-  VRFKIT_REPO: ${{ vars.VRFKIT_REPO }}
-  VRFKIT_ASSET: ${{ vars.VRFKIT_ASSET || 'windows|win64|\.exe$' }}
+  VRFKIT_REPO: ${{ vars.VRFKIT_REPO || 'yakisoba0728/vrfkit' }}
+  VRFKIT_ASSET: ${{ vars.VRFKIT_ASSET || 'windows-x64\.zip$' }}
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
   HOLD_LABEL: canary-hold

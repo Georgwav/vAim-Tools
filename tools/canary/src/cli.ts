@@ -59,7 +59,7 @@ async function run(argv: string[]): Promise<number> {
       "openvaim-exe-name": { type: "string", default: "^openvaim.*\\.exe$" },
       "vrfkit-exe": { type: "string" },
       "vrfkit-repo": { type: "string" },
-      "vrfkit-asset": { type: "string", default: "windows|win64|\\.exe$" },
+      "vrfkit-asset": { type: "string", default: "windows-x64\\.zip$" },
       adapter: { type: "string", default: "packages/adapter-openvaim/dist/adapter.js" },
       out: { type: "string", default: "canary-out" },
       "timeout-ms": { type: "string", default: "120000" },

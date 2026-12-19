@@ -32,9 +32,15 @@ export interface AnalyzerOptions {
   paths: CoachPaths;
   config: () => CoachConfig;
   meSubject: () => string | null;
+  /** Zero-touch identity: find my PUUID among the match players when none is saved yet. */
+  detectMe?: (subjects: string[]) => Promise<string | null>;
+  /** Persist a detected PUUID (identity.json). */
+  rememberMe?: (subject: string) => Promise<void>;
   parserPack: () => ParserPack | null;
   log: Logger;
   loader?: MatchLoader;
+  /** Parquet ingest for the default loader (Coach passes agent names). */
+  ingest?: (exportDir: string) => Promise<MatchData>;
   run?: (input: AnalyzeInput) => Promise<WorkerOutcome>;
   /** Worker entry for analyzeInWorker in the bundled app (dist/worker.mjs). */
   workerUrl?: URL;
@@ -58,7 +64,7 @@ export function createAnalyzer(o: AnalyzerOptions): (file: ReplayFile, db: Coach
       const cfg = o.config().vrfkit;
       return exportReplay({ vrfPath: file.sourcePath, outDir, pack, timeoutMs: cfg.timeoutMs, maxRssMb: cfg.memCapMb });
     },
-    ingest: (exportDir) => ingestExport({ exportDir }),
+    ingest: o.ingest ?? ((exportDir) => ingestExport({ exportDir })),
   };
   const run = o.run ?? ((input: AnalyzeInput) => analyzeInWorker(input, o.workerUrl ? { workerUrl: o.workerUrl } : {}));
 
@@ -81,7 +87,17 @@ export function createAnalyzer(o: AnalyzerOptions): (file: ReplayFile, db: Coach
 
     await db.setFileStatus(file.sha256, "analyzing", null, match.match_id);
     const config = o.config();
-    const meSubject = o.meSubject();
+    let meSubject = o.meSubject();
+    if (!meSubject && o.detectMe) {
+      meSubject = await o.detectMe(match.players.map((p) => p.subject)).catch((e: unknown) => {
+        o.log.warn("identity detection failed", { error: String(e) });
+        return null;
+      });
+      if (meSubject) {
+        o.log.info("identity detected", { matchId: match.match_id });
+        await o.rememberMe?.(meSubject).catch((e: unknown) => o.log.warn("identity save failed", { error: String(e) }));
+      }
+    }
     const history = await db.listEngagements({ excludeMatchId: match.match_id, limit: HISTORY });
     const at = now();
     const outcome = await run({ match, meSubject, history, config, now: at, meta: { playedAt: null } });

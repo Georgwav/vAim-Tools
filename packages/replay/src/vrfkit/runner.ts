@@ -57,6 +57,13 @@ export async function sha256File(path: string): Promise<string> {
   return h.digest("hex");
 }
 
+/**
+ * Runs a vrfkit tool script under `python -I` (no env, no user site, no cwd on sys.path) while still
+ * letting it import its siblings in tools/ (-I alone drops the script's own folder from sys.path).
+ */
+export const PY_BOOT =
+  "import os,runpy,sys;s=sys.argv[1];sys.argv=sys.argv[1:];sys.path.insert(0,os.path.dirname(os.path.abspath(s)));runpy.run_path(s,run_name='__main__')";
+
 /** vrfkit's CLI error for a build without a registered payload transform. */
 const UNSUPPORTED = /unsupported branch|unsupported file version|unsupported LocalFileReplay version/i;
 
@@ -93,7 +100,7 @@ export async function exportReplay(opts: ExportOptions): Promise<ExportStatus> {
   for (const tool of TOOLS) {
     const r = await runChild(
       python_exe,
-      ["-I", join(tools_dir, tool.script), "--export", opts.outDir, "--out", join(opts.outDir, tool.out)],
+      ["-I", "-c", PY_BOOT, join(tools_dir, tool.script), "--export", opts.outDir, "--out", join(opts.outDir, tool.out)],
       { timeoutMs: remaining(), maxRssMb },
     );
     const fail = classify(tool.script, r);

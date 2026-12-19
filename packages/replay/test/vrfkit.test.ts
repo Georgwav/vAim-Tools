@@ -54,8 +54,8 @@ describe("exportReplay", () => {
         `echo '{}' > "$4/manifest.json"\n`,
     );
     python = join(dir, "python");
-    // Fake python: argv = -I <script> --export <dir> --out <file>
-    await writeFile(python, `#!/bin/sh\necho '{}' > "$6"\n`);
+    // Fake python: argv = -I -c <boot> <script> --export <dir> --out <file>; writes the last arg.
+    await writeFile(python, `#!/bin/sh\nfor a; do last="$a"; done\necho '{}' > "$last"\n`);
     await chmod(vrfkit, 0o755);
     await chmod(python, 0o755);
   });

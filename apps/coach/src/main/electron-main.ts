@@ -117,10 +117,9 @@ async function main(): Promise<void> {
     log,
     version: app.getVersion(),
     workerUrl: pathToFileURL(asset("worker.mjs")),
-    updates: {
-      coach: () => coachStatus,
-      parser: () => (existsSync(join(paths.home, "parser", "pack.json")) || process.env["VAIM_PARSER_PACK"] ? "current" : "waiting"),
-      checkCoach: async () => {
+    coachUpdates: {
+      status: () => coachStatus,
+      check: async () => {
         if (app.isPackaged) await autoUpdater.checkForUpdates();
       },
     },
