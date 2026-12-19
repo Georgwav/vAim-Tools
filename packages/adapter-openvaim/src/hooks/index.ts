@@ -1,6 +1,16 @@
 import type { Hook } from "./types.js";
+import { pointerLockSleep } from "./page-watch.js";
+import { lobbyButton, badge } from "./lobby-button.js";
+import { panel } from "./panel.js";
+import { roundHistory } from "./round-history.js";
+import { playlistsRead, playlistsWrite, playlistStart } from "./playlists.js";
+import { drillsRead, drillsWrite } from "./drills.js";
+import { updaterTrigger } from "./updater.js";
 
-/** Registry of all hooks. T2 adds one file per integration point and lists it here. */
-export const HOOKS: readonly Hook[] = [];
+/** Every integration point, one per Feature. */
+export const HOOKS: readonly Hook[] = [
+  pointerLockSleep, lobbyButton, badge, panel, roundHistory,
+  playlistsRead, playlistsWrite, playlistStart, drillsRead, drillsWrite, updaterTrigger,
+];
 
 export { safeProbe, type Hook } from "./types.js";

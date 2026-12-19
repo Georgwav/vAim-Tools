@@ -65,6 +65,12 @@ describe("drills (mirrors build-scenarios --check)", () => {
     const d = Drill.parse(drill("Micro tiles"));
     expect((d.item as Record<string, unknown>)["featured"]).toBe(false);
   });
+  it("accepts every lobby type upstream uses, nothing else", () => {
+    for (const type of ["basic", "flash", "hold", "aim", "moment"]) {
+      expect(Drill.safeParse({ ...drill("x"), item: { ...drill("x").item, type } }).success).toBe(true);
+    }
+    expect(Drill.safeParse({ ...drill("x"), item: { ...drill("x").item, type: "other" } }).success).toBe(false);
+  });
   it("rejects bad shareCode / sceneKey / mismatched scene code", () => {
     expect(Drill.safeParse(drill("x", "XYZ")).success).toBe(false);
     const badKey = drill("x");
@@ -158,5 +164,12 @@ describe("mcp + api", () => {
     expect(ApiInfo.safeParse({ port: 80, token: "short", pid: 42, startedAt: 1, version: "0.1.0" }).success).toBe(false);
     expect(InboxItem.parse({ id: "i1", createdAt: 1, source: "mcp", tool: "create_warmup", input: {} }).tool).toBe("create_warmup");
     expect(apiRpcPath("get_clip")).toBe("/v1/rpc/get_clip");
+  });
+});
+
+describe("deleteAiItem", () => {
+  it("keeps the request id separate from the target id", () => {
+    const m = CoachToPage.parse({ v: 1, id: "req-1", type: "deleteAiItem", kind: "drill", targetId: "0123456789abcdef" });
+    expect(m).toMatchObject({ id: "req-1", targetId: "0123456789abcdef" });
   });
 });
