@@ -116,8 +116,8 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       }
       case "deleteAiItem": {
         need(msg.kind === "drill" ? "drillsWrite" : "playlistsWrite");
-        const r = msg.kind === "drill" ? await deleteDrill(msg.id) : deletePlaylist(msg.id);
-        log("info", `deleted ${msg.kind} ${msg.id}`);
+        const r = msg.kind === "drill" ? await deleteDrill(msg.targetId) : deletePlaylist(msg.targetId);
+        log("info", `deleted ${msg.kind} ${msg.targetId}`);
         return r;
       }
       case "startPlaylist": need("playlistStart"); return startPlaylist(msg.playlistId);

@@ -160,3 +160,10 @@ describe("mcp + api", () => {
     expect(apiRpcPath("get_clip")).toBe("/v1/rpc/get_clip");
   });
 });
+
+describe("deleteAiItem", () => {
+  it("keeps the request id separate from the target id", () => {
+    const m = CoachToPage.parse({ v: 1, id: "req-1", type: "deleteAiItem", kind: "drill", targetId: "0123456789abcdef" });
+    expect(m).toMatchObject({ id: "req-1", targetId: "0123456789abcdef" });
+  });
+});

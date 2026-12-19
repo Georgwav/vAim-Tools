@@ -15,7 +15,7 @@ const CHECKS: Record<CoachToPage["type"], (m: Record<string, unknown>) => string
   requestPlaylists: () => null,
   writeDrill: (m) => (obj(m.drill) && obj(m.drill.item) && obj(m.drill.scene) && typeof m.drill.item.name === "string" ? null : "drill"),
   writePlaylist: (m) => (obj(m.playlist) && str(m.playlist.id) && typeof m.playlist.name === "string" && Array.isArray(m.playlist.items) ? null : "playlist"),
-  deleteAiItem: (m) => ((m.kind === "drill" || m.kind === "playlist") && str(m.id) ? null : "kind/id"),
+  deleteAiItem: (m) => ((m.kind === "drill" || m.kind === "playlist") && str(m.targetId) ? null : "kind/targetId"),
   startPlaylist: (m) => (str(m.playlistId) ? null : "playlistId"),
   triggerUpdater: () => null,
   reprobe: () => null,

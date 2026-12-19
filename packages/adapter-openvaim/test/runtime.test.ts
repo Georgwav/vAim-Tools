@@ -54,9 +54,8 @@ describe("bridge runtime", () => {
     await rt.receive(msg("writeDrill", { drill: aiDrill() }));
     expect(ackOf("c-writeDrill")).toMatchObject({ ok: true, result: { created: true } });
     expect(sent.some((m) => m.type === "log" && m.msg.includes("wrote drill"))).toBe(true);
-    // Contract quirk: deleteAiItem's target "id" is the envelope id too, so the ack carries the target id.
-    await rt.receive(msg("deleteAiItem", { kind: "drill" }, "1111111111111111"));
-    expect(ackOf("1111111111111111")).toMatchObject({ ok: false, error: expect.stringContaining("belongs to the player") });
+    await rt.receive(msg("deleteAiItem", { kind: "drill", targetId: "1111111111111111" }));
+    expect(ackOf("c-deleteAiItem")).toMatchObject({ ok: false, error: expect.stringContaining("belongs to the player") });
     await rt.receive({ v: 1, id: "c-bad", type: "setBadge", count: -1 });
     expect(ackOf("c-bad")).toMatchObject({ ok: false, error: expect.stringContaining("count") });
   });
