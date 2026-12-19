@@ -1,0 +1,7 @@
+# Changelog
+
+Every task adds a short note here (CLAUDE.md, definition of done).
+
+## Unreleased
+
+- T0: pnpm monorepo (strict TS, vitest, esbuild, eslint), `packages/contracts` with every schema from ARCHITECTURE §3/§7/§10 and default config, Windows CI test workflow, canary workflow stub, `fixtures/` layout. Drill schema mirrors openVaim `docs/scenario-format.md` @ 26b770e.

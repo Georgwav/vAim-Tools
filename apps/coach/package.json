@@ -1,0 +1,11 @@
+{
+  "name": "@vaim-coach/coach",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Coach tray app: launcher, CDP bridge, Local API, DuckDB, viewer window.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@vaim-coach/contracts": "workspace:*"
+  }
+}

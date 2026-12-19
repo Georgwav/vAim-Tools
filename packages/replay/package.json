@@ -1,0 +1,11 @@
+{
+  "name": "@vaim-coach/replay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "vrfkit runner, ingest, engagements, metrics, baseline, scoring, WeaknessReport. Pure, deterministic, golden-tested. No LLM.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@vaim-coach/contracts": "workspace:*"
+  }
+}

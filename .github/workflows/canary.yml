@@ -1,0 +1,31 @@
+name: canary
+
+# Stub for T8 (ARCHITECTURE §11). Nightly + on demand. T8 replaces the placeholder
+# step with: download latest openVaim portable build → run with AIM_PROFILE=<temp>
+# → Coach attaches → all probes must pass → screenshot → stop; same for latest vrfkit
+# against the golden replays. On failure: open an issue and hold the update channel.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Canary (placeholder)
+        shell: pwsh
+        run: |
+          $env:AIM_PROFILE = Join-Path $env:RUNNER_TEMP "aim-profile"
+          New-Item -ItemType Directory -Force $env:AIM_PROFILE | Out-Null
+          Write-Host "Canary not implemented yet (T8). AIM_PROFILE=$env:AIM_PROFILE"

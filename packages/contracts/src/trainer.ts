@@ -1,0 +1,158 @@
+import { z } from "zod";
+import { AiName, EpochMs, Id } from "./common.js";
+import { MetricName } from "./metrics.js";
+
+/**
+ * openVaim drill ("scenario") format, mirroring upstream docs/scenario-format.md
+ * and the rules in scripts/build-scenarios.mjs --check (openVaim @ 26b770e).
+ * Pure data shape: no selectors or storage keys here (those live in adapter hooks).
+ */
+export const SHARE_CODE = /^[0-9a-f]{16}$/;
+export const ShareCode = z.string().regex(SHARE_CODE, "shareCode must be 16 lowercase hex characters");
+
+export const DrillType = z.enum(["basic", "flash", "hold"]);
+export type DrillType = z.infer<typeof DrillType>;
+
+export const DrillItem = z
+  .object({
+    name: z.string().trim().min(1),
+    description: z.string().trim().min(1),
+    type: DrillType,
+    mapId: z.string().nullable(),
+    shareCode: ShareCode,
+    sceneKey: z.string(),
+    sort: z.number(),
+  })
+  .loose()
+  .refine((i) => i.sceneKey === `set-${i.shareCode}`, { message: 'item.sceneKey must be "set-" + shareCode', path: ["sceneKey"] });
+export type DrillItem = z.infer<typeof DrillItem>;
+
+export const DrillScene = z
+  .object({
+    name: z.string().optional(),
+    description: z.string().optional(),
+    shareCode: ShareCode,
+    sceneKey: z.string().optional(),
+    /** The scenario itself: JSON string as the game gets it, or a plain object (converted on write). */
+    doc: z.union([z.string().min(2), z.record(z.string(), z.unknown())]),
+    schemaVersion: z.number().int().positive(),
+    blockCount: z.number().int().nonnegative().optional(),
+    authorNickname: z.string().optional(),
+    authorUid: z.string().optional(),
+  })
+  .loose();
+export type DrillScene = z.infer<typeof DrillScene>;
+
+export const Drill = z
+  .object({ item: DrillItem, scene: DrillScene })
+  .refine((d) => d.scene.shareCode === d.item.shareCode, {
+    message: "scene.shareCode must match item.shareCode",
+    path: ["scene", "shareCode"],
+  });
+export type Drill = z.infer<typeof Drill>;
+
+/** A drill Coach generated. Always "AI · " prefixed (CLAUDE.md rule 7). */
+export const AiDrill = z
+  .object({ item: DrillItem.and(z.object({ name: AiName })), scene: DrillScene })
+  .refine((d) => d.scene.shareCode === d.item.shareCode, {
+    message: "scene.shareCode must match item.shareCode",
+    path: ["scene", "shareCode"],
+  });
+export type AiDrill = z.infer<typeof AiDrill>;
+
+export const DrillRef = z.object({
+  code: z.string().regex(/^[\w-]{4,40}$/),
+  name: z.string(),
+  type: DrillType.nullable(),
+  mapId: z.string().nullable(),
+  /** true when Coach created it ("AI · " prefix). */
+  ai: z.boolean(),
+});
+export type DrillRef = z.infer<typeof DrillRef>;
+
+// ── Playlists ──────────────────────────────────────────────────────────────
+
+export const PlaylistStep = z.object({
+  /** Drill code (shareCode or built-in code). */
+  code: z.string().regex(/^[\w-]{4,40}$/),
+  /** openVaim clamps rounds to 1..9. */
+  rounds: z.number().int().min(1).max(9),
+});
+export type PlaylistStep = z.infer<typeof PlaylistStep>;
+
+/**
+ * Version-dependent options (round length, run count, min score…). The adapter probes
+ * which keys exist and drops unknown ones before writing.
+ */
+export const PlaylistOptions = z.record(z.string(), z.union([z.boolean(), z.number(), z.string()]));
+
+export const Playlist = z.object({
+  id: Id,
+  name: z.string().min(1).max(40),
+  items: z.array(PlaylistStep).min(1).max(50),
+  opts: PlaylistOptions.default({}),
+  made: EpochMs.optional(),
+});
+export type Playlist = z.infer<typeof Playlist>;
+
+export const AiPlaylist = Playlist.extend({ name: AiName.pipe(z.string().max(40)) });
+export type AiPlaylist = z.infer<typeof AiPlaylist>;
+
+// ── Trainer results ────────────────────────────────────────────────────────
+
+export const RoundResult = z.object({
+  /** Drill code. */
+  code: z.string(),
+  name: z.string().nullable(),
+  at: EpochMs,
+  score: z.number(),
+  accuracy: z.number().min(0).max(1).nullable(),
+  durationMs: z.number().nonnegative().nullable(),
+  /** Set when the round was part of a playlist run. */
+  playlistId: Id.nullable(),
+  playlistRunId: Id.nullable(),
+});
+export type RoundResult = z.infer<typeof RoundResult>;
+
+// ── Templates & warmups (ARCHITECTURE §9) ──────────────────────────────────
+
+export const DrillTemplate = z.enum([
+  "pre_aim_map",
+  "micro_flick",
+  "counter_strafe",
+  "hold_swing",
+  "calibration_flicks",
+  "anti_flash",
+]);
+export type DrillTemplate = z.infer<typeof DrillTemplate>;
+
+/** Which template trains which dominant weakness. */
+export const TEMPLATE_FOR_METRIC: Record<MetricName, DrillTemplate> = {
+  xhair_yaw_err: "pre_aim_map",
+  xhair_pitch_err: "pre_aim_map",
+  flick_err: "micro_flick",
+  overshoot: "micro_flick",
+  moving_shot_share: "counter_strafe",
+  t_first_shot: "hold_swing",
+  t_first_dmg: "hold_swing",
+};
+
+export const WarmupFocus = z.union([MetricName, z.literal("auto")]);
+export type WarmupFocus = z.infer<typeof WarmupFocus>;
+
+// ── Undo ───────────────────────────────────────────────────────────────────
+
+export const WriteKind = z.enum(["drill", "playlist"]);
+
+/** Snapshot Coach takes before every write into openVaim, so it can be undone. */
+export const UndoSnapshot = z.object({
+  id: Id,
+  at: EpochMs,
+  kind: WriteKind,
+  op: z.enum(["create", "update", "delete"]),
+  targetId: z.string(),
+  targetName: AiName,
+  before: z.unknown().nullable(),
+  after: z.unknown().nullable(),
+});
+export type UndoSnapshot = z.infer<typeof UndoSnapshot>;

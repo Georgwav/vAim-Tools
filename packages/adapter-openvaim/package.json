@@ -1,0 +1,16 @@
+{
+  "name": "@vaim-coach/adapter-openvaim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "In-page openVaim adapter (esbuild IIFE, zero deps). The only code that knows openVaim internals: one hooks/*.ts per integration point, each with probe().",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@vaim-coach/contracts": "workspace:*"
+  },
+  "scripts": {
+    "build": "node build.mjs --minify"
+  }
+}

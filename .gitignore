@@ -1,0 +1,16 @@
+node_modules/
+dist/
+out/
+coverage/
+*.log
+.DS_Store
+*.tsbuildinfo
+.env*
+# Rule 10: golden fixtures are private. Keep real replays out of git.
+fixtures/replays/*
+!fixtures/replays/.gitkeep
+!fixtures/replays/README.md
+fixtures/expected/*.private.json
+*.parquet
+*.duckdb
+*.duckdb.wal

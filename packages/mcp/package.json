@@ -1,0 +1,11 @@
+{
+  "name": "@vaim-coach/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "stdio MCP server, thin client of the Local API. Read-only DB + inbox fallback when Coach is down.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@vaim-coach/contracts": "workspace:*"
+  }
+}

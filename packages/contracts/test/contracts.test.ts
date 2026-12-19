@@ -1,0 +1,162 @@
+import { describe, expect, it } from "vitest";
+import {
+  AI_PREFIX,
+  AiDrill,
+  AiPlaylist,
+  ApiInfo,
+  CoachConfig,
+  CoachToPage,
+  DEFAULT_CONFIG,
+  Drill,
+  InboxItem,
+  MCP_TOOLS,
+  METRIC_NAMES,
+  PageToCoach,
+  TEMPLATE_FOR_METRIC,
+  WRITE_TOOLS,
+  WeaknessReport,
+  apiRpcPath,
+  estimateTokens,
+  parseConfig,
+} from "../src/index.js";
+
+const drill = (name: string, code = "d43f842fb33e4d46") => ({
+  item: {
+    name,
+    description: "Tiny balls on a tight grid.",
+    type: "basic" as const,
+    mapId: null,
+    shareCode: code,
+    sceneKey: `set-${code}`,
+    sort: 100,
+    featured: false,
+  },
+  scene: { shareCode: code, doc: { blocks: [] }, schemaVersion: 2, blockCount: 0 },
+});
+
+describe("config", () => {
+  it("defaults are valid", () => {
+    expect(CoachConfig.parse(DEFAULT_CONFIG)).toEqual(DEFAULT_CONFIG);
+  });
+  it("has a weight and a provisional threshold for every metric", () => {
+    for (const m of METRIC_NAMES) {
+      expect(DEFAULT_CONFIG.weights.metrics[m]).toBeTypeOf("number");
+      expect(DEFAULT_CONFIG.thresholds.provisional[m].mad).toBeGreaterThan(0);
+      expect(TEMPLATE_FOR_METRIC[m]).toBeTruthy();
+    }
+  });
+  it("matches ARCHITECTURE §7 outcome weights and baseline", () => {
+    expect(DEFAULT_CONFIG.weights.outcome).toMatchObject({ lost: 1, traded: 0.7, won: 0.3 });
+    expect(DEFAULT_CONFIG.baseline).toEqual({ window: 200, minSamples: 30 });
+  });
+  it("fills partial user config from defaults", () => {
+    const c = parseConfig({ riotId: "Goat#EUW", engagement: { viewConeHalfAngleDeg: 40 } });
+    expect(c.riotId).toBe("Goat#EUW");
+    expect(c.engagement.viewConeHalfAngleDeg).toBe(40);
+    expect(c.engagement.quietEndMs).toBe(1500);
+  });
+  it("rejects bad values", () => {
+    expect(() => parseConfig({ riotId: "no-tag" })).toThrow();
+  });
+});
+
+describe("drills (mirrors build-scenarios --check)", () => {
+  it("accepts a valid drill and keeps unknown item fields", () => {
+    const d = Drill.parse(drill("Micro tiles"));
+    expect((d.item as Record<string, unknown>)["featured"]).toBe(false);
+  });
+  it("rejects bad shareCode / sceneKey / mismatched scene code", () => {
+    expect(Drill.safeParse(drill("x", "XYZ")).success).toBe(false);
+    const badKey = drill("x");
+    badKey.item.sceneKey = "set-0000000000000000";
+    expect(Drill.safeParse(badKey).success).toBe(false);
+    const mismatch = drill("x");
+    mismatch.scene.shareCode = "0000000000000000";
+    expect(Drill.safeParse(mismatch).success).toBe(false);
+  });
+  it("AI drills and playlists must carry the AI · prefix", () => {
+    expect(AiDrill.safeParse(drill("Micro tiles")).success).toBe(false);
+    expect(AiDrill.safeParse(drill(`${AI_PREFIX}Micro flick`)).success).toBe(true);
+    const pl = { id: "p1", name: `${AI_PREFIX}Warmup`, items: [{ code: "d43f842fb33e4d46", rounds: 2 }] };
+    expect(AiPlaylist.parse(pl).opts).toEqual({});
+    expect(AiPlaylist.safeParse({ ...pl, name: "Warmup" }).success).toBe(false);
+    expect(AiPlaylist.safeParse({ ...pl, items: [{ code: "abcd", rounds: 10 }] }).success).toBe(false);
+  });
+});
+
+describe("bridge", () => {
+  it("round-trips page→Coach and Coach→page messages", () => {
+    const hello = { v: 1, id: "m1", type: "hello", adapterVersion: "0.1.0", openVaimVersion: "1.6.2", url: "http://localhost:8000/" };
+    expect(PageToCoach.parse(JSON.parse(JSON.stringify(hello)))).toEqual(hello);
+    const feats = { v: 1, id: "m2", type: "features", features: { lobbyButton: { ok: true, detail: "" }, updaterTrigger: { ok: false, detail: "missing" } } };
+    expect(PageToCoach.parse(feats).type).toBe("features");
+    expect(CoachToPage.parse({ v: 1, id: "m3", type: "setBadge", count: 3 }).type).toBe("setBadge");
+  });
+  it("rejects unknown types, wrong protocol and non-AI writes", () => {
+    expect(PageToCoach.safeParse({ v: 1, id: "x", type: "nope" }).success).toBe(false);
+    expect(CoachToPage.safeParse({ v: 2, id: "x", type: "reprobe" }).success).toBe(false);
+    expect(CoachToPage.safeParse({ v: 1, id: "x", type: "writeDrill", drill: drill("Mine") }).success).toBe(false);
+  });
+});
+
+describe("report", () => {
+  const clip = (i: number, dominant: (typeof METRIC_NAMES)[number]) => ({
+    id: `c${i}`,
+    round: 7,
+    t_round: "1:23",
+    t_replay_ms: 812345,
+    enemy_agent: "Jett",
+    weapon: "Vandal",
+    dominant,
+    value: 12.4,
+    z: 2.81,
+    outcome: "lost" as const,
+    line: "R7 1:23 · crosshair 12° left of Jett's peek · lost",
+  });
+  const report = {
+    version: 1 as const,
+    match: { matchId: "0f1e2d3c-aaaa-bbbb-cccc-1234567890ab", map: "Ascent", mode: "Competitive", agent: "Sova", score: "13-9", playedAt: 1766180000000, engagements: 84 },
+    metrics: METRIC_NAMES.map((metric) => ({ metric, median: 6.1, baseline: 4.2, n: 84, provisional: false })),
+    bias: { yawMeanDeg: 2.3, pitchMeanDeg: 1.1, text: "you sit left / low" },
+    clips: [clip(1, "xhair_yaw_err"), clip(2, "overshoot"), clip(3, "t_first_shot")],
+  };
+  it("a full report fits the ~600 token budget", () => {
+    const r = WeaknessReport.parse(report);
+    expect(estimateTokens(r)).toBeLessThanOrEqual(DEFAULT_CONFIG.report.maxTokens);
+  });
+  it("caps clips at 3", () => {
+    expect(WeaknessReport.safeParse({ ...report, clips: [...report.clips, clip(4, "flick_err")] }).success).toBe(false);
+  });
+});
+
+describe("mcp + api", () => {
+  it("defines every §10 tool", () => {
+    expect(Object.keys(MCP_TOOLS).sort()).toEqual(
+      [
+        "get_profile_summary",
+        "analyze_replay",
+        "list_clips",
+        "get_clip",
+        "mark_clip_reviewed",
+        "list_drills",
+        "create_drill",
+        "create_playlist",
+        "create_warmup",
+        "start_playlist",
+        "get_training_results",
+      ].sort(),
+    );
+    expect(WRITE_TOOLS).toContain("create_warmup");
+    expect(WRITE_TOOLS).not.toContain("list_clips");
+  });
+  it("applies input defaults", () => {
+    expect(MCP_TOOLS.list_clips.input.parse({})).toEqual({ status: "unreviewed", limit: 10 });
+    expect(MCP_TOOLS.analyze_replay.input.parse({ path: "latest" }).path).toBe("latest");
+  });
+  it("parses api.json and inbox items", () => {
+    expect(ApiInfo.safeParse({ port: 51234, token: "x".repeat(32), pid: 42, startedAt: 1, version: "0.1.0" }).success).toBe(true);
+    expect(ApiInfo.safeParse({ port: 80, token: "short", pid: 42, startedAt: 1, version: "0.1.0" }).success).toBe(false);
+    expect(InboxItem.parse({ id: "i1", createdAt: 1, source: "mcp", tool: "create_warmup", input: {} }).tool).toBe("create_warmup");
+    expect(apiRpcPath("get_clip")).toBe("/v1/rpc/get_clip");
+  });
+});

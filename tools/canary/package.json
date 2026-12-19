@@ -1,0 +1,11 @@
+{
+  "name": "@vaim-coach/canary",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Nightly canary against the latest openVaim release and vrfkit.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@vaim-coach/contracts": "workspace:*"
+  }
+}
