@@ -86,7 +86,8 @@ export const CoachToPage = z.discriminatedUnion("type", [
   env("requestPlaylists", {}),
   env("writeDrill", { drill: AiDrill }),
   env("writePlaylist", { playlist: AiPlaylist }),
-  env("deleteAiItem", { kind: z.enum(["drill", "playlist"]), id: z.string() }),
+  /** targetId = openVaim drill code or playlist id; the envelope id stays the request id. */
+  env("deleteAiItem", { kind: z.enum(["drill", "playlist"]), targetId: z.string().min(1).max(128) }),
   env("startPlaylist", { playlistId: Id }),
   env("triggerUpdater", {}),
   env("reprobe", {}),
