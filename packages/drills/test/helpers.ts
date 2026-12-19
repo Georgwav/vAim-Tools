@@ -18,12 +18,12 @@ export function report(clips: [MetricName, number][], extra: Partial<WeaknessRep
 
 const ref = (code: string, name: string, mapId: string | null, type: DrillRef["type"], ai = false): DrillRef => ({ code, name, mapId, type, ai });
 
-/** A lobby like openVaim's: map pre-aims (type "aim" upstream → null here), flash holds, arena drills. */
+/** A lobby like openVaim's: map pre-aims (type "aim"), flash holds, arena drills. */
 export const CATALOG: DrillRef[] = [
-  ref("aaaa000000000001", "Haven — A long attack pre-aim (easy)", "triad", null),
-  ref("aaaa000000000002", "Haven — A long attack pre-aim (hard)", "triad", null),
+  ref("aaaa000000000001", "Haven — A long attack pre-aim (easy)", "triad", "aim"),
+  ref("aaaa000000000002", "Haven — A long attack pre-aim (hard)", "triad", "aim"),
   ref("aaaa000000000003", "Easy-Haven — A site hold vs. flashes", "triad", "flash"),
-  ref("aaaa000000000004", "Ascent — B main attack pre-aim (easy)", "ascent", null),
+  ref("aaaa000000000004", "Ascent — B main attack pre-aim (easy)", "ascent", "aim"),
   ref("aaaa000000000005", "BOT TRACKING", null, "basic"),
   ref("aaaa000000000006", "AI · Old pre-aim", "triad", "basic", true),
 ];
