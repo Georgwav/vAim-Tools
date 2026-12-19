@@ -134,8 +134,9 @@ export class Operations {
     const valid = AiDrill.parse(drill); // rule 7 backstop: "AI · " name + format, before anything is written
     const snapshot = await this.services.writeDrill(valid);
     await this.db.recordDrill({ drill: valid, template, params, snapshot });
-    this.log.info("drill written", { code: valid.item.shareCode, name: valid.item.name, template });
-    return valid.item.shareCode;
+    // openVaim's Creator assigns its own code on save; the snapshot carries it (that's what playlists and undo use).
+    this.log.info("drill written", { code: snapshot.targetId, shareCode: valid.item.shareCode, name: valid.item.name, template });
+    return snapshot.targetId;
   }
 
   private async writePlaylist(pl: AiPlaylist, kind: "playlist" | "warmup"): Promise<AiPlaylist> {

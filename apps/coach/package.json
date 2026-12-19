@@ -1,21 +1,78 @@
 {
   "name": "@vaim-coach/coach",
+  "productName": "vaim-coach",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Coach tray app: launcher, CDP bridge, Local API, DuckDB, viewer window.",
+  "author": "Georgwav",
+  "main": "dist/main.cjs",
   "exports": {
     ".": "./src/index.ts",
     "./data": "./src/api/index.ts"
   },
+  "scripts": {
+    "build": "node build.mjs --minify",
+    "dist": "pnpm -w run build && electron-builder --win --publish never",
+    "start": "node build.mjs && electron ."
+  },
   "dependencies": {
     "@duckdb/node-api": "2.0.1-r.1",
-    "@vaim-coach/contracts": "workspace:*",
-    "@vaim-coach/viewer": "workspace:*",
-    "chrome-remote-interface": "^0.33.3",
-    "zod": "^4.6.7"
+    "electron-updater": "6.8.11"
+  },
+  "optionalDependencies": {
+    "@duckdb/node-bindings-win32-x64": "2.0.1-r.1"
   },
   "devDependencies": {
-    "@types/chrome-remote-interface": "^0.31.14"
+    "@types/chrome-remote-interface": "^0.31.14",
+    "@vaim-coach/adapter-openvaim": "workspace:*",
+    "@vaim-coach/contracts": "workspace:*",
+    "@vaim-coach/drills": "workspace:*",
+    "@vaim-coach/replay": "workspace:*",
+    "@vaim-coach/viewer": "workspace:*",
+    "chrome-remote-interface": "^0.33.3",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "^0.28.2",
+    "zod": "^4.6.7"
+  },
+  "build": {
+    "appId": "com.georgwav.vaimcoach",
+    "productName": "vaim-coach",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/@duckdb/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "vaim-coach-setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Georgwav",
+        "repo": "vAim-Tools",
+        "releaseType": "release"
+      }
+    ],
+    "executableName": "vaim-coach"
   }
 }

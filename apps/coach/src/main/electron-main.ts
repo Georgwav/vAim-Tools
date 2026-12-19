@@ -1,0 +1,167 @@
+/**
+ * Coach's Electron main process (ARCHITECTURE §1): tray app that launches openVaim with the
+ * adapter injected (T1/T2), runs the data side (T5), analysis (T3), drills (T4), the viewer
+ * window (T6) and its own updater (electron-updater, T8). Bundled by build.mjs → dist/main.cjs.
+ * Any failure here is logged; openVaim itself keeps running untouched (rules 1, 5).
+ */
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Tray } from "electron";
+import electronUpdater from "electron-updater";
+import type { PanelState } from "@vaim-coach/contracts";
+import type { ViewerPayload } from "@vaim-coach/viewer";
+import { fileLogger } from "../api/log.js";
+import { resolvePaths } from "../db/paths.js";
+import { createCoachLauncher, createTray, loadAdapterBundle, type CoachSession, type ElectronLike } from "../launcher/index.js";
+import { viewerHtml } from "../viewer/html.js";
+import type { PageChannel } from "../app/services.js";
+import { loadConfig, sessionChannel, startCoach, type Coach } from "../app/index.js";
+
+const { autoUpdater } = electronUpdater;
+const paths = resolvePaths();
+const log = fileLogger(paths.logs, "coach");
+const launcherLog = { debug: () => {}, info: log.info, warn: log.warn, error: log.error };
+const here = __dirname; // dist/ (CommonJS bundle)
+const asset = (name: string) => join(here, name);
+
+process.on("uncaughtException", (e) => log.error("uncaught", { error: e.stack ?? e.message }));
+process.on("unhandledRejection", (e) => log.error("unhandled rejection", { error: String(e) }));
+
+/** PageChannel while openVaim was not found or the kill switch is on: every write queues or degrades. */
+const offlineChannel: PageChannel = {
+  attached: () => false,
+  features: () => ({}),
+  request: () => Promise.reject(new Error("openVaim is not attached")),
+  post: async () => 0,
+  onMessage: () => () => {},
+};
+
+let coachStatus: PanelState["update"]["coach"] = "current";
+function setupUpdater(): void {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.on("update-available", () => (coachStatus = "available"));
+  autoUpdater.on("download-progress", () => (coachStatus = "downloading"));
+  autoUpdater.on("update-downloaded", () => (coachStatus = "available"));
+  autoUpdater.on("update-not-available", () => (coachStatus = "current"));
+  autoUpdater.on("error", (e) => log.warn("coach updater", { error: String(e) }));
+  void autoUpdater.checkForUpdates().catch((e: unknown) => log.warn("coach update check failed", { error: String(e) }));
+}
+
+/** The viewer window: inline bundle, strict CSP, no node; the preload exposes window.coachViewer. */
+function viewerWindow(getCoach: () => Coach | null) {
+  let win: BrowserWindow | null = null;
+  let payload: ViewerPayload | null = null;
+  ipcMain.handle("viewer:load", () => payload);
+  ipcMain.handle("viewer:markReviewed", (_e, req: unknown) => {
+    const c = getCoach();
+    if (!c) throw new Error("Coach is not ready");
+    return c.viewer.markReviewed(req);
+  });
+  return {
+    async show(p: ViewerPayload) {
+      payload = p;
+      const file = join(paths.home, "viewer.html");
+      await writeFile(file, viewerHtml(await readFile(asset("viewer.js"), "utf8")));
+      if (!win || win.isDestroyed()) {
+        win = new BrowserWindow({
+          width: 1280,
+          height: 860,
+          title: "Coach · Clip viewer",
+          autoHideMenuBar: true,
+          webPreferences: { preload: asset("preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+        });
+        win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+        win.webContents.on("will-navigate", (e) => e.preventDefault());
+      }
+      await win.loadFile(file);
+      win.show();
+      win.focus();
+    },
+  };
+}
+
+async function saveOpenVaimPath(exe: string): Promise<void> {
+  const raw = existsSync(paths.config) ? (JSON.parse(await readFile(paths.config, "utf8")) as Record<string, unknown>) : {};
+  await mkdir(paths.home, { recursive: true });
+  await writeFile(paths.config, JSON.stringify({ ...raw, openVaimPath: exe }, null, 2));
+}
+
+async function main(): Promise<void> {
+  if (!app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
+  await app.whenReady();
+  app.on("window-all-closed", () => {
+    /* tray app: stay alive without windows */
+  });
+  setupUpdater();
+
+  const config = await loadConfig(paths, log);
+  const launcher = await createCoachLauncher({
+    ...(config.openVaimPath ? { configuredExePath: config.openVaimPath } : {}),
+    loadBundle: () => loadAdapterBundle(asset("adapter.js")),
+    log: launcherLog,
+    takeoverOnStart: true,
+  });
+  const session: CoachSession | null = launcher.session;
+
+  let coach: Coach | null = null;
+  coach = await startCoach({
+    channel: session ? sessionChannel(session) : offlineChannel,
+    viewerWindow: viewerWindow(() => coach),
+    paths,
+    log,
+    version: app.getVersion(),
+    workerUrl: pathToFileURL(asset("worker.mjs")),
+    updates: {
+      coach: () => coachStatus,
+      parser: () => (existsSync(join(paths.home, "parser", "pack.json")) || process.env["VAIM_PARSER_PACK"] ? "current" : "waiting"),
+      checkCoach: async () => {
+        if (app.isPackaged) await autoUpdater.checkForUpdates();
+      },
+    },
+  });
+
+  const quit = async () => {
+    try {
+      await session?.stop();
+      await coach?.stop();
+    } catch (e) {
+      log.error("shutdown", { error: String(e) });
+    }
+    app.exit(0);
+  };
+  const { update } = createTray({ Tray, Menu, nativeImage } as unknown as ElectronLike, {
+    restart: () => void session?.start(),
+    locate: () =>
+      void dialog
+        .showOpenDialog({ title: "Locate openVaim.exe", properties: ["openFile"], filters: [{ name: "openVaim", extensions: ["exe"] }] })
+        .then(async (r) => {
+          const exe = r.filePaths[0];
+          if (r.canceled || !exe) return;
+          await saveOpenVaimPath(exe);
+          app.relaunch();
+          await quit();
+        }),
+    quit: () => void quit(),
+  });
+  const exeFound = !!launcher.found;
+  if (session) {
+    session.on("status", (s) => update(s, exeFound));
+    update(session.status, exeFound);
+    await session.start();
+  } else {
+    update({ launcher: { kind: "idle" }, injected: false, features: {} }, exeFound);
+  }
+  log.info("coach main ready", { exeFound, vanilla: launcher.vanilla });
+}
+
+void main().catch((e: unknown) => {
+  log.error("coach failed to start", { error: e instanceof Error ? (e.stack ?? e.message) : String(e) });
+  void dialog.showErrorBox("vaim-coach", `Coach could not start: ${String(e)}`);
+  app.exit(1);
+});

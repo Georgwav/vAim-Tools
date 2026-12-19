@@ -1,0 +1,183 @@
+/**
+ * Phase 4 glue: what Coach does with each message from the in-page panel, and what the panel shows.
+ *   features      → apply queued MCP writes (inbox), refresh the panel
+ *   panelOpened   → panel state (last replay, top 3 clips, health, update status)
+ *   watchClip     → viewer window at that clip
+ *   trainClip     → `AI · ` drill for the clip's weakness (or an existing lobby drill) in an
+ *                   `AI · Train this` playlist, started
+ *   runWarmup     → create_warmup + start it
+ *   updateAll     → openVaim's own updater (adapter) + Coach's updater
+ *   roundResults  → trainer_rounds
+ * Nothing is pushed into the page while the pointer is locked in a round (rule 6); it is sent on unlock.
+ */
+import type { Clip, ClipSummary, DrillTemplate, PageToCoach, PanelState } from "@vaim-coach/contracts";
+import { drillForClip, paramsFor } from "@vaim-coach/drills";
+import type { CoachData } from "../api/index.js";
+import type { Logger } from "../api/log.js";
+import type { CoachServices } from "../api/services.js";
+import type { ViewerService } from "../viewer/service.js";
+import type { PageChannel } from "./services.js";
+
+export interface UpdateStatus {
+  coach(): PanelState["update"]["coach"];
+  parser(): PanelState["update"]["parser"];
+  /** Coach's own updater (electron-updater); no-op outside the packaged app. */
+  checkCoach(): Promise<void>;
+}
+
+export interface ControllerOptions {
+  channel: PageChannel;
+  data: CoachData;
+  services: CoachServices;
+  viewer: ViewerService;
+  log: Logger;
+  updates?: UpdateStatus;
+  /** Panel refresh while attached (picks up MCP reviews and background analyses). */
+  refreshMs?: number;
+}
+
+export const TRAIN_PLAYLIST = "Train this";
+const TRAIN_ROUNDS = 3;
+
+function summary(c: Clip): ClipSummary {
+  const { matchId: _m, engagementId: _e, score: _s, rank: _r, status: _st, note: _n, reviewedAt: _ra, ...rest } = c;
+  return rest;
+}
+
+export class CoachController {
+  private locked = false;
+  private dirty = false;
+  private attachedOnce = false;
+  private timer: NodeJS.Timeout | null = null;
+  private off: (() => void) | null = null;
+  private busy = Promise.resolve();
+
+  constructor(private readonly o: ControllerOptions) {}
+
+  start(): void {
+    this.off = this.o.channel.onMessage((m) => {
+      this.busy = this.busy.then(() => this.handle(m)).catch((e: unknown) => this.o.log.error("page message failed", { type: m.type, error: String(e).slice(0, 500) }));
+    });
+    this.timer = setInterval(() => void this.refreshPanel(), this.o.refreshMs ?? 30_000);
+    this.timer.unref();
+  }
+
+  stop(): void {
+    this.off?.();
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  /** Settles when every page message received so far is handled (tests). */
+  idle(): Promise<void> {
+    return this.busy;
+  }
+
+  async handle(m: PageToCoach): Promise<void> {
+    const { data, log } = this.o;
+    switch (m.type) {
+      case "hello":
+        log.info("adapter hello", { adapter: m.adapterVersion, openVaim: m.openVaimVersion });
+        return;
+      case "features":
+        if (!this.attachedOnce) {
+          this.attachedOnce = true;
+          await data.inbox.process().catch((e: unknown) => log.error("inbox pass failed", { error: String(e) }));
+        }
+        return this.refreshPanel();
+      case "panelOpened":
+        return this.refreshPanel();
+      case "pointerLock":
+        this.locked = m.locked;
+        if (!m.locked && this.dirty) await this.refreshPanel();
+        return;
+      case "watchClip":
+        await this.o.viewer.open(m.clipId);
+        return;
+      case "trainClip":
+        await this.train(m.clipId);
+        return;
+      case "runWarmup": {
+        const w = await data.ops.call("create_warmup", { focus: m.focus });
+        if (w.id) await data.ops.call("start_playlist", { id: w.id });
+        return;
+      }
+      case "updateAll":
+        await this.updateAll();
+        return;
+      case "roundResults":
+        if (m.results.length) await data.db.insertRoundResults(m.results);
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** "Train this" on a clip card. Returns the playlist id. */
+  async train(clipId: string): Promise<string | null> {
+    const { db, ops } = this.o.data;
+    const clip = await db.getClip(clipId);
+    if (!clip) throw new Error(`clip not found: ${clipId}`);
+    const report = await db.getReport(clip.matchId);
+    const catalog = await this.o.services.listDrills().catch(() => []);
+    const choice = drillForClip(clip, { catalog, now: new Date(), map: report?.match.map ?? null }, report);
+    let code: string | null;
+    if (choice.kind === "existing") code = choice.ref.code;
+    else {
+      const params = paramsFor(choice.template as DrillTemplate, clip.z, report) as Record<string, string | number | boolean>;
+      code = (await ops.call("create_drill", { template: choice.template, params })).id;
+    }
+    if (!code) return null;
+    const pl = await ops.call("create_playlist", { name: TRAIN_PLAYLIST, steps: [{ code, rounds: TRAIN_ROUNDS }] });
+    if (pl.id) {
+      await ops.call("start_playlist", { id: pl.id }).catch((e: unknown) => this.o.log.warn("train: start failed", { error: String(e) }));
+    }
+    this.o.log.info("train this", { clipId, template: choice.template, kind: choice.kind, code, playlist: pl.id });
+    return pl.id;
+  }
+
+  async updateAll(): Promise<void> {
+    const { log } = this.o;
+    await Promise.all([
+      this.o.channel
+        .request({ type: "triggerUpdater" })
+        .then((a) => (a.ok ? log.info("openVaim updater triggered", {}) : log.warn("openVaim updater unavailable", { error: a.error })))
+        .catch((e: unknown) => log.warn("openVaim updater unavailable", { error: String(e) })),
+      (this.o.updates?.checkCoach() ?? Promise.resolve()).catch((e: unknown) => log.warn("coach update check failed", { error: String(e) })),
+    ]);
+  }
+
+  async panelState(): Promise<PanelState> {
+    const { db } = this.o.data;
+    const [counts, last] = await Promise.all([db.counts(), db.listReplays(1)]);
+    const r = last[0] ?? null;
+    const clips = r ? await db.listClips({ matchId: r.matchId, status: "all", limit: 3 }) : [];
+    const feats = Object.values(this.o.channel.features());
+    const failing = feats.filter((f) => !f.ok).length;
+    return {
+      unreviewed: counts.unreviewed,
+      lastReplay: r ? { matchId: r.matchId, map: r.map, score: r.score, status: r.status } : null,
+      clips: clips.map((c) => summary(c)),
+      health: !this.o.channel.attached() || !feats.length ? "down" : failing ? "degraded" : "ok",
+      update: {
+        coach: this.o.updates?.coach() ?? "current",
+        openVaim: "unknown",
+        parser: this.o.updates?.parser() ?? "current",
+      },
+    };
+  }
+
+  /** Pushes the panel state (and badge). Deferred while the pointer is locked. */
+  async refreshPanel(): Promise<void> {
+    if (!this.o.channel.attached()) return;
+    if (this.locked) {
+      this.dirty = true;
+      return;
+    }
+    this.dirty = false;
+    try {
+      await this.o.channel.post({ type: "panelState", state: await this.panelState() });
+    } catch (e) {
+      this.o.log.warn("panel refresh failed", { error: String(e).slice(0, 500) });
+    }
+  }
+}

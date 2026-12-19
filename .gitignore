@@ -14,3 +14,4 @@ fixtures/expected/*.private.json
 *.parquet
 *.duckdb
 *.duckdb.wal
+release/

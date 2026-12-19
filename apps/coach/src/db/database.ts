@@ -362,6 +362,49 @@ export class CoachDb {
     });
   }
 
+  /**
+   * Engagements with their metrics. With matchId: that match, in round order. Without: my last
+   * `limit` engagements oldest → newest (history input for packages/replay's rolling baseline).
+   */
+  listEngagements(q: { matchId?: string; excludeMatchId?: string; limit?: number } = {}): Promise<Engagement[]> {
+    return this.read(async (t) => {
+      const params = { m: q.matchId ?? null, x: q.excludeMatchId ?? null, limit: q.limit ?? 200 };
+      const pick = `SELECT e.*, coalesce(r.played_at, r.added_at) AS ts
+           FROM engagements e JOIN replays r USING (match_id)
+           WHERE ($m IS NULL OR e.match_id = $m) AND ($x IS NULL OR e.match_id <> $x)
+           ORDER BY ts DESC, e.round DESC, e.first_sight_ms DESC LIMIT $limit`;
+      const rows = await t.all(`SELECT * FROM (${pick}) ORDER BY ts, round, first_sight_ms`, params);
+      if (!rows.length) return [];
+      const metricRows = await t.all(
+        `SELECT m.engagement_id, m.metric, m.value FROM metrics m JOIN (${pick}) p ON p.id = m.engagement_id`,
+        params,
+      );
+      const byId = new Map<string, Record<string, number | null>>();
+      for (const r of metricRows) {
+        const id = String(r["engagement_id"]);
+        const v = byId.get(id) ?? {};
+        v[String(r["metric"])] = numOrNull(r["value"]);
+        byId.set(id, v);
+      }
+      return rows.map((r) =>
+        Engagement.parse({
+          id: r["id"], matchId: r["match_id"], round: num(r["round"]), enemyGuid: r["enemy_guid"],
+          enemyAgent: strOrNull(r["enemy_agent"]), weapon: strOrNull(r["weapon"]),
+          firstSightMs: num(r["first_sight_ms"]), firstShotMs: numOrNull(r["first_shot_ms"]),
+          firstDmgMs: numOrNull(r["first_dmg_ms"]), endMs: num(r["end_ms"]), replayMs: num(r["replay_ms"]),
+          metrics: byId.get(String(r["id"])) ?? {}, firstBullet: r["first_bullet"], outcome: r["outcome"],
+        }),
+      );
+    });
+  }
+
+  getCalibration(matchId: string): Promise<Calibration | null> {
+    return this.read(async (t) => {
+      const rows = await t.all("SELECT data FROM calibrations WHERE match_id = $m", { m: matchId });
+      return rows[0] ? Calibration.parse(json(rows[0]["data"])) : null;
+    });
+  }
+
   /** Last N engagements' metric values, newest first (input for the rolling baseline). */
   recentMetricValues(limit: number): Promise<MetricValues[]> {
     return this.read(async (t) => {
@@ -530,15 +573,17 @@ export class CoachDb {
   async recordDrill(d: { drill: AiDrill; template: string | null; params: unknown; snapshot: UndoSnapshot | null }): Promise<CreatedDrill> {
     const drill = AiDrill.parse(d.drill);
     const snap = d.snapshot ? UndoSnapshot.parse(d.snapshot) : null;
+    // openVaim's Creator assigns its own code on save; the snapshot carries it.
+    const code = snap?.targetId ?? drill.item.shareCode;
     return this.write(async (t) => {
       const at = this.now();
       await t.run(
         `INSERT INTO drills_created VALUES ($code, $name, $tpl, $params, $drill, $at, NULL)
          ON CONFLICT (code) DO UPDATE SET name = excluded.name, drill = excluded.drill, created_at = excluded.created_at, undone_at = NULL`,
-        { code: drill.item.shareCode, name: drill.item.name, tpl: d.template, params: JSON.stringify(d.params ?? null), drill: JSON.stringify(drill), at },
+        { code, name: drill.item.name, tpl: d.template, params: JSON.stringify(d.params ?? null), drill: JSON.stringify(drill), at },
       );
       if (snap) await insertSnapshot(t, snap);
-      return CreatedDrill.parse({ code: drill.item.shareCode, name: drill.item.name, template: d.template, drill, createdAt: at });
+      return CreatedDrill.parse({ code, name: drill.item.name, template: d.template, drill, createdAt: at });
     });
   }
 

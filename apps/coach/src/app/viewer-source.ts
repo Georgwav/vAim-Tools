@@ -1,0 +1,31 @@
+/** ViewerSource (T6 port): rebuilds a match from its kept Parquet export plus what DuckDB stored. */
+import { existsSync } from "node:fs";
+import type { MatchData } from "@vaim-coach/replay";
+import type { CoachDb } from "../db/database.js";
+import type { CoachPaths } from "../db/paths.js";
+import type { ViewerMatchData, ViewerSource } from "../viewer/service.js";
+import { exportDirFor } from "./analyzer.js";
+
+export function createViewerSource(o: {
+  paths: CoachPaths;
+  db: CoachDb;
+  ingest: (exportDir: string) => Promise<MatchData>;
+  meSubject: () => string | null;
+}): ViewerSource {
+  return {
+    async loadMatch(matchId): Promise<ViewerMatchData | null> {
+      const replay = await o.db.getReplay(matchId);
+      if (!replay?.sourceSha256) return null;
+      const dir = exportDirFor(o.paths, replay.sourceSha256);
+      if (!existsSync(dir)) return null;
+      const [match, cal, engagements] = await Promise.all([
+        o.ingest(dir),
+        o.db.getCalibration(matchId),
+        o.db.listEngagements({ matchId, limit: 10_000 }),
+      ]);
+      const meSubject = o.meSubject();
+      if (!cal || !meSubject) return null;
+      return { match, meSubject, eyeZ: cal.eyeOffset[2], headZ: cal.headOffsetStanding[2], engagements };
+    },
+  };
+}
