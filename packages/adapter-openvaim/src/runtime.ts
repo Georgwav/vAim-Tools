@@ -1,0 +1,185 @@
+// Bridge runtime: parses CoachToPage, gates every op on its feature probe, replies with "ack",
+// queues outgoing messages while the pointer is locked (CLAUDE.md rule 6). Knows nothing about openVaim:
+// everything it touches in the game goes through hooks/.
+import { BRIDGE_PROTOCOL } from "./constants.js";
+import type { CoachToPage, Feature, FeatureMatrix, PageToCoach, PanelState } from "@vaim-coach/contracts";
+import { checkCoachToPage } from "./validate.js";
+import { HOOKS } from "./hooks/index.js";
+import { probeAll } from "./features.js";
+import { isLocked, onUnlock, watchPage } from "./hooks/page-watch.js";
+import { isStudioPage } from "./hooks/page.js";
+import { mountLobbyButton, setBadge } from "./hooks/lobby-button.js";
+import { panelHost, watchPanelVisibility } from "./hooks/panel.js";
+import { listResults, onRound } from "./hooks/round-history.js";
+import { listPlaylists, writePlaylist, deletePlaylist, startPlaylist } from "./hooks/playlists.js";
+import { listDrills, writeDrill, deleteDrill } from "./hooks/drills.js";
+import { triggerUpdate, updaterInfo } from "./hooks/updater.js";
+import { createPanel, type PanelAction, type PanelView } from "./ui/panel-view.js";
+import { AdapterError } from "./errors.js";
+
+export const ADAPTER_VERSION = "0.1.0";
+const OUTBOX_MAX = 200;
+const REPROBE_MS = 1000;
+
+type Out = PageToCoach extends infer M ? (M extends PageToCoach ? Omit<M, "v" | "id"> : never) : never;
+
+export interface RuntimeOptions {
+  /** Delivers one JSON message to Coach; returns false if the binding is not there (yet). */
+  send: (json: string) => boolean;
+  url?: string;
+}
+
+export interface Runtime {
+  receive(message: unknown): Promise<void>;
+  features(): FeatureMatrix;
+  flush(): void;
+  dispose(): void;
+}
+
+let seq = 0;
+const newId = () => `p${Date.now().toString(36)}-${(++seq).toString(36)}`;
+const errText = (e: unknown) => (e instanceof AdapterError ? e.message : `failed: ${e instanceof Error ? e.message : String(e)}`).slice(0, 500);
+
+export function createRuntime(options: RuntimeOptions): Runtime {
+  const outbox: string[] = [];
+  let matrix: FeatureMatrix = {};
+  let panel: PanelView | null = null;
+  const disposers: (() => void)[] = [];
+
+  function flush(): void {
+    while (outbox.length && !isLocked()) {
+      const next = outbox[0];
+      if (next === undefined || !options.send(next)) return;
+      outbox.shift();
+    }
+  }
+
+  let alive = true;
+  function post(message: Out): void {
+    if (!alive) return;
+    outbox.push(JSON.stringify({ v: BRIDGE_PROTOCOL, id: newId(), ...message }));
+    if (outbox.length > OUTBOX_MAX) outbox.splice(0, outbox.length - OUTBOX_MAX);
+    flush();
+  }
+
+  const log = (level: "debug" | "info" | "warn" | "error", msg: string) => post({ type: "log", level, msg: msg.slice(0, 2000) });
+
+  function reprobe(force = false): FeatureMatrix {
+    const next = probeAll(HOOKS);
+    if (force || JSON.stringify(next) !== JSON.stringify(matrix)) { matrix = next; post({ type: "features", features: matrix }); }
+    return matrix;
+  }
+
+  /** Re-probes one feature right before use, so a probe that failed during page load doesn't block forever. */
+  function need(feature: Feature): void {
+    const hook = HOOKS.find((h) => h.feature === feature);
+    const result = hook ? probeAll([hook])[feature] : undefined;
+    if (!result?.ok) throw new AdapterError(`feature ${feature} unavailable: ${result?.detail ?? "no hook"}`);
+  }
+
+  function onPanelAction(action: PanelAction): void {
+    if (action.type === "runWarmup") post({ type: "runWarmup", focus: "auto" });
+    else post(action);
+  }
+
+  function ensurePanel(): PanelView | null {
+    if (panel?.element.isConnected) return panel;
+    const host = panelHost();
+    if (!host || isStudioPage()) return null;
+    panel = createPanel(host, onPanelAction);
+    return panel;
+  }
+
+  function setPanelState(state: PanelState): void {
+    setBadge(state.unreviewed);
+    ensurePanel()?.setState(state);
+  }
+
+  async function handle(msg: CoachToPage): Promise<unknown> {
+    switch (msg.type) {
+      case "panelState": setPanelState(msg.state); return null;
+      case "setBadge": setBadge(msg.count); return null;
+      case "requestResults": need("roundHistory"); post({ type: "roundResults", results: listResults(msg.since) }); return null;
+      case "requestDrills": need("drillsRead"); post({ type: "drills", drills: await listDrills() }); return null;
+      case "requestPlaylists": need("playlistsRead"); post({ type: "playlists", playlists: listPlaylists() }); return null;
+      case "writeDrill": {
+        need("drillsWrite");
+        const r = await writeDrill(msg.drill);
+        log("info", `wrote drill ${r.code} "${msg.drill.item.name}" (${r.created ? "create" : "update"})`);
+        return r;
+      }
+      case "writePlaylist": {
+        need("playlistsWrite");
+        const r = writePlaylist(msg.playlist);
+        log("info", `wrote playlist ${msg.playlist.id} "${msg.playlist.name}" (${r.before ? "update" : "create"})${r.dropped.length ? `; dropped opts ${r.dropped.join(", ")}` : ""}`);
+        return r;
+      }
+      case "deleteAiItem": {
+        need(msg.kind === "drill" ? "drillsWrite" : "playlistsWrite");
+        const r = msg.kind === "drill" ? await deleteDrill(msg.id) : deletePlaylist(msg.id);
+        log("info", `deleted ${msg.kind} ${msg.id}`);
+        return r;
+      }
+      case "startPlaylist": need("playlistStart"); return startPlaylist(msg.playlistId);
+      case "triggerUpdater": need("updaterTrigger"); return triggerUpdate();
+      case "reprobe": return reprobe(true);
+    }
+  }
+
+  async function receive(message: unknown): Promise<void> {
+    let raw = message;
+    try { if (typeof raw === "string") raw = JSON.parse(raw); } catch { log("warn", "unparseable message from Coach"); return; }
+    const checked = checkCoachToPage(raw, BRIDGE_PROTOCOL);
+    const rawId = (raw as { id?: unknown } | null)?.id;
+    /** An ack carries the id of the request it answers. */
+    const reply = (id: string, ok: boolean, error: string | null, result?: unknown) => {
+      if (!alive) return;
+      outbox.push(JSON.stringify({ v: BRIDGE_PROTOCOL, id, type: "ack", ok, error, ...(result === undefined ? {} : { result }) }));
+      flush();
+    };
+    if (typeof checked === "string") {
+      const error = `invalid message: ${checked}`.slice(0, 500);
+      if (typeof rawId === "string" && rawId) reply(rawId, false, error);
+      log("warn", error);
+      return;
+    }
+    try {
+      const result = await handle(checked);
+      reply(checked.id, true, null, result ?? undefined);
+    } catch (e) {
+      reply(checked.id, false, errText(e));
+      log("warn", `${checked.type} failed: ${errText(e)}`);
+    }
+  }
+
+  // ── start ──
+  matrix = probeAll(HOOKS);
+  updaterInfo().then((i) => i.currentVersion, () => null).then((openVaimVersion) =>
+    post({ type: "hello", adapterVersion: ADAPTER_VERSION, openVaimVersion, url: options.url ?? location.href }))
+    .then(() => post({ type: "features", features: matrix }));
+
+  if (!isStudioPage()) {
+    mountLobbyButton(() => {
+      const p = ensurePanel();
+      if (p?.toggle()) post({ type: "panelOpened" });
+    });
+    watchPanelVisibility(() => panel?.hide());
+  }
+  disposers.push(onRound((result) => post({ type: "roundResults", results: [result] })));
+  const onLock = () => post({ type: "pointerLock", locked: isLocked() });
+  document.addEventListener("pointerlockchange", onLock);
+  disposers.push(() => document.removeEventListener("pointerlockchange", onLock));
+  onUnlock(flush);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  watchPage(() => {
+    if (timer) return;
+    timer = setTimeout(() => { timer = null; reprobe(); }, REPROBE_MS);
+  }, { childList: true, subtree: true });
+
+  return {
+    receive,
+    features: () => matrix,
+    flush,
+    dispose() { alive = false; disposers.forEach((d) => d()); panel?.destroy(); panel = null; },
+  };
+}

@@ -1,3 +1,5 @@
 export { probeAll } from "./features.js";
 export { HOOKS, safeProbe, type Hook } from "./hooks/index.js";
-export const ADAPTER_VERSION = "0.1.0";
+export { OPENVAIM_ORIGINS } from "./hooks/page.js";
+export { BRIDGE_RECEIVE } from "./constants.js";
+export { createRuntime, ADAPTER_VERSION, type Runtime, type RuntimeOptions } from "./runtime.js";
