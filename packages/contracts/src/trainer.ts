@@ -10,7 +10,11 @@ import { MetricName } from "./metrics.js";
 export const SHARE_CODE = /^[0-9a-f]{16}$/;
 export const ShareCode = z.string().regex(SHARE_CODE, "shareCode must be 16 lowercase hex characters");
 
-export const DrillType = z.enum(["basic", "flash", "hold"]);
+/**
+ * Lobby category. scenario-format.md lists basic/flash/hold, but upstream scenarios also use
+ * "aim" (map pre-aims, most of scenarios/) and "moment", and its Studio saves all five.
+ */
+export const DrillType = z.enum(["basic", "flash", "hold", "aim", "moment"]);
 export type DrillType = z.infer<typeof DrillType>;
 
 export const DrillItem = z

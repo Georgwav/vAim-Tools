@@ -1,0 +1,99 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DuckDBInstance } from "@duckdb/node-api";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { analyzeMatch } from "../src/analyze.js";
+import { ingestExport, mapName } from "../src/ingest/parquet.js";
+import type { MatchData } from "../src/ingest/types.js";
+import { DERIVED } from "../src/vrfkit/runner.js";
+import { ME, standardMatch } from "./synth.js";
+
+const sql = (p: string) => `'${p.replaceAll("\\", "/")}'`;
+
+/** Write a synthetic match in vrfkit's export layout (Parquet via DuckDB + JSON side files). */
+async function writeExport(dir: string, m: MatchData): Promise<void> {
+  const tmp = async (name: string, rows: unknown[]) => {
+    const p = join(dir, `${name}.tmp.json`);
+    await writeFile(p, JSON.stringify(rows));
+    return p;
+  };
+  const mv = await tmp("movement", m.movement);
+  const dmg = await tmp(
+    "damage",
+    m.damage.map((d) => ({
+      time_ms: d.time_ms, victim_subject: d.victim_subject, damager_subject: d.damager_subject,
+      weapon_name: d.weapon_name, bone: d.bone, damage_dealt: d.damage, killed: d.killed,
+      origin_x: d.origin?.x, origin_y: d.origin?.y, origin_z: d.origin?.z,
+      impact_x: d.impact?.x, impact_y: d.impact?.y, impact_z: d.impact?.z,
+    })),
+  );
+  const rd = await tmp("rounds", m.rounds.map((r) => ({ round_number: r.round, start_ms: r.start_ms, post_round_ms: r.end_ms })));
+  const db = await DuckDBInstance.create(":memory:");
+  const c = await db.connect();
+  await c.run(`COPY (SELECT CAST(time_ms AS UINTEGER) time_ms, 0::UINTEGER packet_id, CAST(character_net_guid AS UINTEGER) character_net_guid,
+    pos_x::FLOAT pos_x, pos_y::FLOAT pos_y, pos_z::FLOAT pos_z, yaw::FLOAT yaw, pitch::FLOAT pitch,
+    vel_x::FLOAT vel_x, vel_y::FLOAT vel_y, vel_z::FLOAT vel_z FROM read_json_auto(${sql(mv)}))
+    TO ${sql(join(dir, "movement.parquet"))} (FORMAT parquet)`);
+  await c.run(`COPY (SELECT * REPLACE (CAST(time_ms AS BIGINT) AS time_ms) FROM read_json_auto(${sql(dmg)}))
+    TO ${sql(join(dir, DERIVED.damage))} (FORMAT parquet)`);
+  await c.run(`COPY (SELECT CAST(round_number AS INTEGER) round_number, CAST(start_ms AS BIGINT) start_ms, CAST(post_round_ms AS BIGINT) post_round_ms
+    FROM read_json_auto(${sql(rd)})) TO ${sql(join(dir, DERIVED.rounds))} (FORMAT parquet)`);
+  c.closeSync();
+  db.closeSync();
+  await writeFile(
+    join(dir, "manifest.json"),
+    JSON.stringify({
+      replay_build: m.build,
+      header: { guid: m.match_id },
+      level_names_and_times: { "/Game/Maps/Menu/MainMenu": 0, [`/Game/Maps/${m.map}/${m.map}`]: 1 },
+      players: m.players.map((p) => ({ actor_net_guid: 1, subject: p.subject, character_net_guid: p.character_net_guids[0], character_net_guids: p.character_net_guids })),
+    }),
+  );
+  await writeFile(
+    join(dir, DERIVED.gunfight),
+    JSON.stringify({
+      ammo: [
+        ...m.shots.map((s) => ({ time_ms: s.time_ms, subject: s.subject, resource: "MagazineAmmo", delta: -s.count, equippable_name: s.weapon_name })),
+        { time_ms: 5, subject: ME, resource: "MagazineAmmo", delta: 25, equippable_name: "Vandal" }, // reload: not a shot
+        { time_ms: 6, subject: ME, resource: "ReserveAmmo", delta: -25, equippable_name: "Vandal" },
+      ],
+    }),
+  );
+  await writeFile(
+    join(dir, DERIVED.profiles),
+    JSON.stringify({ players: m.players.map((p) => ({ subject: p.subject, loadout: { character_id: `uuid-${p.agent}` } })) }),
+  );
+}
+
+describe("ingest", () => {
+  let dir: string;
+  const original = standardMatch();
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), "replay-ingest-"));
+    await writeExport(dir, original);
+  });
+  afterAll(() => rm(dir, { recursive: true, force: true }));
+
+  it("reads a vrfkit export back into the same MatchData", async () => {
+    const agentNames = Object.fromEntries(original.players.map((p) => [`uuid-${p.agent}`.toLowerCase(), p.agent ?? ""]));
+    const m = await ingestExport({ exportDir: dir, agentNames });
+    expect(m.match_id).toBe(original.match_id);
+    expect(m.map).toBe("Ascent");
+    expect(m.players).toEqual(original.players);
+    expect(m.rounds).toEqual(original.rounds);
+    expect(m.shots).toEqual(original.shots);
+    expect(m.damage).toEqual(original.damage);
+    expect(m.movement.length).toBe(original.movement.length);
+    // Parquet stores f32: the analysis must still agree.
+    const a = analyzeMatch({ match: m, meSubject: ME });
+    const b = analyzeMatch({ match: original, meSubject: ME });
+    if (a.status !== "ok" || b.status !== "ok") throw new Error("analysis failed");
+    expect(a.report.clips.map((c) => c.line)).toEqual(b.report.clips.map((c) => c.line));
+  });
+
+  it("parses the map from level names", () => {
+    expect(mapName(["/Game/Maps/Menu/MainMenuV2", "/Game/Maps/Bonsai/Bonsai"])).toBe("Bonsai");
+    expect(mapName(null)).toBeNull();
+  });
+});
