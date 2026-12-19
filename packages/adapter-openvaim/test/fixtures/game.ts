@@ -5,7 +5,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { vi } from "vitest";
 
-const here = dirname(fileURLToPath(import.meta.url));
+// Saved openVaim 1.6.2 (26b770e) lobby DOM + storage (CLAUDE.md: fixtures/snapshots/openvaim/<version>/).
+const here = join(dirname(fileURLToPath(import.meta.url)), "../../../../fixtures/snapshots/openvaim/1.6.2");
 export const LOBBY_HTML = readFileSync(join(here, "lobby.html"), "utf8");
 export const STORAGE = JSON.parse(readFileSync(join(here, "storage.json"), "utf8")) as {
   local: Record<string, unknown>; session: Record<string, unknown>;

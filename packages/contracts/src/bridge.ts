@@ -6,10 +6,12 @@ import { DrillRef, Playlist, RoundResult, AiDrill, AiPlaylist, WarmupFocus } fro
 /**
  * Messages between the in-page adapter and Coach over CDP (ARCHITECTURE §4).
  * page → Coach: Runtime.addBinding("__coach"), payload = JSON string of PageToCoach.
- * Coach → page: Runtime.evaluate calling the adapter with a CoachToPage.
+ * Coach → page: Runtime.evaluate calling window[BRIDGE_RECEIVE](msg) with a CoachToPage.
  * No tokens ever go through the page.
  */
 export const BRIDGE_BINDING = "__coach";
+/** Global the adapter defines; Coach delivers each CoachToPage by calling `window.__coachReceive(msg)`. */
+export const BRIDGE_RECEIVE = "__coachReceive";
 export const BRIDGE_PROTOCOL = 1;
 
 /** Features the adapter can provide; each is backed by one hook with a probe(). */
