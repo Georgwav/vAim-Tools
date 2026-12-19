@@ -10,6 +10,10 @@
   "dependencies": {
     "@duckdb/node-api": "2.0.1-r.1",
     "@vaim-coach/contracts": "workspace:*",
+    "chrome-remote-interface": "^0.33.3",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/chrome-remote-interface": "^0.31.14"
   }
 }
