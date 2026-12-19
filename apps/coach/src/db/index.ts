@@ -1,2 +1,3 @@
-/** Owned by its track (see TASKS.md). Placeholder so the folder exists. */
-export {};
+export * from "./database.js";
+export * from "./paths.js";
+export { DemosWatcher } from "./demos-watcher.js";
