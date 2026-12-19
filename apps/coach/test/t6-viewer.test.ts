@@ -1,0 +1,251 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ClipTrack, type Clip } from "@vaim-coach/contracts";
+import { COLORS, Playback, TrackIndex, buildScene, drawScene, fitTransform, layout, type Ctx2D } from "@vaim-coach/viewer";
+import { MinimapStore, ViewerError, ViewerService, buildClipTrack, mapKey, viewerHtml, type ViewerDb, type ViewerWindow } from "../src/viewer/index.js";
+import { CLIPS, ENGAGEMENTS, ME, VIEWER, fixtureData, fixtureMatch } from "./t6-fixture.js";
+
+function fakeDb(clips: Clip[] = CLIPS.map((c) => ({ ...c }))): ViewerDb & { clips: Clip[] } {
+  return {
+    clips,
+    getClip: async (id) => clips.find((c) => c.id === id) ?? null,
+    listClips: async (q) => clips.filter((c) => !q.matchId || c.matchId === q.matchId),
+    markReviewed: async (id, note) => {
+      const c = clips.find((x) => x.id === id);
+      if (!c) return null;
+      Object.assign(c, { status: "reviewed", note: note || null, reviewedAt: 1 });
+      return c;
+    },
+  };
+}
+
+function setup(extra: Partial<ConstructorParameters<typeof ViewerService>[0]> = {}) {
+  const db = fakeDb();
+  const shown: unknown[] = [];
+  const window: ViewerWindow = { show: async (p) => void shown.push(p) };
+  const service = new ViewerService({ db, source: { loadMatch: async () => fixtureData() }, window, ...extra });
+  return { db, shown, service };
+}
+
+/** Records the calls drawScene makes, with the fill colour at each fillRect. */
+function recorder() {
+  const rects: { style: unknown; x: number; y: number; w: number; h: number }[] = [];
+  const texts: string[] = [];
+  const ctx = {
+    fillStyle: "" as unknown,
+    strokeStyle: "" as unknown,
+    lineWidth: 1,
+    globalAlpha: 1,
+    font: "",
+    textAlign: "left",
+    textBaseline: "alphabetic",
+    save() {},
+    restore() {},
+    clearRect() {},
+    strokeRect() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    fill() {},
+    stroke() {},
+    drawImage() {},
+    setLineDash() {},
+    rect() {},
+    clip() {},
+    fillRect(x: number, y: number, w: number, h: number) {
+      rects.push({ style: this.fillStyle, x, y, w, h });
+    },
+    fillText(t: string) {
+      texts.push(t);
+    },
+  };
+  return { ctx: ctx as unknown as Ctx2D, rects, texts };
+}
+
+describe("T6 buildClipTrack", () => {
+  it("builds a valid round-relative ClipTrack with ticks, top clips and loop window", () => {
+    const ct = buildClipTrack({ ...fixtureData(), clips: CLIPS, clip: CLIPS[0] as Clip, viewer: VIEWER });
+    expect(() => ClipTrack.parse(ct)).not.toThrow();
+    expect(ct.track.round).toBe(0);
+    expect(ct.track.durationMs).toBe(40_000);
+    expect(ct.track.samples.every((s) => s.t >= 0 && s.t <= 40_000)).toBe(true);
+    expect(ct.track.ticks.map((t) => [t.engagementId, t.top, t.clipId])).toEqual([
+      ["eng-a", false, null],
+      ["eng-b", true, "clip-1"],
+    ]);
+    expect(ct.loop).toEqual({ fromT: 10_000, toT: 14_000 });
+    expect(ct.track.players.find((p) => p.guid === ME)).toMatchObject({ isMe: true, team: "ally" });
+    expect(ct.track.players.find((p) => p.guid === "e1")?.team).toBe("enemy");
+    expect(ct.track.events.map((e) => e.kind)).toEqual(["shot", "kill"]);
+    // Rays stop when the enemy dies (13 s) and carry the calibrated heights.
+    expect(ct.rays.length).toBeGreaterThan(0);
+    expect(Math.max(...ct.rays.map((r) => r.t))).toBeLessThan(13_000);
+    expect(ct.rays[0]?.eye[2]).toBe(140);
+    expect(ct.rays[0]?.enemyHead[2]).toBe(150);
+    // Victim marked dead after the kill.
+    const e1 = ct.track.samples.filter((s) => s.guid === "e1");
+    expect(e1.find((s) => s.t > 13_100)?.alive).toBe(false);
+  });
+
+  it("follows a reconnected player's second pawn", () => {
+    const ct = buildClipTrack({ ...fixtureData(), clips: CLIPS, clip: CLIPS[1] as Clip, viewer: VIEWER });
+    expect(ct.track.samples.some((s) => s.guid === "e1")).toBe(true);
+  });
+
+  it("fails clearly when the engagement is missing", () => {
+    expect(() => buildClipTrack({ ...fixtureData(), engagements: [], clips: CLIPS, clip: CLIPS[0] as Clip, viewer: VIEWER })).toThrow(/engagement/);
+  });
+});
+
+describe("T6 viewer plays the fixture replay and jumps to each top clip", () => {
+  it("opens at the clip, J/K through all three top clips, loops and renders red top ticks", async () => {
+    const { service, shown } = setup();
+    const payload = await service.open("clip-2");
+    expect(shown).toHaveLength(1);
+    expect(payload.clips.map((c) => c.clip.id)).toEqual(["clip-1", "clip-2", "clip-3"]);
+
+    const pb = new Playback(payload.clips, { speeds: payload.speeds, startClipId: payload.startClipId });
+    expect(pb.clip.clip.id).toBe("clip-2");
+    pb.prev(); // J
+    const visited: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const ct = pb.clip;
+      visited.push(ct.clip.id);
+      expect(pb.t).toBe(ct.loop.fromT);
+      const eng = ENGAGEMENTS.find((e) => e.id === ct.track.ticks.find((k) => k.clipId === ct.clip.id)?.engagementId);
+      expect(eng).toBeDefined();
+
+      // Play to first sight: the scene has my cone, both rays and the clip's enemy marked.
+      const idx = new TrackIndex(ct.track, ct.rays);
+      const tf = fitTransform(ct.track.samples);
+      pb.advance((eng?.firstSightMs ?? 0) - pb.t);
+      const scene = buildScene(ct, idx, pb.t, tf, { coneHalfAngleDeg: payload.coneHalfAngleDeg });
+      expect(scene.cone).not.toBeNull();
+      expect(scene.rays).not.toBeNull();
+      expect(scene.dots.find((d) => d.target)?.guid).toBe(eng?.enemyGuid);
+      expect(scene.timeline.ticks.filter((k) => k.current)).toHaveLength(1);
+      expect(scene.stamp).toMatch(new RegExp(`^R${ct.clip.round} `));
+
+      const { ctx, rects } = recorder();
+      drawScene(ctx, scene, layout(800, 600));
+      const l = layout(800, 600);
+      const tickRects = rects.filter((r) => r.y >= l.timeline.y && r.h < l.timeline.h + 1 && r.w < l.timeline.w);
+      const red = tickRects.filter((r) => r.style === COLORS.top);
+      expect(red.length).toBe(scene.timeline.ticks.filter((k) => k.top).length);
+
+      // Loop: playing past the end wraps back into the loop window.
+      pb.advance(ct.loop.toT - pb.t + 500);
+      expect(pb.t).toBeGreaterThanOrEqual(ct.loop.fromT);
+      expect(pb.t).toBeLessThan(ct.loop.fromT + 1000);
+      pb.next(); // K
+    }
+    expect(visited).toEqual(["clip-1", "clip-2", "clip-3", "clip-3"]);
+  });
+
+  it("aim ray vs head ray reads 'left' when the enemy is to the right (§6 signs)", async () => {
+    const { service } = setup();
+    const payload = await service.payload("clip-1");
+    const ct = payload.clips[0] as ClipTrack;
+    const scene = buildScene(ct, new TrackIndex(ct.track, ct.rays), 12_000, fitTransform(ct.track.samples), { coneHalfAngleDeg: 51.5 });
+    expect(scene.rays?.yawErr).toBeCloseTo((Math.atan2(300, 2000) * 180) / Math.PI, 1);
+    expect(scene.rays?.yawErr).toBeGreaterThan(0);
+    const { ctx, texts } = recorder();
+    drawScene(ctx, scene, layout(800, 600));
+    expect(texts.some((t) => /9° left/.test(t))).toBe(true);
+  });
+});
+
+describe("T6 mark reviewed + note", () => {
+  it("stores the note, reports applied and calls onReviewed (badge refresh)", async () => {
+    const onReviewed = vi.fn();
+    const { service, db } = setup({ onReviewed });
+    const ack = await service.markReviewed({ clipId: "clip-1", note: "sat left again" });
+    expect(ack).toEqual({ status: "applied", id: "clip-1", inboxId: null });
+    expect(db.clips[0]).toMatchObject({ status: "reviewed", note: "sat left again" });
+    expect(onReviewed).toHaveBeenCalledOnce();
+    const payload = await service.payload("clip-1");
+    expect(payload.review["clip-1"]).toEqual({ status: "reviewed", note: "sat left again" });
+  });
+
+  it("rejects malformed window input and unknown clips", async () => {
+    const { service } = setup();
+    await expect(service.markReviewed({ clipId: "", note: 1 })).rejects.toThrow();
+    await expect(service.markReviewed({ clipId: "nope", note: "" })).rejects.toBeInstanceOf(ViewerError);
+  });
+});
+
+describe("T6 degrade gracefully", () => {
+  it("reports no_data when the Parquet is gone, and not_found for unknown clips", async () => {
+    const log = vi.fn();
+    const { service } = setup({ source: { loadMatch: async () => null }, log });
+    await expect(service.open("clip-1")).rejects.toMatchObject({ code: "no_data" });
+    expect(log).toHaveBeenCalledWith("warn", expect.any(String), expect.any(Object));
+    await expect(service.open("missing")).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("skips a clip that can't be built but still opens the requested one", async () => {
+    const data = fixtureData();
+    data.engagements = data.engagements.filter((e) => e.id !== "eng-d");
+    const { service } = setup({ source: { loadMatch: async () => data } });
+    const payload = await service.payload("clip-1");
+    expect(payload.clips.map((c) => c.clip.id)).toEqual(["clip-1", "clip-2"]);
+  });
+});
+
+describe("T6 minimap cache", () => {
+  let dir = "";
+  afterEach(async () => {
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  const api = {
+    status: 200,
+    data: [
+      { displayName: "Ascent", mapUrl: "/Game/Maps/Ascent/Ascent", displayIcon: "https://media.example/ascent.png", xMultiplier: 7e-5, yMultiplier: -7e-5, xScalarToAdd: 0.81, yScalarToAdd: 0.57 },
+      { displayName: "The Range", mapUrl: "/Game/Maps/Poveglia/Range", displayIcon: null, xMultiplier: 0, yMultiplier: 0, xScalarToAdd: 0, yScalarToAdd: 0 },
+      { displayName: "Broken", mapUrl: "/Game/Maps/X/X" },
+    ],
+  };
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+
+  it("fetches once, caches transforms + image, then works offline", async () => {
+    dir = await mkdtemp(join(tmpdir(), "t6-maps-"));
+    const fetchFn = vi.fn(async (url: string | URL | Request) =>
+      String(url).endsWith(".png") ? new Response(png) : new Response(JSON.stringify(api)),
+    );
+    const store = new MinimapStore({ dir, fetch: fetchFn as typeof fetch });
+    const m = await store.get("Ascent");
+    expect(m).toMatchObject({ mapId: "Ascent", xMultiplier: 7e-5, yScalarToAdd: 0.57 });
+    expect(m?.imageUrl).toBe(`data:image/png;base64,${png.toString("base64")}`);
+    expect(JSON.parse(await readFile(join(dir, "maps.json"), "utf8")).maps).toHaveLength(2);
+
+    const offline = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const again = new MinimapStore({ dir, fetch: offline as typeof fetch });
+    expect((await again.get("/Game/Maps/Ascent/Ascent"))?.imageUrl).toMatch(/^data:image\/png/);
+    expect(offline).not.toHaveBeenCalled();
+  });
+
+  it("returns null (viewer fits positions) when offline with no cache", async () => {
+    dir = await mkdtemp(join(tmpdir(), "t6-maps-"));
+    const log = vi.fn();
+    const store = new MinimapStore({ dir, log, fetch: (async () => new Response("nope", { status: 503 })) as typeof fetch });
+    expect(await store.get("Ascent")).toBeNull();
+    expect(log).toHaveBeenCalled();
+    expect(mapKey("/Game/Maps/Duality/Duality")).toBe("duality");
+  });
+});
+
+describe("T6 viewer window document", () => {
+  it("inlines the bundle under a no-network CSP and escapes </script", () => {
+    const html = viewerHtml('console.log("</script>")');
+    expect(html).toContain("default-src 'none'");
+    expect(html).not.toContain('"</script>"');
+    expect(fixtureMatch().map).toBe("Ascent");
+  });
+});

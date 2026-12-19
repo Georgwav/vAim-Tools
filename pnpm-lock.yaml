@@ -41,6 +41,9 @@ importers:
       '@vaim-coach/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@vaim-coach/viewer':
+        specifier: workspace:*
+        version: link:../../packages/viewer
       chrome-remote-interface:
         specifier: ^0.33.3
         version: 0.33.3
