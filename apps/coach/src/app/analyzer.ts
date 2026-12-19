@@ -1,0 +1,132 @@
+/**
+ * CoachServices.analyzeReplay (ARCHITECTURE §6): .vrf → vrfkit export (child process, timeout,
+ * SHA-checked) → Parquet ingest → analysis in a worker thread → DuckDB. The Parquet export is kept
+ * forever under <home>/replays/<sha16>/ so the viewer can rebuild tracks after Act end.
+ */
+import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { CoachConfig, Player } from "@vaim-coach/contracts";
+import {
+  analyzeInWorker,
+  exportReplay,
+  ingestExport,
+  DERIVED,
+  type AnalyzeInput,
+  type ExportStatus,
+  type MatchData,
+  type ParserPack,
+  type WorkerOutcome,
+} from "@vaim-coach/replay";
+import type { Logger } from "../api/log.js";
+import type { CoachDb, ReplayFile } from "../db/database.js";
+import type { CoachPaths } from "../db/paths.js";
+
+/** vrfkit + ingest, injectable so tests can feed a synthetic match. */
+export interface MatchLoader {
+  exportTo(file: ReplayFile, outDir: string): Promise<ExportStatus>;
+  ingest(exportDir: string): Promise<MatchData>;
+}
+
+export interface AnalyzerOptions {
+  paths: CoachPaths;
+  config: () => CoachConfig;
+  meSubject: () => string | null;
+  parserPack: () => ParserPack | null;
+  log: Logger;
+  loader?: MatchLoader;
+  run?: (input: AnalyzeInput) => Promise<WorkerOutcome>;
+  /** Worker entry for analyzeInWorker in the bundled app (dist/worker.mjs). */
+  workerUrl?: URL;
+  now?: () => number;
+}
+
+/** History window for the rolling baseline (ARCHITECTURE §7). */
+const HISTORY = 200;
+
+export const exportDirFor = (paths: CoachPaths, sha256: string) => join(paths.replays, sha256.slice(0, 16));
+
+/** Done when vrfkit and every derived table finished (a crash mid-export leaves no manifest/profiles). */
+const exported = (dir: string) => existsSync(join(dir, "manifest.json")) && existsSync(join(dir, DERIVED.gunfight));
+
+export function createAnalyzer(o: AnalyzerOptions): (file: ReplayFile, db: CoachDb) => Promise<void> {
+  const now = o.now ?? Date.now;
+  const loader: MatchLoader = o.loader ?? {
+    async exportTo(file, outDir) {
+      const pack = o.parserPack();
+      if (!pack) return { status: "waiting_for_parser", detail: "no parser pack installed" };
+      const cfg = o.config().vrfkit;
+      return exportReplay({ vrfPath: file.sourcePath, outDir, pack, timeoutMs: cfg.timeoutMs, maxRssMb: cfg.memCapMb });
+    },
+    ingest: (exportDir) => ingestExport({ exportDir }),
+  };
+  const run = o.run ?? ((input: AnalyzeInput) => analyzeInWorker(input, o.workerUrl ? { workerUrl: o.workerUrl } : {}));
+
+  return async function analyzeReplay(file, db) {
+    const dir = exportDirFor(o.paths, file.sha256);
+    if (!exported(dir)) {
+      await db.setFileStatus(file.sha256, "converting");
+      await rm(dir, { recursive: true, force: true }); // vrfkit wants a new or empty folder
+      const r = await loader.exportTo(file, dir);
+      if (r.status === "waiting_for_parser") {
+        await db.setFileStatus(file.sha256, "waiting_for_parser", r.detail.slice(0, 500));
+        o.log.warn("replay waiting for parser", { sha256: file.sha256, detail: r.detail });
+        return;
+      }
+      if (r.status === "failed") throw new Error(`vrfkit ${r.step}: ${r.detail}`);
+    }
+
+    await db.setFileStatus(file.sha256, "ingesting");
+    const match = await loader.ingest(dir);
+
+    await db.setFileStatus(file.sha256, "analyzing", null, match.match_id);
+    const config = o.config();
+    const meSubject = o.meSubject();
+    const history = await db.listEngagements({ excludeMatchId: match.match_id, limit: HISTORY });
+    const at = now();
+    const outcome = await run({ match, meSubject, history, config, now: at, meta: { playedAt: null } });
+    if (!outcome.ok) throw new Error(outcome.error);
+    const res = outcome.result;
+    if (res.status === "identity_unresolved") {
+      // Left as failed with the candidates; once identity.json has the PUUID the next ingest retries it.
+      const who = res.candidates.map((c) => `${c.agent ?? "?"}=${c.subject}`).join(", ");
+      const detail = res.reason === "me_not_configured" ? `set meSubject (your PUUID) in identity.json. Players: ${who}` : `your PUUID is not in this match. Players: ${who}`;
+      throw new Error(detail);
+    }
+
+    const players: Player[] = match.players.map((p) => ({
+      matchId: match.match_id,
+      characterNetGuid: String(p.character_net_guids[0] ?? ""),
+      subject: p.subject,
+      riotId: p.subject === meSubject ? config.riotId : null,
+      agent: p.agent,
+      team: p.team,
+      isMe: p.subject === meSubject,
+    }));
+    await db.saveAnalysis({
+      replay: {
+        matchId: match.match_id,
+        sourcePath: file.sourcePath,
+        sourceSha256: file.sha256,
+        status: "done",
+        statusDetail: null,
+        gameBuild: match.build,
+        map: match.map,
+        mode: null,
+        playedAt: null,
+        addedAt: file.addedAt,
+        analyzedAt: at,
+        score: null,
+        rounds: match.rounds.length,
+      },
+      players,
+      calibration: res.calibrationRow,
+      engagements: res.engagements,
+      clips: res.clips.map(({ status: _s, note: _n, reviewedAt: _r, ...c }) => c),
+      report: res.report,
+      baseline: res.baseline,
+    });
+    o.log.info("replay analysed", { matchId: match.match_id, engagements: res.engagements.length, clips: res.clips.length });
+  };
+}
+

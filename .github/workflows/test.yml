@@ -27,3 +27,23 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+
+  # Same packaging step release.yml runs on a tag, so a broken installer shows up before a release.
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @vaim-coach/coach run dist
+      - name: Installer, blockmap and latest.yml present; DuckDB's Windows binding unpacked
+        shell: pwsh
+        run: |
+          Get-ChildItem apps/coach/release -File | Format-Table Name, Length
+          if (-not (Test-Path apps/coach/release/latest.yml)) { throw "no latest.yml" }
+          if (-not (Get-ChildItem apps/coach/release -Filter *.exe)) { throw "no installer" }
+          if (-not (Test-Path apps/coach/release/win-unpacked/resources/app.asar.unpacked/node_modules/@duckdb/node-bindings-win32-x64)) { throw "DuckDB win32 binding not packaged" }

@@ -30,6 +30,7 @@ Typed against contracts · tests pass · failure paths logged and degrade gracef
 - Import contracts as `import { … } from "@vaim-coach/contracts"`. Add `"@vaim-coach/contracts": "workspace:*"` to a new package.
 - Tests live in `<pkg>/test/**/*.test.ts` (or next to source as `*.test.ts`). One root vitest run covers all packages.
 - Contract map: `common` (ids, ProbeResult, ErrorBody, `AI · ` prefix) · `metrics` · `config` (CoachConfig + `DEFAULT_CONFIG` + `parseConfig`) · `replay` (Replay, Engagement, Clip, WeaknessReport, `estimateTokens`) · `trainer` (Drill/AiDrill mirroring openVaim `scenario-format.md`, Playlist, RoundResult, templates, UndoSnapshot) · `track` (viewer data) · `bridge` (PageToCoach / CoachToPage, FeatureMatrix) · `mcp` (`MCP_TOOLS` input/output per §10 tool) · `api` (api.json, Local API paths, InboxItem, app paths, log line).
+- Coach app (Phase 4): `apps/coach/src/app` wires every track (`startCoach`, Electron-free, e2e-tested); `src/main` is the Electron shell. `pnpm --filter @vaim-coach/coach run dist` builds the installer into `apps/coach/release/`. Per-user files beside `config.json`: `identity.json` `{ meSubject: <PUUID> }` and `parser/pack.json` (ParserPack, `./` paths relative to it). Without them replays wait as failed / `waiting_for_parser` and retry on the next ingest.
 - The Local API is `POST /v1/rpc/<tool>` for every `MCP_TOOLS` entry, plus `GET /v1/health`, with `Authorization: Bearer <token>`.
 
 ## Fixtures (private, git-ignored)
