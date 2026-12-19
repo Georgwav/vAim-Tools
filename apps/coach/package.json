@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Coach tray app: launcher, CDP bridge, Local API, DuckDB, viewer window.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./data": "./src/api/index.ts"
   },
   "dependencies": {
     "@duckdb/node-api": "2.0.1-r.1",
