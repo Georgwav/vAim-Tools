@@ -4,8 +4,13 @@
   "private": true,
   "type": "module",
   "description": "Canvas2D minimap clip viewer (v1). Data only via ClipTrack contracts.",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "dependencies": {
     "@vaim-coach/contracts": "workspace:*"
+  },
+  "scripts": {
+    "build": "node build.mjs --minify"
   }
 }

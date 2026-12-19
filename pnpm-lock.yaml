@@ -38,6 +38,9 @@ importers:
       '@vaim-coach/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@vaim-coach/viewer':
+        specifier: workspace:*
+        version: link:../../packages/viewer
 
   packages/adapter-openvaim:
     dependencies:
