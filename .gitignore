@@ -6,11 +6,12 @@ coverage/
 .DS_Store
 *.tsbuildinfo
 .env*
-# Rule 10: golden fixtures are private. Keep real replays out of git.
-fixtures/replays/*
-!fixtures/replays/.gitkeep
-!fixtures/replays/README.md
-fixtures/expected/*.private.json
+# Test data and personal files never go in git (public repo): replays, expected JSON, snapshots, identity.
+fixtures/
+*.vrf
+*.private.json
+identity.json
+pack.json
 *.parquet
 *.duckdb
 *.duckdb.wal

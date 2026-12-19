@@ -33,7 +33,7 @@ export function analysis(matchId = MATCH, sha: string | null = null, playedAt = 
       matchId, sourcePath: "C:/Demos/x.vrf", sourceSha256: sha, status: "done", statusDetail: null, gameBuild: "11.08",
       map: "Ascent", mode: "Competitive", playedAt, addedAt: playedAt, analyzedAt: playedAt, score: "13-9", rounds: 22,
     },
-    players: [{ matchId, characterNetGuid: "me", subject: null, riotId: "Goat#EUW", agent: "Reyna", team: "Blue", isMe: true }],
+    players: [{ matchId, characterNetGuid: "me", subject: null, riotId: "Player#0000", agent: "Reyna", team: "Blue", isMe: true }],
     calibration: null,
     engagements,
     clips,

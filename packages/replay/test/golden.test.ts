@@ -1,5 +1,5 @@
 /**
- * Golden tests on Goat's own replays (private, git-ignored; see CLAUDE.md "Fixtures").
+ * Golden tests on your own replays (local only, git-ignored; see CLAUDE.md "Fixtures").
  *
  *   fixtures/replays/<matchId>.vrf
  *   fixtures/expected/<matchId>.private.json   { riotId, subject, gameBuild, knownKill: { round, tRoundMs, victimAgent, crosshair } }
@@ -64,7 +64,7 @@ describe.skipIf(replays.length === 0)("golden replays", () => {
       const result = analyzeMatch({ match, meSubject: expected.subject });
       if (result.status !== "ok") throw new Error(`identity unresolved: ${JSON.stringify(result)}`);
 
-      // Sign test (ARCHITECTURE §6): the known kill's first-sight yaw error has the sign Goat remembers.
+      // Sign test (ARCHITECTURE §6): the known kill's first-sight yaw error has the sign you remember.
       const k = expected.knownKill;
       const kill = result.engagements
         .filter((e) => e.round === k.round && e.outcome === "won")

@@ -1,15 +1,116 @@
 // A fake openVaim page: the saved lobby DOM, storage snapshot and the game globals the hooks use
 // (window.__aimDesktop.studio / .updates, __aimPlaylist, __aimLobby, __aimReleaseUpdates, __aimWatchPage).
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { vi } from "vitest";
 
-// Saved openVaim 1.6.2 (26b770e) lobby DOM + storage (CLAUDE.md: fixtures/snapshots/openvaim/<version>/).
-const here = join(dirname(fileURLToPath(import.meta.url)), "../../../../fixtures/snapshots/openvaim/1.6.2");
-export const LOBBY_HTML = readFileSync(join(here, "lobby.html"), "utf8");
-export const STORAGE = JSON.parse(readFileSync(join(here, "storage.json"), "utf8")) as {
-  local: Record<string, unknown>; session: Record<string, unknown>;
+// Made-up data in the shape of the openVaim 1.6.2 (26b770e) lobby: only the parts the hooks touch.
+// Kept inline on purpose: no test data files in the repo.
+export const LOBBY_HTML = `<div class="hall-root">
+  <div class="hall-topnav">
+    <nav class="hall-tabs"><button class="hall-tab is-active">VALORANT Training</button></nav>
+    <div class="es-bar" data-sig="q|favorites">
+      <button class="es-bar-btn">Favorites</button>
+      <button class="es-bar-btn es-bar-updates" title="Check for updates">Updates</button>
+      <div class="es-tools"><button class="es-bar-btn es-tools-btn">Tools</button></div>
+    </div>
+    <div class="hall-topnav-right"><div class="es-account-slot"></div></div>
+  </div>
+  <aside class="hall-rail"><button class="hall-rail-quick"><em>Quick start</em></button></aside>
+  <div class="hall-bottombar"></div>
+</div>
+`;
+
+export const STORAGE: { local: Record<string, unknown>; session: Record<string, unknown> } = {
+  "local": {
+    "al-workshop-runs-v1": [
+      {
+        "id": "r3",
+        "shareCode": "36afa3da2e3134c5",
+        "sceneHash": "a1b2c3d4e5f60718",
+        "name": "Easy-Abyss — A Main, pre-aim",
+        "end": "time",
+        "createdAt": 1766180000000,
+        "seconds": 60,
+        "score": 41250,
+        "accuracy": 72.5,
+        "damage": null,
+        "killed": 31,
+        "total": 40,
+        "firstShotHitRate": 0.6
+      },
+      {
+        "id": "r2",
+        "shareCode": "b07c4a1e8d2f0612",
+        "sceneHash": "ffeeddccbbaa9988-rgold",
+        "name": "BOT TRACKING",
+        "end": "cleared",
+        "createdAt": 1766170000000,
+        "seconds": 45.5,
+        "score": 9800,
+        "accuracy": 55,
+        "damage": 1200,
+        "killed": 10,
+        "total": 10,
+        "deletedAt": 1766175000000
+      },
+      {
+        "id": "r1",
+        "shareCode": "36afa3da2e3134c5",
+        "sceneHash": "a1b2c3d4e5f60718",
+        "name": "Easy-Abyss — A Main, pre-aim",
+        "end": "died",
+        "createdAt": 1766160000000,
+        "seconds": 30,
+        "score": 20000,
+        "accuracy": 64,
+        "damage": null,
+        "killed": 12,
+        "total": null,
+        "firstPlacementAccuracy": "0.5"
+      }
+    ],
+    "es-playlists-v1": [
+      {
+        "id": "k3j2h1g0",
+        "name": "My morning",
+        "items": [
+          {
+            "code": "36afa3da2e3134c5",
+            "rounds": 2
+          }
+        ],
+        "opts": {
+          "auto": true,
+          "shuffle": false
+        },
+        "made": 1766000000000
+      },
+      {
+        "id": "ai000001",
+        "name": "AI · Crosshair placement",
+        "items": [
+          {
+            "code": "36afa3da2e3134c5",
+            "rounds": 3,
+            "secs": 60
+          }
+        ],
+        "opts": {
+          "auto": true
+        },
+        "made": 1766100000000
+      }
+    ]
+  },
+  "session": {
+    "es-playlist-live-v1": {
+      "pid": "ai000001",
+      "name": "AI · Crosshair placement",
+      "startedAt": 1766180000000,
+      "phase": "playing",
+      "i": 0,
+      "r": 0
+    }
+  }
 };
 
 export interface StudioEntry { code: string; name: string; note: string; mapId: string | null; type: string; updated: string; drill: Record<string, unknown> }
