@@ -9,6 +9,8 @@ export interface MomentInput {
   map: string;
   /** "R26 0:37". */
   when: string;
+  /** Drill name, else made from the fight. */
+  title?: string;
   /** Where I stood and how far I was turned (radians, three.js: 0 looks at -Z, left is positive). */
   me: { at: Vec3; yaw: number };
   weapon: string | null;
@@ -22,7 +24,8 @@ export interface MomentInput {
 
 /** Samples per second of `enemy.path`. */
 export const MOMENT_HZ = 30;
-const SECONDS = 60;
+/** Time to finish the fight after the recorded walk ends. Short: each round is one try at the fight, won or lost. */
+const SPARE_S = 3;
 const GUNS = new Set(["classic", "shorty", "frenzy", "ghost", "bandit", "sheriff", "stinger", "spectre", "bucky", "judge", "bulldog", "guardian", "warden", "phantom", "vandal", "marshal", "outlaw", "operator", "ares", "odin"]);
 const LOOKS = new Set(["phoenix", "astra", "breach", "brimstone", "chamber", "clove", "cypher", "deadlock", "fade", "gekko", "harbor", "iso", "jett", "kayo", "killjoy", "miks", "neon", "omen", "raze", "reyna", "sage", "skye", "sova", "tejo", "veto", "viper", "vyse", "waylay", "yoru"]);
 
@@ -52,12 +55,13 @@ export function momentDrill(m: MomentInput): AiDrill | null {
   const [first] = m.enemy.path;
   if (!map || !first) return null;
   const air = airborne(m.enemy.path);
+  const seconds = Math.ceil(m.enemy.path.length / MOMENT_HZ) + SPARE_S;
   const gun = key(m.weapon);
   const look = key(m.enemy.agent);
   const who = m.enemy.agent ?? "enemy";
   return buildScenario({
-    title: `${m.when} ${who} · ${mapNameOf(map)}`,
-    description: `Your fight with ${who} on ${mapNameOf(map)}, ${m.when}. You start where you stood and ${who} moves exactly as in the match, again after every kill. Dying ends the round.`,
+    title: m.title ?? `${m.when} ${who} · ${mapNameOf(map)}`,
+    description: `Your fight with ${who} on ${mapNameOf(map)}, ${m.when}. You start where you stood and ${who} moves exactly as in the match. One round is one try.`,
     type: "hold",
     now: m.now,
     doc: () => ({
@@ -74,12 +78,12 @@ export function momentDrill(m: MomentInput): AiDrill | null {
           // Per frame: x, y, z, crouched (replays don't say), fired, in the air.
           { kind: "replay", hz: MOMENT_HZ, frames: m.enemy.path.flatMap((p, i) => [cm(p.x), cm(p.y), cm(p.z), 0, 0, air[i] ? 1 : 0]), playback: "once", speed: 1, randomStart: false, fireWhen: "sees", hold: "stop" },
           { kind: "shooter", difficulty: "hard", reaction: [0.42, 0.52], cadence: "weapon", aimErrorDeg: 3.5, maxRangeM: 80, engage: "stop", resumeDelay: [0.4, 0.8] },
-          { kind: "respawn", delay: [1.5, 2.5], mode: "reSpawner" },
+          { kind: "respawn", delay: [0.4, 0.9], mode: "never" },
         ],
         health: 150,
       }],
-      rules: { duration: SECONDS, scoring: "clicking", weapon: GUNS.has(gun) ? gun : "vandal", playerMovable: true, fireMode: "hold", playerDeath: "endRound", healOnKill: true },
-      ...(m.smokes.length ? { props: m.smokes.map((p, i) => ({ kind: "smoke" as const, id: `smoke-${i + 1}`, position: at(p), agent: "omen" as const, at: 0, life: SECONDS })) } : {}),
+      rules: { duration: seconds, scoring: "clicking", weapon: GUNS.has(gun) ? gun : "vandal", playerMovable: true, fireMode: "hold" },
+      ...(m.smokes.length ? { props: m.smokes.map((p, i) => ({ kind: "smoke" as const, id: `smoke-${i + 1}`, position: at(p), agent: "omen" as const, at: 0, life: seconds })) } : {}),
     }),
   });
 }

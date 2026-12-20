@@ -13,7 +13,7 @@ import { MarkReviewedRequest, ViewerPayload } from "@vaim-coach/viewer";
 import { buildClipTrack, type ViewerMatch } from "./build-track.js";
 import type { MinimapStore, ViewerLog } from "./minimaps.js";
 import { clipAssets } from "@vaim-coach/adapter-openvaim/clip-assets";
-import { momentOf } from "./moment.js";
+import { deathsOf, momentOf } from "./moment.js";
 import { povMatch } from "./pov-scene.js";
 import { PovServer } from "./pov.js";
 
@@ -74,8 +74,8 @@ export interface ViewerServiceOptions {
   config?: () => CoachConfig;
   /** Called after a clip is marked reviewed (refresh the panel badge). */
   onReviewed?: (clip: Clip) => void;
-  /** "Train this" in the 3D player, on a clip or any other fight of the match. */
-  onTrain?: (id: string, matchId: string) => Promise<void>;
+  /** "Train this" in the 3D player, on a clip or any other fight of the match; null is every death. */
+  onTrain?: (id: string | null, matchId: string) => Promise<void>;
   log?: ViewerLog;
 }
 
@@ -148,6 +148,15 @@ export class ViewerService {
     const data = await this.o.source.loadMatch(matchId);
     const e = data?.engagements.find((x) => x.id === engagementId);
     return data && e ? momentOf(data, e) : null;
+  }
+
+  /**
+   * Every death of the match as a drill, in order. Named by number only: the next match reuses them instead of filling
+   * the lobby, and the name doesn't give away who is coming.
+   */
+  async deaths(matchId: string): Promise<AiDrill[]> {
+    const data = await this.o.source.loadMatch(matchId);
+    return data ? deathsOf(data).flatMap((d, i) => momentOf(data, d, `Death ${String(i + 1).padStart(2, "0")}`) ?? []) : [];
   }
 
   private async match(clip: Clip): Promise<{ data: ViewerMatchData; clips: Clip[] }> {

@@ -33,7 +33,7 @@ describe("momentDrill", () => {
     expect(d.item).toMatchObject({ name: "AI · R26 0:37 KAY/O · Corrode", mapId: "rook", type: "hold" });
     const doc = parseDoc(d);
     expect(doc.playerSpawn).toEqual({ position: { x: 1.23, y: 0, z: -5 }, yaw: -1.5 });
-    expect(doc.rules).toMatchObject({ weapon: "phantom", playerDeath: "endRound", healOnKill: true });
+    expect(doc.rules).toMatchObject({ weapon: "phantom" });
     expect(doc.actors[0]?.body).toMatchObject({ look: "kayo" });
     expect(doc.actors[0]?.behaviors[0]).toMatchObject({ kind: "replay", hz: 30, frames: [10, 1, 2, 0, 0, 0, 10.1, 1, 2, 0, 0, 0] });
     expect(doc.props).toHaveLength(1);

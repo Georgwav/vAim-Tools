@@ -10,7 +10,35 @@ const LEAD_MS = 2000;
 /** The enemy keeps walking this long after the fight, so killing it late still works. */
 const TAIL_MS = 1000;
 
-export function momentOf(data: ViewerMatchData, e: Engagement, now = new Date()): AiDrill | null {
+/** A death is replayed from at most this long before it, and at least a second. */
+const DEATH_MS = 4000;
+
+type Fight = Pick<Engagement, "round" | "enemyGuid" | "weapon" | "firstSightMs" | "endMs">;
+
+/** Every time an enemy killed me, in match order, also when I never saw them. */
+export function deathsOf({ match, meSubject, engagements }: ViewerMatchData): Fight[] {
+  const out: Fight[] = [];
+  let last = -Infinity;
+  for (const d of [...match.damage].sort((a, b) => a.time_ms - b.time_ms)) {
+    const killer = match.players.find((p) => p.subject === d.damager_subject);
+    const round = match.rounds.findLast((r) => r.start_ms <= d.time_ms);
+    if (!d.killed || d.victim_subject !== meSubject || !killer || killer.subject === meSubject || !round || d.time_ms - last < 1000) continue;
+    last = d.time_ms;
+    const endMs = d.time_ms - round.start_ms;
+    const seen = engagements.findLast((e) => e.round === round.round && e.firstSightMs <= endMs && e.endMs >= endMs - 1500 && (e.enemyGuid === killer.subject || killer.character_net_guids.includes(Number(e.enemyGuid))));
+    const gun = match.shots.filter((s) => s.subject === meSubject && s.time_ms <= d.time_ms && s.weapon_name).at(-1)?.weapon_name ?? null;
+    out.push({
+      round: round.round,
+      enemyGuid: killer.subject,
+      weapon: seen?.weapon ?? gun,
+      firstSightMs: Math.max(0, Math.min(endMs - 1000, Math.max(endMs - DEATH_MS, seen?.firstSightMs ?? endMs))),
+      endMs,
+    });
+  }
+  return out;
+}
+
+export function momentOf(data: ViewerMatchData, e: Fight, title?: string, now = new Date()): AiDrill | null {
   const { match, meSubject } = data;
   const round = match.rounds.find((r) => r.round === e.round);
   const enemy = match.players.find((p) => p.character_net_guids.includes(Number(e.enemyGuid)) || p.subject === e.enemyGuid);
@@ -42,6 +70,7 @@ export function momentOf(data: ViewerMatchData, e: Engagement, now = new Date())
   return momentDrill({
     map: match.map,
     when: `R${e.round + 1} ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`,
+    ...(title ? { title } : {}),
     me: { at: floor(start.pos), yaw: cameraTurn(start.yaw, 0).y },
     weapon: e.weapon,
     enemy: { agent: enemy.agent, path },

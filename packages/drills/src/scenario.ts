@@ -66,7 +66,6 @@ export interface Rules {
   playerMovable: boolean;
   fireMode: "hold" | "single";
   playerDeath?: "endRound";
-  healOnKill?: boolean;
   perfectAccuracy?: boolean;
 }
 

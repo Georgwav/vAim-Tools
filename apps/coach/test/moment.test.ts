@@ -1,7 +1,7 @@
 import type { Engagement } from "@vaim-coach/contracts";
 import { parseDoc } from "@vaim-coach/drills";
 import { describe, expect, it } from "vitest";
-import { momentOf } from "../src/viewer/moment.js";
+import { deathsOf, momentOf } from "../src/viewer/moment.js";
 import type { ViewerMatchData } from "../src/viewer/service.js";
 
 // I stand still looking along +Y (UE); the enemy walks past 20 m ahead and dies at 13 s.
@@ -34,6 +34,23 @@ describe("momentOf", () => {
     expect(frames.slice(0, 3)).toEqual([20, 0, -10]);
     expect(frames.at(-4)).toBeCloseTo(-13, 0);
     expect(doc.props).toHaveLength(1);
+  });
+
+  it("finds my deaths in order, seen or not, and gives each one try per round", () => {
+    const die = (time_ms: number, by: string | null) => ({ time_ms, victim_subject: "me", damager_subject: by, impact: null, bone: null, killed: true });
+    const d = {
+      ...data,
+      match: { ...data.match, rounds: [{ round: 0, start_ms: 0, end_ms: 10_000 }, { round: 1, start_ms: 10_000, end_ms: 20_000 }], damage: [die(18_000, "foe"), die(8000, "foe"), die(8010, "foe"), die(3000, null), die(4000, "me")] },
+      engagements: [{ ...fight, round: 1, firstSightMs: 6000, endMs: 8000 }],
+    } as ViewerMatchData;
+    const deaths = deathsOf(d);
+    expect(deaths).toMatchObject([{ round: 0, firstSightMs: 7000, endMs: 8000, weapon: null }, { round: 1, firstSightMs: 6000, endMs: 8000, weapon: "Vandal" }]);
+    const drill = momentOf(d, deaths[1] ?? fight, "Death 02");
+    if (!drill) throw new Error("no drill");
+    expect(drill.item.name).toBe("AI · Death 02");
+    const doc = parseDoc(drill);
+    expect(doc.rules.duration).toBe(9); // 2 s before + 2 s fight + 1 s after, then 3 to finish
+    expect(doc.actors[0]?.behaviors.at(-1)).toMatchObject({ kind: "respawn", mode: "never" });
   });
 
   it("is null for an enemy that is not in the match", () => {

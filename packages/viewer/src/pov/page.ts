@@ -180,21 +180,24 @@ async function run(): Promise<void> {
   const when = el("small");
   const what = el("b");
   const card = el("div", { id: "card" }, when, what);
-  const bTrain = button("Train this", "Play this exact fight as a drill in openVaim", () => {
-    const m = fightAt();
-    if (!m) return;
+  const train = (what: string) => {
     playing = false;
-    bTrain.disabled = true;
+    bTrain.disabled = bDeaths.disabled = true;
     note.textContent = "Building your drill…";
-    post(`train/${encodeURIComponent(m.id)}`).then(
+    post(what).then(
       () => (note.textContent = "Drill started in openVaim"),
       (e: unknown) => {
-        bTrain.disabled = false;
+        bTrain.disabled = bDeaths.disabled = false;
         note.textContent = "Could not start the drill. Is openVaim open?";
         warn(`train: ${String(e)}`);
       },
     );
+  };
+  const bTrain = button("Train this", "Play this exact fight as a drill in openVaim", () => {
+    const m = fightAt();
+    if (m) train(`train/${encodeURIComponent(m.id)}`);
   });
+  const bDeaths = button("All my deaths", "Replay every death of this match, one after the other", () => train("deaths"));
   const line = el("div", { id: "line" });
   const head = el("u");
   bPlay.id = "play";
@@ -205,7 +208,7 @@ async function run(): Promise<void> {
     el("div", { className: "row" },
       el("div", { className: "row side" }, where, el("span", { id: "keys", textContent: "J / K mistakes · Space play · ← → skip" })),
       el("div", { className: "row" }, button("◀ Mistake", "Previous mistake (J)", () => jump(-1)), bPlay, button("Mistake ▶", "Next mistake (K)", () => jump(1)), el("div", { id: "speeds" }, ...bSpeed)),
-      el("div", { className: "row side end" }, note, bDone, bTrain, button("Close", "Close (Esc)", () => window.close()))),
+      el("div", { className: "row side end" }, note, bDone, bDeaths, bTrain, button("Close", "Close (Esc)", () => window.close()))),
   );
 
   let shown: PovMatch["rounds"][number] | null = null;

@@ -130,7 +130,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     config: () => config,
     onReviewed: () => void controller?.refreshPanel(),
     onTrain: async (id, matchId) => {
-      if (!o.channel.attached() || !(await controller?.train(id, matchId))) throw new Error("openVaim is not running");
+      if (!o.channel.attached() || !(await (id === null ? controller?.trainDeaths(matchId) : controller?.train(id, matchId)))) throw new Error("openVaim is not running");
       viewer.close();
     },
     log: viewerLog,

@@ -41,6 +41,11 @@ export interface ControllerOptions {
 
 export const TRAIN_PLAYLIST = "Train this";
 const TRAIN_ROUNDS = 3;
+export const DEATHS_PLAYLIST = "My deaths";
+/** Tries per death before the next one: enough to fix it, too few to learn it by heart. */
+const DEATH_ROUNDS = 2;
+/** openVaim's longest playlist. */
+const MAX_STEPS = 50;
 
 function summary(c: Clip): ClipSummary {
   const { matchId: _m, engagementId: _e, score: _s, rank: _r, status: _st, note: _n, reviewedAt: _ra, ...rest } = c;
@@ -133,12 +138,28 @@ export class CoachController {
     else throw new Error(`no drill for ${id}`);
     const { code, kind } = made;
     if (!code) return null;
-    const pl = await ops.call("create_playlist", { name: TRAIN_PLAYLIST, steps: [{ code, rounds: TRAIN_ROUNDS }] });
-    if (pl.id) {
-      await ops.call("start_playlist", { id: pl.id }).catch((e: unknown) => this.o.log.warn("train: start failed", { error: String(e) }));
+    const playlist = await this.play(TRAIN_PLAYLIST, [{ code, rounds: TRAIN_ROUNDS }]);
+    this.o.log.info("train this", { id, kind, code, playlist });
+    return playlist;
+  }
+
+  /** Every death of the match, one after the other. Returns the playlist id. */
+  async trainDeaths(matchId: string): Promise<string | null> {
+    const steps = [];
+    for (const drill of (await this.o.viewer.deaths(matchId)).slice(0, MAX_STEPS)) {
+      steps.push({ code: await this.o.data.ops.writeDrill(drill, null, { matchId }), rounds: DEATH_ROUNDS });
     }
-    this.o.log.info("train this", { id, kind, code, playlist: pl.id });
-    return pl.id;
+    if (!steps.length) throw new Error("no deaths to replay in this match");
+    const playlist = await this.play(DEATHS_PLAYLIST, steps);
+    this.o.log.info("train deaths", { matchId, deaths: steps.length, playlist });
+    return playlist;
+  }
+
+  private async play(name: string, steps: { code: string; rounds: number }[]): Promise<string | null> {
+    const { ops } = this.o.data;
+    const { id } = await ops.call("create_playlist", { name, steps });
+    if (id) await ops.call("start_playlist", { id }).catch((e: unknown) => this.o.log.warn("train: start failed", { error: String(e) }));
+    return id;
   }
 
   /** A drill for the clip's weakness, when the fight itself can't be rebuilt. */
