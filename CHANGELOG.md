@@ -4,6 +4,8 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 
 ## Unreleased
 
+- Installer: packages only Coach's runtime files, unpacks the analysis worker next to DuckDB (`app.asar.unpacked`), gets an icon (built from the tray dot) and "vAim Coach" Start menu + desktop shortcuts; starting it again also reopens openVaim after a failed launch; the parser auto-install uses Windows' own `tar.exe` and logs while no pack is published; CI checks `app-update.yml` and the unpacked worker.
+
 - Match player: Watch opens the whole match in first person, drawn live in openVaim's own 3D map (files read from the user's install at runtime, nothing copied, recorded or shipped) with the player's agent hands, guns, crosshair and aspect ratio. One timeline with rounds at true length and mistakes marked, Train this and Got it in place. Opened from openVaim it covers the game's page exactly but runs in Coach's process (openVaim only loads its own address); a round closes it. Without the map or openVaim, Watch opens the minimap viewer. Code: `adapter-openvaim/{clip-assets,game-look}`, `packages/viewer/src/pov`, `apps/coach/src/viewer/{pov,pov-scene}.ts`.
 - Replay: flashes and concussions are read per player; a fight I was flashed or concussed in is kept but no longer measured or clipped as an aim mistake.
 - Replay: smokes and Sage walls are read (`ingest/zones.ts`); an enemy behind a smoke does not count as seen.

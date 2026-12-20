@@ -1,7 +1,7 @@
 // Bundles Coach for Electron into dist/: main.cjs, preload.cjs, worker.mjs (analysis worker thread),
 // plus the in-page adapter and viewer bundles. Run `pnpm build` at the root first (adapter + viewer).
 // DuckDB is native and electron-updater loads lazily, so both stay external (package.json dependencies).
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
 
 const common = { bundle: true, platform: "node", target: "node22", logLevel: "warning", legalComments: "none", minify: process.argv.includes("--minify") };
@@ -19,6 +19,11 @@ await build({
 });
 await build({ ...common, entryPoints: ["src/main/preload.ts"], outfile: "dist/preload.cjs", format: "cjs", platform: "browser", external: ["electron"] });
 await build({ ...common, entryPoints: ["../../packages/replay/src/worker.ts"], outfile: "dist/worker.mjs", format: "esm" });
+
+// App/installer icon (package.json build.win.icon): the tray's green dot at 256 px, made here so no binary sits in git.
+const icon = await build({ ...common, entryPoints: ["src/launcher/trayIcon.ts"], format: "esm", write: false, minify: false });
+const { trayIconDataUrl } = await import(`data:text/javascript;base64,${Buffer.from(icon.outputFiles[0].text).toString("base64")}`);
+writeFileSync("dist/icon.png", Buffer.from(trayIconDataUrl("green", 256).split(",")[1], "base64"));
 
 copyFileSync("../../packages/adapter-openvaim/dist/adapter.js", "dist/adapter.js");
 copyFileSync("../../packages/viewer/dist/viewer.js", "dist/viewer.js");

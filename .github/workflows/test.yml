@@ -47,3 +47,5 @@ jobs:
           if (-not (Test-Path apps/coach/release/latest.yml)) { throw "no latest.yml" }
           if (-not (Get-ChildItem apps/coach/release -Filter *.exe)) { throw "no installer" }
           if (-not (Test-Path apps/coach/release/win-unpacked/resources/app.asar.unpacked/node_modules/@duckdb/node-bindings-win32-x64)) { throw "DuckDB win32 binding not packaged" }
+          if (-not (Test-Path apps/coach/release/win-unpacked/resources/app.asar.unpacked/dist/worker.mjs)) { throw "analysis worker not unpacked" }
+          if (-not (Test-Path apps/coach/release/win-unpacked/resources/app-update.yml)) { throw "no app-update.yml: electron-updater cannot find releases" }
