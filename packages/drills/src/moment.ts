@@ -15,6 +15,8 @@ export interface MomentInput {
   enemy: { agent: string | null; path: Vec3[] };
   /** Smokes standing during the fight, centre on the floor. */
   smokes: Vec3[];
+  /** Walls standing during the fight: middle of the box, its size and turn (radians). */
+  walls: { at: Vec3; size: Vec3; turn: number }[];
   now: Date;
 }
 
@@ -60,7 +62,7 @@ export function momentDrill(m: MomentInput): AiDrill | null {
     now: m.now,
     doc: () => ({
       environment: { ...ARENA_ENV, map },
-      blocks: [],
+      blocks: m.walls.map((w, i) => ({ id: `wall-${i + 1}`, shape: "box" as const, position: at(w.at), rotationY: Math.round(w.turn * 1000) / 1000, size: at(w.size), color: "#7fd6e0", collidable: true })),
       playerSpawn: { position: at(m.me.at), yaw: Math.round(m.me.yaw * 1000) / 1000 },
       spawners: [{ id: "spawner-1", name: who, kind: "area", actorTemplateId: "actor-1", position: at(first), size: { x: 0, y: 0, z: 0 }, faceTarget: true, groundSnap: false, maxAlive: 1, spawnDelay: [0.3, 1] }],
       actors: [{

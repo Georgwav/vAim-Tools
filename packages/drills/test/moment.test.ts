@@ -9,6 +9,7 @@ const input: MomentInput = {
   weapon: "Phantom",
   enemy: { agent: "KAY/O", path: [{ x: 10, y: 1, z: 2 }, { x: 10.1, y: 1, z: 2 }] },
   smokes: [{ x: 4, y: 0, z: 4 }],
+  walls: [{ at: { x: 5, y: 1.5, z: 5 }, size: { x: 2.6, y: 3, z: 0.5 }, turn: 1 }],
   now: new Date("2026-01-01T00:00:00Z"),
 };
 
@@ -36,6 +37,7 @@ describe("momentDrill", () => {
     expect(doc.actors[0]?.body).toMatchObject({ look: "kayo" });
     expect(doc.actors[0]?.behaviors[0]).toMatchObject({ kind: "replay", hz: 30, frames: [10, 1, 2, 0, 0, 0, 10.1, 1, 2, 0, 0, 0] });
     expect(doc.props).toHaveLength(1);
+    expect(doc.blocks).toMatchObject([{ shape: "box", rotationY: 1, collidable: true }]);
   });
 
   it("has a stand-in for agents and guns openVaim lacks, and gives up without a map or enemy", () => {

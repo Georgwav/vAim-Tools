@@ -59,6 +59,10 @@ const DEG = Math.PI / 180;
 /** Replay (UE cm, left-handed, Z up) -> map space (m, Y up). Checked: puts players on the floor on every map. */
 export const toMap = (p: Vec3): Vec3 => [p[1] / 100, p[2] / 100, 0 - p[0] / 100];
 
+/** A piece of Sage's wall, metres (approximate), and its turn for a replay yaw (three.js). */
+export const WALL_M = { height: 3, depth: 0.8 };
+export const wallTurn = (yaw: number) => Math.PI - yaw * DEG;
+
 /** Camera turn for a replay view angle (three.js, order YXZ). */
 export const cameraTurn = (yaw: number, pitch: number) => ({ x: pitch * DEG, y: -yaw * DEG });
 

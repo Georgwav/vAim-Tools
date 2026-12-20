@@ -1,7 +1,7 @@
 /** One fight of a match as a drill on the same map. */
 import type { AiDrill, Engagement, Vec3 } from "@vaim-coach/contracts";
 import { MOMENT_HZ, momentDrill } from "@vaim-coach/drills";
-import { cameraTurn, ORIGIN_M, toMap } from "@vaim-coach/viewer";
+import { cameraTurn, ORIGIN_M, toMap, WALL_M, wallTurn } from "@vaim-coach/viewer";
 import { poseAt } from "./build-track.js";
 import type { ViewerMatchData } from "./service.js";
 
@@ -33,6 +33,11 @@ export function momentOf(data: ViewerMatchData, e: Engagement, now = new Date())
     const p = poseAt(rows, t);
     if (p) path.push(floor(p.pos));
   }
+  // Standing during the fight.
+  const zones = (match.zones ?? []).filter((z) => z.start_ms < to && z.end_ms > sight).map((z) => {
+    const [x, y, depth] = toMap([z.x, z.y, z.z]);
+    return { ...z, at: { x, y, z: depth } };
+  });
   const s = Math.floor(e.firstSightMs / 1000);
   return momentDrill({
     map: match.map,
@@ -40,11 +45,8 @@ export function momentOf(data: ViewerMatchData, e: Engagement, now = new Date())
     me: { at: floor(start.pos), yaw: cameraTurn(start.yaw, 0).y },
     weapon: e.weapon,
     enemy: { agent: enemy.agent, path },
-    // Walls have no counterpart in openVaim's drills.
-    smokes: (match.zones ?? []).filter((z) => z.kind === "smoke" && z.start_ms < to && z.end_ms > sight).map((z) => {
-      const [x, y, zz] = toMap([z.x, z.y, z.z]);
-      return { x, y, z: zz };
-    }),
+    smokes: zones.filter((z) => z.kind === "smoke").map((z) => z.at),
+    walls: zones.filter((z) => z.kind === "wall").map((z) => ({ at: { ...z.at, y: z.at.y + WALL_M.height / 2 }, size: { x: z.size / 100, y: WALL_M.height, z: WALL_M.depth }, turn: wallTurn(z.yaw) })),
     now,
   });
 }

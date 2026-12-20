@@ -6,4 +6,4 @@ export { keyAction, type ViewerAction } from "./keys.js";
 export { buildScene, errorText, fmtTime, type Scene, type SceneDot, type SceneTick, type SceneOptions } from "./scene.js";
 export { drawScene, layout, timelineTime, COLORS, type Ctx2D, type Layout } from "./render.js";
 export { ViewerPayload, MarkReviewedRequest, MarkReviewedReply, type ViewerHost } from "./payload.js";
-export { cameraTurn, ORIGIN_M, PovMatch, PovSetup, toMap, type PovMark } from "./pov/scene.js";
+export { cameraTurn, ORIGIN_M, PovMatch, PovSetup, toMap, WALL_M, wallTurn, type PovMark } from "./pov/scene.js";
