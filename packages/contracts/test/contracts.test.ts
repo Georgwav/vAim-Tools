@@ -173,3 +173,14 @@ describe("deleteAiItem", () => {
     expect(m).toMatchObject({ id: "req-1", targetId: "0123456789abcdef" });
   });
 });
+
+describe("ui skin", () => {
+  it("defaults the skin on with full motion and keeps old configs valid", async () => {
+    const { parseConfig, CoachToPage, Feature } = await import("../src/index.js");
+    expect(parseConfig({}).ui).toEqual({ skin: true, motion: "full" });
+    expect(parseConfig({ ui: { motion: "off" } }).ui).toEqual({ skin: true, motion: "off" });
+    expect(() => parseConfig({ ui: { motion: "wild" } })).toThrow();
+    expect(Feature.options).toContain("skin");
+    expect(CoachToPage.parse({ v: 1, id: "c1", type: "setSkin", enabled: false, motion: "reduced" }).type).toBe("setSkin");
+  });
+});

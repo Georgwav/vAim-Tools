@@ -29,6 +29,8 @@ export const Feature = z.enum([
   "updaterTrigger",
   "pointerLockSleep",
   "gameLook",
+  /** Coach's look for openVaim's own screens (CSS only; off during rounds). */
+  "skin",
 ]);
 export type Feature = z.infer<typeof Feature>;
 
@@ -87,6 +89,10 @@ export type PageToCoach = z.infer<typeof PageToCoach>;
 
 // ── Coach → page ───────────────────────────────────────────────────────────
 
+/** How much UI motion Coach adds: full intros, short fades only, or none. */
+export const UiMotion = z.enum(["full", "reduced", "off"]);
+export type UiMotion = z.infer<typeof UiMotion>;
+
 export const CoachToPage = z.discriminatedUnion("type", [
   env("panelState", { state: PanelState }),
   env("setBadge", { count: z.number().int().nonnegative() }),
@@ -100,5 +106,7 @@ export const CoachToPage = z.discriminatedUnion("type", [
   env("startPlaylist", { playlistId: Id }),
   env("triggerUpdater", {}),
   env("reprobe", {}),
+  /** Turns Coach's openVaim skin on or off and sets its motion level. */
+  env("setSkin", { enabled: z.boolean(), motion: UiMotion }),
 ]);
 export type CoachToPage = z.infer<typeof CoachToPage>;

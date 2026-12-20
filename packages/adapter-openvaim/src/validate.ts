@@ -19,6 +19,7 @@ const CHECKS: Record<CoachToPage["type"], (m: Record<string, unknown>) => string
   startPlaylist: (m) => (str(m.playlistId) ? null : "playlistId"),
   triggerUpdater: () => null,
   reprobe: () => null,
+  setSkin: (m) => (typeof m.enabled === "boolean" && (m.motion === "full" || m.motion === "reduced" || m.motion === "off") ? null : "enabled/motion"),
 };
 
 /** Returns the message, or an error string naming the first bad field. */

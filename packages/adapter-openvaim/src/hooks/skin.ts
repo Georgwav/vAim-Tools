@@ -1,0 +1,34 @@
+// Coach's look for openVaim's own screens. CSS only, added as one <style> in the page: openVaim's files are never
+// touched (CLAUDE.md rule 1). Motion is scoped under html[data-vc-motion] and paused while a round runs (rule 6).
+import type { UiMotion } from "@vaim-coach/contracts";
+import type { Hook } from "./types.js";
+import { guard, ok, fail } from "./types.js";
+
+/** openVaim's lobby root; the skin needs it to be on a game page. */
+const LOBBY_ROOT = ".hall-root";
+export const SKIN_STYLE_ID = "vc-skin";
+/** Stylesheet text; filled in by the skin modules. */
+let skinCss = "";
+
+export function setSkinCss(css: string): void { skinCss = css; }
+
+/** Adds, updates or removes the skin. Never throws into the game. */
+export function applySkin(enabled: boolean, motion: UiMotion, doc: Document = document): void {
+  try {
+    const root = doc.documentElement;
+    let style = doc.getElementById(SKIN_STYLE_ID);
+    if (!enabled) { style?.remove(); root.removeAttribute("data-vc-skin"); root.removeAttribute("data-vc-motion"); return; }
+    if (!style) { style = doc.createElement("style"); style.id = SKIN_STYLE_ID; (doc.head ?? root).appendChild(style); }
+    if (style.textContent !== skinCss) style.textContent = skinCss;
+    root.setAttribute("data-vc-skin", "");
+    root.setAttribute("data-vc-motion", motion);
+  } catch { /* the game keeps its own look */ }
+}
+
+export const skin: Hook = {
+  feature: "skin",
+  probe: () => guard(() => {
+    if (!document.head) return fail("no <head> yet");
+    return document.querySelector(LOBBY_ROOT) ? ok("lobby root found") : fail(`lobby root (${LOBBY_ROOT}) not on this page`);
+  }),
+};
