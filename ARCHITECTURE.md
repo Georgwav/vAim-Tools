@@ -128,10 +128,10 @@ Metrics per engagement:
 | `xhair_yaw_err`, `xhair_pitch_err` | signed deg at first sight (crosshair placement) |
 | `flick_err` | angle at first shot |
 | `overshoot` | yaw_err changed sign between sight and first shot beyond a threshold |
-| `t_first_shot`, `t_first_dmg` | ms from first sight |
+| `t_first_shot`, `t_first_dmg` | ms from first sight; `t_first_dmg` ≥ `ttdMaxMs` (1 s) is not a duel reaction and is left unmeasured (Leetify) |
 | `moving_shot_share` | share of my shots above `movingSpeedShare` (25%) of gun run speed, VALORANT's accuracy dead zone (Leetify uses the same idea at 34% in CS2) |
 | `off_head_share` | share of aim samples from first sight to first shot with \|pitch_err\| > `headLevelDeg` |
-| `settle_ms` | ms from first sight until the crosshair is within `settleDeg` and no longer turning |
+| `settle_ms` | ms from first sight until the crosshair is within `settleDeg` of the head and no longer turning, up to the engagement end (OP.GG's "aim settle time") |
 | `first_bullet` | head/body/leg/miss |
 | `outcome` | won / lost / traded (teammate killed them ≤3 s after) / disengaged |
 

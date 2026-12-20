@@ -158,6 +158,67 @@ describe("engagements", () => {
   });
 });
 
+describe("borrowed metrics (Leetify, OP.GG)", () => {
+  it("R1: aim settles once the overshoot is pulled back, head level throughout", () => {
+    const e = nth(0);
+    expect(e.metrics.settle_ms).toBeGreaterThan(280);
+    expect(e.metrics.settle_ms).toBeLessThan(320);
+    expect(e.metrics.off_head_share).toBe(0);
+  });
+
+  /** Jett stands 1° right of my crosshair from 1000 ms; I aim at her feet, then raise to her head at `raiseAt`, shoot at 1600. */
+  function lowAim(raiseAt: number, hitAt = 1610) {
+    const b = new MatchBuilder().round(1, 0, 10_000);
+    const meAt = { x: 0, y: 0 };
+    const jett = { x: 1500, y: 1500 * Math.tan(Math.PI / 180) };
+    b.move(ME, 0, 10_000, (t) => ({ ...meAt, yaw: 0, pitch: t < raiseAt ? -5 : 0 }));
+    b.move(E1, 0, 3000, (t) => (t < 1000 ? { x: 1500, y: 3000 } : jett));
+    b.move(E2, 0, 10_000, () => ({ x: -3000, y: 0 }));
+    b.move(MATE, 0, 10_000, () => ({ x: -500, y: -500 }));
+    b.shot(ME, 1600);
+    b.hit(ME, E1, hitAt, { killed: true, fromPos: meAt, toPos: jett });
+    const r = analyzeMatch({ match: b.build("low"), meSubject: ME });
+    if (r.status !== "ok") throw new Error(r.status);
+    const e = r.engagements[0];
+    if (!e) throw new Error("no engagement");
+    return e;
+  }
+
+  it("off_head_share: crosshair at the feet for most of the approach", () => {
+    const e = lowAim(1500);
+    expect(e.metrics.off_head_share).toBeGreaterThan(0.6);
+    expect(lowAim(0).metrics.off_head_share).toBe(0);
+  });
+
+  it("t_first_dmg of a second or more is not measured (Leetify)", () => {
+    // Held on her for 3 s before the first hit: not a reaction.
+    const b = new MatchBuilder().round(1, 0, 10_000);
+    const jett = { x: 1500, y: 10 };
+    b.move(ME, 0, 10_000, () => ({ x: 0, y: 0, yaw: 0 }));
+    b.move(E1, 0, 5000, () => jett);
+    b.move(E2, 0, 10_000, () => ({ x: -3000, y: 0 }));
+    b.move(MATE, 0, 10_000, () => ({ x: -500, y: -500 }));
+    b.shot(ME, 4000);
+    b.hit(ME, E1, 4005, { killed: true, fromPos: { x: 0, y: 0 }, toPos: jett });
+    const r = analyzeMatch({ match: b.build("slow"), meSubject: ME });
+    if (r.status !== "ok") throw new Error(r.status);
+    expect(r.engagements[0]?.metrics.t_first_shot).toBeGreaterThanOrEqual(1000);
+    expect(r.engagements[0]?.metrics.t_first_dmg).toBeNull();
+  });
+
+  it("moving shots are a share of run speed (25% of 540 = 135 cm/s)", () => {
+    const at = (vy: number) => {
+      const m = standardMatch();
+      m.movement = m.movement.map((r) => (r.character_net_guid === 101 && r.vel_y === 400 ? { ...r, vel_y: vy } : r));
+      const r = analyzeMatch({ match: m, meSubject: ME });
+      if (r.status !== "ok") throw new Error(r.status);
+      return r.engagements[2]?.metrics.moving_shot_share;
+    };
+    expect(at(120)).toBe(0);
+    expect(at(150)).toBe(1);
+  });
+});
+
 describe("report", () => {
   it("is contract-valid, ≤ 600 tokens, with template lines", () => {
     const { report, clips } = run();

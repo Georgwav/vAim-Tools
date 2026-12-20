@@ -309,16 +309,19 @@ function buildEngagement(
   }
 
   const firstShotAim = firstShot ? errAt(ctx, firstShot.time_ms, enemy) : null;
+  const aim = aimWindow(ctx, enemy, start, firstShot?.time_ms ?? Math.max(end, start), Math.max(end, start));
+  // Leetify: time-to-damage of a second or more is not a duel reaction, so it is not measured.
+  const ttd = firstDmg ? firstDmg.time_ms - start : null;
   const metrics: MetricValues = {
     xhair_yaw_err: sight ? round2(sight.err.yaw) : null,
     xhair_pitch_err: sight ? round2(sight.err.pitch) : null,
     flick_err: firstShotAim ? round2(firstShotAim.err.total) : null,
     overshoot: overshootDeg === null ? null : round2(overshootDeg),
     t_first_shot: firstShot ? firstShot.time_ms - start : null,
-    t_first_dmg: firstDmg ? firstDmg.time_ms - start : null,
+    t_first_dmg: ttd !== null && ttd < cfg.thresholds.ttdMaxMs ? ttd : null,
     moving_shot_share: moving === null ? null : round2(moving),
-    off_head_share: null,
-    settle_ms: null,
+    off_head_share: aim.offHead === null ? null : round2(aim.offHead),
+    settle_ms: aim.settleMs,
   };
   const enemyInfo = ctx.match.players.find((p) => p.subject === enemy);
   const rel = (t: number) => Math.max(0, t - round.start_ms);
@@ -339,6 +342,52 @@ function buildEngagement(
     outcome,
   };
   return { engagement, enemySubject: enemy, shots: engShots.reduce((a, s) => a + s.count, 0) };
+}
+
+/**
+ * Head level over first sight → first shot (or the end when I never fired)
+ * and settle time over first sight → end, on my own movement samples,
+ * skipping moments the enemy was behind a wall.
+ *  - offHead: share of samples with |pitch error| > headLevelDeg (OP.GG's
+ *    "head-level aim", inverted so that bigger is worse like every metric).
+ *  - settleMs: ms until the crosshair is within settleDeg of the head and the
+ *    view has stopped turning (OP.GG's "aim settle time"); null if never.
+ */
+function aimWindow(
+  ctx: Ctx,
+  enemy: string,
+  from: number,
+  shotAt: number,
+  to: number,
+): { offHead: number | null; settleMs: number | null } {
+  const me = ctx.tracks.get(ctx.id.me);
+  if (!me) return { offHead: null, settleMs: null };
+  const { headLevelDeg, settleDeg } = ctx.cfg.thresholds;
+  const times = me.timesBetween(from, to);
+  if (times[0] !== from) times.unshift(from);
+  if (times[times.length - 1] !== to) times.push(to);
+  let total = 0;
+  let off = 0;
+  let settleMs: number | null = null;
+  let prev: Pose | null = null;
+  let prevT = from;
+  for (const t of times) {
+    const p = me.at(t, INTERNAL.maxPoseGapMs);
+    const e = errAt(ctx, t, enemy);
+    if (p && e && seenAt(ctx, t, enemy) !== false) {
+      if (t <= shotAt) {
+        total++;
+        if (Math.abs(e.err.pitch) > headLevelDeg) off++;
+      }
+      const speed = prev && t > prevT
+        ? (angleBetween(prev.yaw, signedPitch(prev.pitch), p.yaw, signedPitch(p.pitch)) / (t - prevT)) * 1000
+        : 0;
+      if (settleMs === null && e.err.total <= settleDeg && speed < INTERNAL.flickSpeedDegS) settleMs = Math.round(t - from);
+    }
+    prev = p;
+    prevT = t;
+  }
+  return { offHead: total >= INTERNAL.minAimSamples ? off / total : null, settleMs };
 }
 
 export function boneClass(bone: string | null): FirstBullet {

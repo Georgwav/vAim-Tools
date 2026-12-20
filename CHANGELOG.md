@@ -23,3 +23,4 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 - T3 fix: held-angle engagements report the median crosshair error over the held stretch instead of the 5° near-crosshair threshold the onset search stops at.
 - Contracts: new metrics `off_head_share` (head level) and `settle_ms` (aim settle time); moving shots are now a share of run speed (`runSpeedCmS`, `movingSpeedShare` replace `movingSpeedCmS`); new `headLevelDeg`, `settleDeg`, `ttdMaxMs` thresholds and `engagement.wallCheck`.
 - Replay: visibility. Enemies behind a wall no longer count as seen (2D wall check from where players walked, idea from vrf-replay) and the game's own death reveal (`SpottedCharactersOnDeath`) confirms who I had in sight when I died.
+- Replay: new metrics measured. Head level (`off_head_share`, share of the approach with the crosshair off head height) and aim settle time (`settle_ms`), after OP.GG; time-to-damage of 1 s or more is left unmeasured, as Leetify does.

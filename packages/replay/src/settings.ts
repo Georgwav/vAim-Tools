@@ -22,6 +22,8 @@ export const INTERNAL = {
   defaultHeadZ: 60,
   /** A crouched head sits at least this much lower than a standing one (cm). */
   crouchSplitCm: 20,
+  /** Fewest aim samples for a head-level share. */
+  minAimSamples: 3,
   /** Screen aspect used to derive the vertical half-FOV from the horizontal one. */
   aspect: 16 / 9,
 } as const;
