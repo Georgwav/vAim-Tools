@@ -12,28 +12,48 @@ import { Stage } from "./stage.js";
 /** The picture stops this long at first sight of a marked enemy. */
 const FREEZE_MS = 1500;
 
+/** openVaim's look: condensed capitals, its red, slanted buttons. Bahnschrift comes with Windows. */
 const CSS = `
-html,body{margin:0;height:100%;background:#000;color:#e6e9ee;font:14px "Segoe UI",system-ui,sans-serif;overflow:hidden}
-#stage{position:fixed;inset:0 0 118px 0}
+:root{--red:#ff4655;--ink:#0f1318;--text:#ece8e1;--dim:#9aa3ad;--edge:rgba(236,232,225,.18)}
+html,body{margin:0;height:100%;background:#000;color:var(--text);font:15px/1.2 Bahnschrift,"Segoe UI",system-ui,sans-serif;font-stretch:semi-condensed;overflow:hidden}
+#stage{position:fixed;inset:0}
 #stage canvas{position:absolute;display:block}
-#msg{position:fixed;inset:0 0 118px 0;display:flex;align-items:center;justify-content:center;font-size:20px;pointer-events:none}
-#panel{position:fixed;left:0;right:0;bottom:0;height:118px;box-sizing:border-box;padding:8px 14px;background:#101216;display:flex;flex-direction:column;gap:8px}
-.row{display:flex;gap:8px;align-items:center}
-button{background:#23262d;color:inherit;border:1px solid #33373f;border-radius:6px;padding:5px 12px;font:inherit;cursor:pointer}
-button[aria-pressed=true]{background:#4a505c;border-color:#7a828f}
-button:disabled{opacity:.4;cursor:default}
-#line{position:relative;height:46px;cursor:pointer;touch-action:none}
-#line .r{position:absolute;top:16px;bottom:0;box-sizing:border-box;border-left:2px solid #101216;background:#23262d;border-radius:4px;overflow:hidden}
-#line .r.now{background:#3a3f4b}
-#line .n{position:absolute;top:0;font-size:11px;color:#8b93a1;transform:translateX(-50%);white-space:nowrap}
-#line .n.now{color:#fff;font-weight:600}
-#line .fight{position:absolute;top:32px;bottom:4px;background:#5b6270;border-radius:2px;min-width:2px}
-#line .bad{position:absolute;top:18px;bottom:2px;width:12px;margin-left:-6px;padding:0;background:#ff4655;border:2px solid #fff;border-radius:6px;z-index:1}
-#line .bad.done{border-color:#3ddc84}
-#line u{position:absolute;top:14px;bottom:-2px;width:2px;margin-left:-1px;background:#fff;z-index:2;pointer-events:none}
-#key{color:#8b93a1;font-size:12px}
-#key b{color:#ff4655}
-.gap{flex:1}
+#msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;pointer-events:none}
+#ui{position:fixed;left:0;right:0;bottom:0;box-sizing:border-box;padding:70px 24px 16px;background:linear-gradient(transparent,rgba(8,11,15,.82) 45%,rgba(8,11,15,.95));display:flex;flex-direction:column;gap:12px}
+#card{align-self:flex-start;max-width:min(720px,90vw);box-sizing:border-box;padding:10px 18px 12px 16px;background:rgba(15,19,24,.9);border-left:4px solid var(--red);transition:opacity .15s}
+#card small{display:block;color:var(--red);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+#card b{display:block}
+#card b::first-letter{text-transform:uppercase}
+#card b{margin-top:2px;font-size:24px}
+.row{display:flex;gap:10px;align-items:center}
+.row.side{flex:1 1 0}
+.row.end{justify-content:flex-end}
+button{font:inherit;color:inherit;cursor:pointer;border:0}
+.row button{height:36px;padding:0 18px;background:rgba(236,232,225,.1);font-weight:700;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;transform:skewX(-8deg)}
+.row button>span{display:inline-block;transform:skewX(8deg)}
+.row button:hover{background:rgba(236,232,225,.22)}
+.row button:focus-visible,#line button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.row button.main,.row button[aria-pressed=true]{background:var(--red);color:#fff}
+.row button.main:hover{background:#ff6370}
+.row button:disabled{opacity:.45;cursor:default}
+#play{min-width:104px}
+#speeds{display:flex;gap:2px}
+#speeds button{padding:0 12px}
+#where{font-weight:700;font-size:17px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#note{color:var(--dim)}
+#line{position:relative;height:44px;cursor:pointer;touch-action:none}
+#line .r{position:absolute;top:20px;height:16px;box-sizing:border-box;border-right:2px solid var(--ink);background:rgba(236,232,225,.16)}
+#line .r:hover{background:rgba(236,232,225,.26)}
+#line .r.now{background:rgba(236,232,225,.38)}
+#line .n{position:absolute;top:0;font-size:12px;font-weight:600;color:var(--dim);transform:translateX(-50%);white-space:nowrap;pointer-events:none}
+#line .n.now{color:#fff}
+#line .fight{position:absolute;top:26px;height:4px;background:rgba(236,232,225,.6);min-width:3px}
+#line .bad{position:absolute;top:15px;width:14px;height:26px;margin-left:-7px;padding:0;background:var(--red);box-shadow:0 0 0 2px var(--ink);transform:skewX(-8deg);z-index:1}
+#line .bad:hover{background:#ff8791}
+#line .bad.done{background:#3ddc84}
+#line u{position:absolute;top:12px;height:32px;width:3px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px var(--ink);z-index:2;pointer-events:none}
+@media(max-width:1180px){#keys{display:none}}
+#keys{color:var(--dim);font-size:13px;white-space:nowrap}
 `;
 
 const get = async (name: string) => {
@@ -57,9 +77,9 @@ const clock = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms
 async function run(): Promise<void> {
   const area = el("div", { id: "stage" });
   const msg = el("div", { id: "msg", textContent: "Loading…" });
-  const panel = el("div", { id: "panel" });
+  const ui = el("div", { id: "ui" });
   document.head.append(el("style", { textContent: CSS }));
-  document.body.append(area, msg, panel);
+  document.body.append(area, msg, ui);
   const warn = (m: string) => void post("log", m).catch(() => {});
 
   const setup = PovSetup.parse(await json("setup.json"));
@@ -123,12 +143,15 @@ async function run(): Promise<void> {
     if (m) seek(m.from, true);
   };
   const button = (text: string, title: string, on: () => void) => {
-    const b = el("button", { textContent: text, title, type: "button" });
+    const b = el("button", { title, type: "button" }, el("span", { textContent: text }));
     b.onclick = () => {
       on();
       b.blur(); // so Space keeps meaning play / pause
     };
     return b;
+  };
+  const label = (b: HTMLButtonElement, text: string) => {
+    if (b.textContent !== text) b.replaceChildren(el("span", { textContent: text }));
   };
   const toggle = () => {
     playing = !playing;
@@ -151,8 +174,12 @@ async function run(): Promise<void> {
       (e: unknown) => warn(`not saved: ${String(e)}`),
     );
   });
-  const where = el("span");
-  const note = el("span");
+  const where = el("span", { id: "where" });
+  const note = el("span", { id: "note" });
+  note.setAttribute("role", "status");
+  const when = el("small");
+  const what = el("b");
+  const card = el("div", { id: "card" }, when, what);
   const bTrain = button("Train this", "Play this exact fight as a drill in openVaim", () => {
     const m = fightAt();
     if (!m) return;
@@ -170,11 +197,15 @@ async function run(): Promise<void> {
   });
   const line = el("div", { id: "line" });
   const head = el("u");
-  panel.append(
+  bPlay.id = "play";
+  bTrain.classList.add("main");
+  ui.append(
+    card,
     line,
     el("div", { className: "row" },
-      button("◀ Mistake", "Previous mistake (J)", () => jump(-1)), bPlay, button("Mistake ▶", "Next mistake (K)", () => jump(1)),
-      where, el("span", { id: "key", innerHTML: "<b>■</b> your mistakes" }), el("span", { className: "gap" }), ...bSpeed, note, bTrain, bDone, button("Close", "Close (Esc)", () => window.close())),
+      el("div", { className: "row side" }, where, el("span", { id: "keys", textContent: "J / K mistakes · Space play · ← → skip" })),
+      el("div", { className: "row" }, button("◀ Mistake", "Previous mistake (J)", () => jump(-1)), bPlay, button("Mistake ▶", "Next mistake (K)", () => jump(1)), el("div", { id: "speeds" }, ...bSpeed)),
+      el("div", { className: "row side end" }, note, bDone, bTrain, button("Close", "Close (Esc)", () => window.close()))),
   );
 
   let shown: PovMatch["rounds"][number] | null = null;
@@ -198,20 +229,29 @@ async function run(): Promise<void> {
     return { m, b };
   });
   line.append(...blocks.flatMap((b) => b.parts), ...data.marks.filter((m) => !m.top).map((m) => at(el("i", { className: "fight", title: m.line }), m.sight, m.to)), ...pins.map((p) => p.b), head);
+  let carded: PovMark | null = null;
   const sync = () => {
     const r = round();
     if (r !== shown) {
       shown = r;
       for (const b of blocks) for (const p of b.parts) p.classList.toggle("now", b.r === r);
     }
-    bPlay.textContent = playing ? "Pause" : "Play";
+    label(bPlay, playing ? "Pause" : "Play");
     bSpeed.forEach((b, n) => b.setAttribute("aria-pressed", String(setup.speeds[n] === speed)));
     const m = markAt();
     bDone.style.visibility = m ? "visible" : "hidden";
     bTrain.style.visibility = fightAt() ? "visible" : "hidden";
     for (const p of pins) p.b.classList.toggle("done", p.m.reviewed);
     bDone.disabled = !!m?.reviewed;
-    bDone.textContent = m?.reviewed ? "✓ Got it" : "Got it";
+    label(bDone, m?.reviewed ? "✓ Got it" : "Got it");
+    card.style.opacity = m ? "1" : "0";
+    if (m && m !== carded) {
+      carded = m;
+      // "R8 0:47 · what happened · lost"
+      const [at0 = "", ...rest] = m.line.split(" · ");
+      when.textContent = `Mistake ${tops.indexOf(m) + 1} of ${tops.length} · ${at0}`;
+      what.textContent = rest.join(" · ");
+    }
   };
   const scrub = (e: PointerEvent) => {
     const b = line.getBoundingClientRect();

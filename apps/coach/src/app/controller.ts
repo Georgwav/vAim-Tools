@@ -12,7 +12,7 @@
  * Nothing is pushed into the page while the pointer is locked in a round (rule 6); it is sent on unlock.
  */
 import type { Clip, ClipSummary, DrillTemplate, GameLook, PageToCoach, PanelState } from "@vaim-coach/contracts";
-import { drillForClip, paramsFor } from "@vaim-coach/drills";
+import { drillForClip, mapIdOf, mapNameOf, paramsFor } from "@vaim-coach/drills";
 import type { CoachData } from "../api/index.js";
 import type { Logger } from "../api/log.js";
 import type { CoachServices } from "../api/services.js";
@@ -172,7 +172,7 @@ export class CoachController {
     const failing = feats.filter((f) => !f.ok).length;
     return {
       unreviewed: counts.unreviewed,
-      lastReplay: r ? { matchId: r.matchId, map: r.map, score: r.score, status: r.status } : null,
+      lastReplay: r ? { matchId: r.matchId, map: mapNameOf(mapIdOf(r.map) ?? r.map ?? "") || null, score: r.score, status: r.status } : null,
       clips: clips.map((c) => summary(c)),
       health: !this.o.channel.attached() || !feats.length ? "down" : failing ? "degraded" : "ok",
       update: {

@@ -8,6 +8,7 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 - Replay: flashes and concussions are read per player; a fight I was flashed or concussed in is kept but no longer measured or clipped as an aim mistake.
 - Replay: smokes and Sage walls are read (`ingest/zones.ts`); an enemy behind a smoke does not count as seen.
 - Train this in the match player replays the fight itself: same map, start, gun and smokes, and the enemy walks as recorded (`packages/drills/src/moment.ts`, `apps/coach/src/viewer/moment.ts`). Works on every fight, not only mistakes; without the replay data it falls back to a drill for the weakness.
+- Match player and Coach panel look like openVaim: the picture fills the screen, the controls lie over it, and each mistake gets a card with what went wrong. The panel shows the map's display name.
 - Coach also notices rounds played in openVaim's native engine, which never locks the page's mouse.
 - Train this starts a new drill by itself: the lobby loads again first, because openVaim reads its drill list only then.
 - Contracts: `gameLook` message and feature, `watchClip.over` (where the game is on screen).

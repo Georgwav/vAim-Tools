@@ -180,7 +180,6 @@ export class Stage {
     const recent = (ms: number) => data.damage.filter((d) => d.t <= t && t - d.t < ms);
     const hit = recent(250).findLast((d) => d.from === data.me);
     return {
-      line: mark?.line ?? "",
       dead,
       hurt: recent(350).some((d) => d.to === data.me),
       hit: hit ? (hit.kill ? "kill" : "damage") : null,
