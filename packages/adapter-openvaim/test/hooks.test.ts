@@ -150,6 +150,15 @@ describe("playlists", () => {
     expect(() => startPlaylist("ai000001")).toThrow(/already running/);
     expect(() => startPlaylist("nope")).toThrow(/not found/);
   });
+
+  it("ends our own playlist that was left halfway, never the user's", () => {
+    const game = installGame()!;
+    game.live.value = { pid: "mine", name: "My playlist", phase: "paused" };
+    expect(() => startPlaylist("ai000001")).toThrow(/already running/);
+    game.live.value = { pid: "ai000001", name: "AI · Train this", phase: "paused" };
+    expect(startPlaylist("ai000001")).toEqual({ started: true });
+    expect(game.playlist.stop).toHaveBeenCalledOnce();
+  });
 });
 
 describe("drills", () => {

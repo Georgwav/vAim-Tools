@@ -167,6 +167,7 @@ export function installGame(opts: { lobby?: boolean; storage?: boolean; globals?
     playlist: {
       open: vi.fn(),
       start: vi.fn((id: string) => { live.value = { pid: id }; }),
+      stop: vi.fn(() => { live.value = null; }),
       get live() { return live.value; },
     },
     lobby: { ready: vi.fn(() => true), repaint: vi.fn() },

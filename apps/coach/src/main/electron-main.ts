@@ -159,6 +159,10 @@ async function main(): Promise<void> {
     session.on("status", (s) => update(s, exeFound));
     update(session.status, exeFound);
     await session.start();
+    // Coach stays in the tray when openVaim closes: starting it again opens openVaim again.
+    app.on("second-instance", () => {
+      if (session.status.launcher.kind === "stopped") void session.start().catch((e: unknown) => log.error("restart failed", { error: String(e) }));
+    });
   } else {
     update({ launcher: { kind: "idle" }, injected: false, features: {} }, exeFound);
   }
