@@ -4,6 +4,7 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 
 ## Unreleased
 
+- Coach left in the tray looks for a published parser pack every 6 hours until it has one.
 - Replay: line of sight is a 3D raycast against the map's own collision (openVaim's `pawn` set, read from the user's install at runtime by `adapter-openvaim/map-walls`, cached per map) instead of the 2D walk grid when available (`packages/replay/src/raycast.ts`, `AnalyzeInput.walls`); without it the walk grid is used as before.
 - Installer: packages only Coach's runtime files, unpacks the analysis worker next to DuckDB (`app.asar.unpacked`), gets an icon (built from the tray dot) and "vAim Coach" Start menu + desktop shortcuts; starting it again also reopens openVaim after a failed launch; the parser auto-install uses Windows' own `tar.exe` and logs while no pack is published; CI checks `app-update.yml` and the unpacked worker.
 
@@ -38,3 +39,4 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 - Replay: visibility. Enemies behind a wall no longer count as seen (2D wall check from where players walked, idea from vrf-replay) and the game's own death reveal (`SpottedCharactersOnDeath`) confirms who I had in sight when I died.
 - Replay: new metrics measured. Head level (`off_head_share`, share of the approach with the crosshair off head height) and aim settle time (`settle_ms`), after OP.GG; time-to-damage of 1 s or more is left unmeasured, as Leetify does.
 - Real-replay fixes: the match id comes from the replay's `friendly_name` (every match was stored as "unknown"), two fights with one enemy no longer share a first sight and id (saving failed), the viewer finds the enemy by pawn NetGUID (no aim rays before) and colours inferred teams, shots over 15° off every enemy belong to no fight, and clip text counts rounds from 1 like the game.
+- Canary installs openVaim's NSIS setup silently when the release has no portable build (v1.6.2 ships only openVaim-Setup.exe).
