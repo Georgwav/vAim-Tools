@@ -40,3 +40,4 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 - Replay: new metrics measured. Head level (`off_head_share`, share of the approach with the crosshair off head height) and aim settle time (`settle_ms`), after OP.GG; time-to-damage of 1 s or more is left unmeasured, as Leetify does.
 - Real-replay fixes: the match id comes from the replay's `friendly_name` (every match was stored as "unknown"), two fights with one enemy no longer share a first sight and id (saving failed), the viewer finds the enemy by pawn NetGUID (no aim rays before) and colours inferred teams, shots over 15° off every enemy belong to no fight, and clip text counts rounds from 1 like the game.
 - Canary installs openVaim's NSIS setup silently when the release has no portable build (v1.6.2 ships only openVaim-Setup.exe).
+- Canary waits up to 25 min for openVaim's first-run game file download (~5 GB) and works on the runner's temp drive.
