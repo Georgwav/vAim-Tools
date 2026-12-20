@@ -30,7 +30,18 @@ async function findFile(dir: string, re: RegExp): Promise<string | null> {
   return null;
 }
 
-/** Download the release asset; unzip if needed (bsdtar ships with Windows); return the exe inside. */
+/** An installer asset (e.g. openVaim-Setup.exe), as opposed to a portable exe or zip. */
+const isInstaller = (name: string) => /setup.*\.exe$/i.test(name);
+
+/** The app's own exe in an install folder: one matching the pattern, else the only top-level exe that is not an uninstaller or helper. */
+async function findAppExe(dir: string, re: RegExp): Promise<string | null> {
+  const helper = /^(uninstall|elevate)/i;
+  const top = (await readdir(dir, { withFileTypes: true })).filter((e) => e.isFile() && /\.exe$/i.test(e.name) && !helper.test(e.name));
+  const hit = top.find((e) => re.test(e.name)) ?? (top.length === 1 ? top[0] : undefined);
+  return hit ? join(dir, hit.name) : null;
+}
+
+/** Download the release asset; unzip or silently install it if needed (tar ships with Windows); return the app exe. */
 async function fetchExe(repo: string, assetPattern: string, exePattern: RegExp, work: string, token?: string): Promise<{ exe: string; release: string }> {
   const rel = await latestRelease(repo, token);
   const asset = pickAsset(rel.assets, assetPattern);
@@ -40,11 +51,21 @@ async function fetchExe(repo: string, assetPattern: string, exePattern: RegExp, 
   const file = join(dir, asset.name);
   log(`downloading ${repo} ${rel.tag_name} ${asset.name}`);
   await download(asset.browser_download_url, file, token);
+  let exe: string | null;
   if (/\.zip$/i.test(asset.name)) {
     const x = spawnSync("tar", ["-xf", file, "-C", dir], { stdio: "inherit" });
     if (x.status !== 0) throw new Error(`unzip ${asset.name} failed`);
+    exe = await findFile(dir, exePattern);
+  } else if (isInstaller(asset.name)) {
+    // electron-builder NSIS installer: silent per-user install into a throwaway folder (/D must be last).
+    const app = join(dir, "app");
+    log(`installing ${asset.name} into ${app}`);
+    const x = spawnSync(file, ["/S", `/D=${app}`], { stdio: "inherit", timeout: 300_000 });
+    if (x.status !== 0) throw new Error(`silent install of ${asset.name} failed (exit ${x.status ?? x.signal})`);
+    exe = await findAppExe(app, exePattern);
+  } else {
+    exe = exePattern.test(asset.name) ? file : await findFile(dir, exePattern);
   }
-  const exe = exePattern.test(asset.name) ? file : await findFile(dir, exePattern);
   if (!exe) throw new Error(`${repo} ${rel.tag_name}: no file matches ${exePattern} in ${asset.name}`);
   return { exe, release: `${repo}@${rel.tag_name}` };
 }
@@ -55,7 +76,7 @@ async function run(argv: string[]): Promise<number> {
     options: {
       "openvaim-exe": { type: "string" },
       "openvaim-repo": { type: "string" },
-      "openvaim-asset": { type: "string", default: "portable" },
+      "openvaim-asset": { type: "string", default: "portable|setup.*\\.exe$" },
       "openvaim-exe-name": { type: "string", default: "^openvaim.*\\.exe$" },
       "vrfkit-exe": { type: "string" },
       "vrfkit-repo": { type: "string" },

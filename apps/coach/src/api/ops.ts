@@ -52,6 +52,23 @@ export async function newestVrf(dir: string): Promise<string | null> {
 
 const applied = (id: string | null): WriteAck => ({ status: "applied", id, inboxId: null });
 
+/** A training playlist built from a match: its id, the drill codes in order, and whether openVaim started it. */
+export interface TrainResult {
+  playlist: string | null;
+  drills: string[];
+  started: boolean;
+}
+
+/**
+ * The match player's "Train this" / "All my deaths" (CoachController), for train_fight and train_deaths.
+ * The app sets it once the viewer and controller exist; throw NotFoundError when there is nothing to replay.
+ */
+export interface Trainer {
+  /** One fight: a clip id, or an engagement id of `matchId`. */
+  fight(id: string, matchId?: string): Promise<TrainResult>;
+  deaths(matchId: string): Promise<TrainResult>;
+}
+
 export interface OperationsOptions {
   /** How long analyze_replay waits for a result before answering with the current status. */
   analyzeWaitMs?: number;
@@ -59,6 +76,7 @@ export interface OperationsOptions {
 
 export class Operations {
   private readonly running = new Map<string, Promise<void>>();
+  private trainer: Trainer | null = null;
   readonly handlers: Handlers;
 
   constructor(
@@ -77,6 +95,22 @@ export class Operations {
     const input = spec.input.parse(rawInput ?? {}) as In<K>;
     const out = await (this.handlers[tool] as (i: In<K>) => Promise<McpOutput<K>>)(input);
     return spec.output.parse(out) as McpOutput<K>;
+  }
+
+  /** Wires train_fight / train_deaths to the match player's training (the app does this at start). */
+  setTrainer(trainer: Trainer): void {
+    this.trainer = trainer;
+  }
+
+  /** Training writes drills and starts a playlist in openVaim: unavailable (so MCP queues it) until it's attached. */
+  private readyTrainer(): Trainer {
+    if (!this.trainer) throw new UnavailableError("training is not available yet");
+    if (!this.services.openVaimAttached()) throw new UnavailableError("openVaim is not attached");
+    return this.trainer;
+  }
+
+  private trained(r: TrainResult): McpOutput<"train_fight"> {
+    return { ...applied(r.playlist), drills: r.drills, started: r.started };
   }
 
   /** Settles when every background analysis started so far is done (tests, shutdown). */
@@ -243,6 +277,18 @@ export class Operations {
         this.log.info("playlist started", { id });
         return applied(id);
       },
+
+      train_fight: async ({ clipId, matchId, engagementId }) => {
+        const trainer = this.readyTrainer();
+        if (clipId !== undefined) {
+          if (!(await db.getClip(clipId))) throw new NotFoundError(`clip not found: ${clipId}`);
+          return this.trained(await trainer.fight(clipId));
+        }
+        if (matchId === undefined || engagementId === undefined) throw new BadRequestError("give clipId, or matchId and engagementId");
+        return this.trained(await trainer.fight(engagementId, matchId));
+      },
+
+      train_deaths: async ({ matchId }) => this.trained(await this.readyTrainer().deaths(matchId)),
 
       get_training_results: async ({ since }) => db.listRoundResults(since, 500),
     };

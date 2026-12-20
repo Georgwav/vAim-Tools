@@ -132,7 +132,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     config: () => config,
     onReviewed: () => void controller?.refreshPanel(),
     onTrain: async (id, matchId) => {
-      if (!o.channel.attached() || !(await (id === null ? controller?.trainDeaths(matchId) : controller?.train(id, matchId)))) throw new Error("openVaim is not running");
+      if (!o.channel.attached() || !(await (id === null ? controller?.trainDeaths(matchId) : controller?.train(id, matchId)))?.playlist) throw new Error("openVaim is not running");
       viewer.close();
     },
     log: viewerLog,
@@ -157,6 +157,8 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     },
   });
   controller.start();
+  const trainer = controller;
+  data.ops.setTrainer({ fight: (id, matchId) => trainer.train(id, matchId), deaths: (matchId) => trainer.trainDeaths(matchId) });
 
   // Parser pack: install/update in the background, then retry replays that were waiting for it.
   const parser = o.parser === undefined ? new ParserUpdater({ paths, log }) : o.parser;
@@ -177,6 +179,11 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     }
   }
   void refreshParser();
+  // Until a pack is installed, look again now and then: a pack published while Coach sits in the tray is picked up.
+  const parserTimer = setInterval(() => {
+    if (!pack) void refreshParser().catch((e: unknown) => log.warn("parser check failed", { error: String(e) }));
+  }, PARSER_RETRY_MS);
+  parserTimer.unref();
 
   const ctl = controller;
   const d = data;
@@ -189,6 +196,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     viewer,
     paths,
     async stop() {
+      clearInterval(parserTimer);
       ctl.stop();
       viewer.close();
       await d.stop();
@@ -233,6 +241,8 @@ export function sessionChannel(session: CoachSession): PageChannel {
 export { CoachController, TRAIN_PLAYLIST, type UpdateStatus } from "./controller.js";
 export { createServices, type PageChannel } from "./services.js";
 export { createAnalyzer, exportDirFor, type MatchLoader } from "./analyzer.js";
+const PARSER_RETRY_MS = 6 * 3_600_000;
+
 export { ParserUpdater, ParserPackManifest } from "./parser-updater.js";
 export { detectMe } from "./identity-detect.js";
 export { loadConfig, loadIdentity, saveIdentity, loadParserPack, identityPath, parserPackPath } from "./settings.js";
