@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DuckDBInstance } from "@duckdb/node-api";
@@ -99,6 +99,20 @@ describe("ingest", () => {
     const b = analyzeMatch({ match: original, meSubject: ME });
     if (a.status !== "ok" || b.status !== "ok") throw new Error("analysis failed");
     expect(a.report.clips.map((c) => c.line)).toEqual(b.report.clips.map((c) => c.line));
+  });
+
+  it("takes the match id from friendly_name and refuses an export without one", async () => {
+    const p = join(dir, "manifest.json");
+    const text = await readFile(p, "utf8");
+    const { header: _h, ...rest } = JSON.parse(text) as Record<string, unknown>;
+    try {
+      await writeFile(p, JSON.stringify({ ...rest, friendly_name: "match-from-replay" }));
+      expect((await ingestExport({ exportDir: dir })).match_id).toBe("match-from-replay");
+      await writeFile(p, JSON.stringify(rest));
+      await expect(ingestExport({ exportDir: dir })).rejects.toThrow("no match id");
+    } finally {
+      await writeFile(p, text);
+    }
   });
 
   it("parses the map from level names", () => {

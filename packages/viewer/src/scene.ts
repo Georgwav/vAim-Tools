@@ -131,7 +131,7 @@ export function buildScene(ct: ClipTrack, index: TrackIndex, t: number, map: Min
       loop: ct.loop,
       ticks: track.ticks.map((k) => ({ t: k.t, endT: k.endT, top: k.top, current: k.clipId === clip.id, clipId: k.clipId })),
     },
-    stamp: `R${clip.round} ${fmtTime(t)} · replay ${fmtTime(t + offset, 1)}`,
+    stamp: `R${clip.round + 1} ${fmtTime(t)} · replay ${fmtTime(t + offset, 1)}`,
     line: clip.line,
   };
 }

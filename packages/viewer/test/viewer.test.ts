@@ -157,7 +157,7 @@ describe("keys + scene + layout", () => {
     const ct = clipTrack("c", 0, 2000);
     const s = buildScene(ct, new TrackIndex(ct.track, ct.rays), 500, fitTransform(ct.track.samples), { coneHalfAngleDeg: 51.5 });
     // first sight 500 ms into the round = replay 90.5 s → round starts at replay 90.0 s.
-    expect(s.stamp).toBe("R3 0:00 · replay 1:30.5");
+    expect(s.stamp).toBe("R4 0:00 · replay 1:30.5");
     expect(s.dots.find((d) => d.target)?.guid).toBe("en");
     expect(fmtTime(83_000)).toBe("1:23");
   });

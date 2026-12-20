@@ -9,6 +9,8 @@ export const INTERNAL = {
   flickSpeedDegS: 30,
   /** An enemy this close to the crosshair (deg) counts as already aimed at (held angle). */
   nearCrosshairDeg: 5,
+  /** A shot further than this (deg) from every enemy's head was not aimed at any of them (spray tail, utility, wallbang). */
+  maxShotErrDeg: 15,
   /** Max ms between a magazine decrease and the damage that bullet caused. */
   shotHitWindowMs: 150,
   /** Damage may be replicated slightly before the ammo write. */

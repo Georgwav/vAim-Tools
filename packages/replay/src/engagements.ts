@@ -82,8 +82,10 @@ export function detectEngagements(
           (d.damager_subject === id.me && d.victim_subject === enemy) ||
           (d.damager_subject === enemy && d.victim_subject === id.me),
       );
+      let prevEnd = -Infinity;
       for (const chain of eventChains(shots, between, cfg.engagement.quietEndMs)) {
-        const e = buildEngagement(ctx, round, chain, enemy, deaths);
+        const e = buildEngagement(ctx, round, chain, enemy, deaths, prevEnd);
+        prevEnd = chain[chain.length - 1]?.t ?? prevEnd;
         if (e) out.push(e);
       }
     }
@@ -119,14 +121,14 @@ function inCone(ctx: Ctx, e: { err: AimError; range: number } | null): boolean {
   return !!e && Math.abs(e.err.yaw) <= ctx.hHalf && Math.abs(e.err.pitch) <= ctx.vHalf && e.range <= ctx.cfg.engagement.maxRangeCm;
 }
 
-/** Each of my shots goes to the in-cone, not-behind-a-wall enemy closest to the crosshair, or nobody. */
+/** Each of my shots goes to the not-behind-a-wall enemy closest to the crosshair (within maxShotErrDeg), or nobody. */
 function attributeShots(ctx: Ctx, shots: ShotEvent[]): Map<ShotEvent, string> {
   const out = new Map<ShotEvent, string>();
   for (const s of shots) {
     let best: { enemy: string; angle: number } | null = null;
     for (const enemy of ctx.id.enemies) {
       const e = errAt(ctx, s.time_ms, enemy);
-      if (!e || !inCone(ctx, e) || seenAt(ctx, s.time_ms, enemy) === false) continue;
+      if (!e || !inCone(ctx, e) || e.err.total > INTERNAL.maxShotErrDeg || seenAt(ctx, s.time_ms, enemy) === false) continue;
       if (!best || e.err.total < best.angle) best = { enemy, angle: e.err.total };
     }
     if (best) out.set(s, best.enemy);
@@ -143,7 +145,7 @@ function eventChains(shots: ShotEvent[], between: DamageEvent[], quietMs: number
   const events: Ev[] = [
     ...shots.map((shot): Ev => ({ t: shot.time_ms, shot })),
     ...between.map((dmg): Ev => ({ t: dmg.time_ms, dmg })),
-  ].sort((a, b) => a.t - b.t);
+  ].sort((a, b) => a.t - b.t || Number(a.dmg?.killed ?? false) - Number(b.dmg?.killed ?? false));
   const chains: Ev[][] = [];
   let cur: Ev[] = [];
   for (const ev of events) {
@@ -171,7 +173,8 @@ function eventChains(shots: ShotEvent[], between: DamageEvent[], quietMs: number
  * (a flick, overshoot included) or the enemy was already near my crosshair
  * (a held angle). The earliest such sample is the reaction onset; the error
  * there is where my crosshair sat when the fight started. Capped at
- * confirmWindowMs before the first event.
+ * confirmWindowMs before the first event, and never inside the previous fight
+ * with this enemy (`after`): two fights cannot share a first sight.
  */
 interface Onset {
   /** Reaction onset: first sight. */
@@ -185,11 +188,11 @@ interface Onset {
   heldUntil: number | null;
 }
 
-function reactionOnset(ctx: Ctx, enemy: string, firstEvent: number): Onset {
+function reactionOnset(ctx: Ctx, enemy: string, firstEvent: number, after: number): Onset {
   const me = ctx.tracks.get(ctx.id.me);
   if (!me) return { t: firstEvent, heldUntil: null };
   const floor = firstEvent - ctx.cfg.engagement.confirmWindowMs;
-  const times = me.timesBetween(floor, firstEvent);
+  const times = me.timesBetween(floor, firstEvent).filter((t) => t > after);
   if (times[times.length - 1] !== firstEvent) times.push(firstEvent);
   let onset = firstEvent;
   // End of the held (near, not turning) run that currently reaches back to `onset`.
@@ -239,6 +242,8 @@ function buildEngagement(
   inEng: Ev[],
   enemy: string,
   deaths: Map<string, DamageEvent>,
+  /** Last event of the previous fight with this enemy this round. */
+  prevEnd: number,
 ): Detected | null {
   const { cfg, id } = ctx;
   const me = id.me;
@@ -253,7 +258,7 @@ function buildEngagement(
   const killEv = inEng.find((e) => e.dmg?.killed)?.dmg;
 
   const myActs = inEng.some((e) => e.shot || e.dmg?.damager_subject === me);
-  const onset = reactionOnset(ctx, enemy, first.t);
+  const onset = reactionOnset(ctx, enemy, first.t, prevEnd);
   const start = onset.t;
   const sight = sightError(ctx, enemy, onset);
   // Shot in the back without ever facing them, or through a wall: not an aim duel.

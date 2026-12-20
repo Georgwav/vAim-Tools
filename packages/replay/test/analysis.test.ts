@@ -52,6 +52,28 @@ describe("calibration", () => {
 });
 
 describe("engagements", () => {
+  const still = (shots: number[], enemy = { x: 1500, y: 0 }) => {
+    const b = new MatchBuilder().round(0, 0, 10_000);
+    b.move(ME, 0, 10_000, () => ({ x: 0, y: 0 })).move(E1, 0, 10_000, () => enemy);
+    // Only here to put Jett on the other team.
+    b.hit(MATE, E2, 9000, { fromPos: { x: 0, y: 0 }, toPos: { x: 0, y: 0 } }).hit(E1, ME, 9500, { fromPos: enemy, toPos: { x: 0, y: 0 } });
+    for (const t of shots) b.shot(ME, t);
+    const r = analyzeMatch({ match: b.build(), meSubject: ME });
+    if (r.status !== "ok") throw new Error(r.status);
+    return r.engagements;
+  };
+
+  it("gives two fights with the same held enemy their own first sight and id", () => {
+    const e = still([4000, 6000]);
+    expect(e.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(e.map((x) => x.id)).size).toBe(e.length);
+    expect(e[1]?.firstSightMs).toBeGreaterThan(4000);
+  });
+
+  it("does not pin a shot on an enemy far from the crosshair", () => {
+    expect(still([4000], { x: 1500, y: 1000 }).filter((x) => x.firstShotMs !== null)).toEqual([]);
+  });
+
   it("finds one engagement per scripted duel, all contract-valid", () => {
     const { engagements } = run();
     for (const e of engagements) Engagement.parse(e);

@@ -56,7 +56,8 @@ export function clipLine(e: Engagement, dominant: MetricName): string {
       what = `aim settled on ${who(a)} after ${Math.round(v)} ms`;
       break;
   }
-  return `R${e.round} ${fmtRoundTime(e.firstSightMs)} · ${what} · ${e.outcome}`;
+  // Rounds are 0-based in the data, 1-based in the game.
+  return `R${e.round + 1} ${fmtRoundTime(e.firstSightMs)} · ${what} · ${e.outcome}`;
 }
 
 const round = (v: number, digits: number) => Math.round(v * 10 ** digits) / 10 ** digits;
