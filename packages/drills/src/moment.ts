@@ -76,8 +76,8 @@ export function momentDrill(m: MomentInput): AiDrill | null {
         color: "#ff4655",
         behaviors: [
           // Per frame: x, y, z, crouched (replays don't say), fired, in the air.
-          { kind: "replay", hz: MOMENT_HZ, frames: m.enemy.path.flatMap((p, i) => [cm(p.x), cm(p.y), cm(p.z), 0, 0, air[i] ? 1 : 0]), playback: "once", speed: 1, randomStart: false, fireWhen: "sees", hold: "stop" },
-          { kind: "shooter", difficulty: "hard", reaction: [0.42, 0.52], cadence: "weapon", aimErrorDeg: 3.5, maxRangeM: 80, engage: "stop", resumeDelay: [0.4, 0.8] },
+          { kind: "replay", hz: MOMENT_HZ, frames: m.enemy.path.flatMap((p, i) => [cm(p.x), cm(p.y), cm(p.z), 0, 0, air[i] ? 1 : 0]), playback: "once", speed: 1, randomStart: false, fireWhen: "sees", hold: "move" },
+          { kind: "shooter", difficulty: "hard", reaction: [0.42, 0.52], cadence: "weapon", aimErrorDeg: 3.5, maxRangeM: 80, engage: "move", resumeDelay: [0.4, 0.8] },
           { kind: "respawn", delay: [0.4, 0.9], mode: "never" },
         ],
         health: 150,

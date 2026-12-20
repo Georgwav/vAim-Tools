@@ -7,13 +7,19 @@ import type { ViewerMatchData } from "./service.js";
 
 /** Starts this long before first sight: time to get the crosshair right. */
 const LEAD_MS = 2000;
+/** Later when I was still this far (cm) from where the fight found me: standing still, the fight must come to me. */
+const NEAR_CM = 300;
+const MIN_LEAD_MS = 300;
 /** The enemy keeps walking this long after the fight, so killing it late still works. */
 const TAIL_MS = 1000;
 
 /** A death is replayed from at most this long before it, and at least a second. */
 const DEATH_MS = 4000;
 
-type Fight = Pick<Engagement, "round" | "enemyGuid" | "weapon" | "firstSightMs" | "endMs">;
+type Fight = Pick<Engagement, "round" | "enemyGuid" | "weapon" | "firstSightMs" | "endMs"> & {
+  /** When the enemy surely had me in sight, if not at first sight. */
+  foundMs?: number;
+};
 
 /** Every time an enemy killed me, in match order, also when I never saw them. */
 export function deathsOf({ match, meSubject, engagements }: ViewerMatchData): Fight[] {
@@ -33,6 +39,7 @@ export function deathsOf({ match, meSubject, engagements }: ViewerMatchData): Fi
       weapon: seen?.weapon ?? gun,
       firstSightMs: Math.max(0, Math.min(endMs - 1000, Math.max(endMs - DEATH_MS, seen?.firstSightMs ?? endMs))),
       endMs,
+      foundMs: endMs,
     });
   }
   return out;
@@ -45,15 +52,20 @@ export function momentOf(data: ViewerMatchData, e: Fight, title?: string, now = 
   const me = match.players.find((p) => p.subject === meSubject);
   if (!round || !enemy || !me || !match.map) return null;
   const sight = round.start_ms + e.firstSightMs;
-  const from = Math.max(round.start_ms, sight - LEAD_MS);
+  const early = Math.max(round.start_ms, sight - LEAD_MS);
   const died = match.damage.find((d) => d.killed && d.victim_subject === enemy.subject && d.time_ms >= sight)?.time_ms ?? Infinity;
   const to = Math.min(round.start_ms + Math.max(e.endMs, e.firstSightMs) + TAIL_MS, died);
-  const rowsOf = (guids: number[]) => match.movement.filter((m) => guids.includes(m.character_net_guid) && m.time_ms >= from - 500 && m.time_ms <= to + 500).sort((a, b) => a.time_ms - b.time_ms);
+  const rowsOf = (guids: number[]) => match.movement.filter((m) => guids.includes(m.character_net_guid) && m.time_ms >= early - 500 && m.time_ms <= to + 500).sort((a, b) => a.time_ms - b.time_ms);
   const floor = (p: Vec3) => {
     const [x, y, z] = toMap(p);
     return { x, y: y - ORIGIN_M, z };
   };
-  const start = poseAt(rowsOf(me.character_net_guids), from);
+  const mine = rowsOf(me.character_net_guids);
+  const found = round.start_ms + (e.foundMs ?? e.firstSightMs);
+  const spot = poseAt(mine, found)?.pos;
+  const away = spot && mine.findLast((m) => m.time_ms < found && Math.hypot(m.pos_x - spot[0], m.pos_y - spot[1]) > NEAR_CM);
+  const from = Math.max(early, Math.min(away?.time_ms ?? early, found - MIN_LEAD_MS));
+  const start = poseAt(mine, from);
   if (!start) return null;
   const rows = rowsOf(enemy.character_net_guids);
   const path = [];
