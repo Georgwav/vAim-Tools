@@ -67,6 +67,14 @@ function recorder() {
 }
 
 describe("T6 buildClipTrack", () => {
+  it("draws aim rays when the engagement names the enemy by pawn NetGUID, as real replays do", () => {
+    const d = fixtureData();
+    const engagements = d.engagements.map((e) => ({ ...e, enemyGuid: e.enemyGuid === "e1" ? "30" : "4" }));
+    const ct = buildClipTrack({ ...d, engagements, clips: CLIPS, clip: CLIPS[0] as Clip, viewer: VIEWER });
+    expect(ct.rays.length).toBeGreaterThan(0);
+    expect(ct.rays[0]?.enemyHead.slice(0, 2)).toEqual([2000, 300]);
+  });
+
   it("builds a valid round-relative ClipTrack with ticks, top clips and loop window", () => {
     const ct = buildClipTrack({ ...fixtureData(), clips: CLIPS, clip: CLIPS[0] as Clip, viewer: VIEWER });
     expect(() => ClipTrack.parse(ct)).not.toThrow();
@@ -128,7 +136,7 @@ describe("T6 viewer plays the fixture replay and jumps to each top clip", () => 
       expect(scene.rays).not.toBeNull();
       expect(scene.dots.find((d) => d.target)?.guid).toBe(eng?.enemyGuid);
       expect(scene.timeline.ticks.filter((k) => k.current)).toHaveLength(1);
-      expect(scene.stamp).toMatch(new RegExp(`^R${ct.clip.round} `));
+      expect(scene.stamp).toMatch(new RegExp(`^R${ct.clip.round + 1} `));
 
       const { ctx, rects } = recorder();
       drawScene(ctx, scene, layout(800, 600));

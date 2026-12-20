@@ -1,6 +1,6 @@
 /** ViewerSource (T6 port): rebuilds a match from its kept Parquet export plus what DuckDB stored. */
 import { existsSync } from "node:fs";
-import type { MatchData } from "@vaim-coach/replay";
+import { resolveIdentity, type MatchData } from "@vaim-coach/replay";
 import type { CoachDb } from "../db/database.js";
 import type { CoachPaths } from "../db/paths.js";
 import type { ViewerMatchData, ViewerSource } from "../viewer/service.js";
@@ -25,7 +25,10 @@ export function createViewerSource(o: {
       ]);
       const meSubject = o.meSubject();
       if (!cal || !meSubject) return null;
-      return { match, meSubject, eyeZ: cal.eyeOffset[2], headZ: cal.headOffsetStanding[2], engagements };
+      // The export has no team ids; without them every teammate would be drawn as an enemy.
+      const id = resolveIdentity(match, meSubject);
+      const players = id.ok ? match.players.map((p) => ({ ...p, team: id.teamOf.get(p.subject) ?? p.team })) : match.players;
+      return { match: { ...match, players }, meSubject, eyeZ: cal.eyeOffset[2], headZ: cal.headOffsetStanding[2], engagements };
     },
   };
 }

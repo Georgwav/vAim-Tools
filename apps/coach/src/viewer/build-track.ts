@@ -195,9 +195,11 @@ export function buildClipTrack(input: ClipTrackInput): ClipTrack {
   };
 
   const myRows = rows.get(meSubject) ?? [];
-  const enemyRows = rows.get(engagement.enemyGuid) ?? [];
+  // Engagements name the enemy by pawn NetGUID; tracks are keyed by subject.
+  const enemy = owner.get(Number(engagement.enemyGuid)) ?? engagement.enemyGuid;
+  const enemyRows = rows.get(enemy) ?? [];
   const myDeath = deaths.get(meSubject) ?? Infinity;
-  const enemyDeath = deaths.get(engagement.enemyGuid) ?? Infinity;
+  const enemyDeath = deaths.get(enemy) ?? Infinity;
   const rays: AimRays[] = [];
   for (let t = loop.fromT; t <= loop.toT; t += step) {
     if (t >= myDeath || t >= enemyDeath) break;

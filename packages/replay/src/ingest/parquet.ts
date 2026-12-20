@@ -9,6 +9,8 @@ import type { DamageEvent, MatchData, MovementRow, PlayerInfo, RoundInfo, ShotEv
 /** Boundary schemas for the JSON side files (only the fields we read). */
 const Manifest = z.object({
   replay_build: z.string().nullish(),
+  /** VALORANT writes the match id here. */
+  friendly_name: z.string().nullish(),
   level_names_and_times: z.unknown().optional(),
   header: z.object({ guid: z.string().nullish() }).passthrough().nullish(),
   players: z
@@ -42,7 +44,7 @@ const Profiles = z.object({
 
 export interface IngestOptions {
   exportDir: string;
-  /** Stable id for this match; defaults to the replay header GUID. */
+  /** Stable id for this match; defaults to the match id in the replay header. */
   matchId?: string;
   /** Agent UUID (lower-case) → display name, from Coach's cached valorant-api data. */
   agentNames?: Record<string, string>;
@@ -69,6 +71,10 @@ export async function ingestExport(opts: IngestOptions): Promise<MatchData> {
   const profiles = await readFile(join(dir, DERIVED.profiles), "utf8")
     .then((t) => Profiles.parse(JSON.parse(t)))
     .catch(() => null);
+
+  // Never fall back to a shared placeholder: matches would overwrite each other.
+  const matchId = opts.matchId ?? (manifest.friendly_name || manifest.header?.guid);
+  if (!matchId) throw new Error("the replay export has no match id");
 
   const db = await DuckDBInstance.create(":memory:");
   const conn = await db.connect();
@@ -154,7 +160,7 @@ export async function ingestExport(opts: IngestOptions): Promise<MatchData> {
     });
 
     return {
-      match_id: opts.matchId ?? manifest.header?.guid ?? "unknown",
+      match_id: matchId,
       map: mapName(manifest.level_names_and_times),
       build: manifest.replay_build ?? null,
       players,
