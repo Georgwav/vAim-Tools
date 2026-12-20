@@ -25,6 +25,10 @@ const DESCRIPTIONS: Record<McpToolName, string> = {
   create_playlist: "Create an `AI · ` playlist in openVaim. Name without the prefix; Coach adds it.",
   create_warmup: "Build the 'in-game gap' warmup playlist from the current top weaknesses (or a given focus).",
   start_playlist: "Start a playlist in openVaim.",
+  train_fight:
+    "'Train this' on one fight: rebuilds it as an `AI · ` drill on the same map (else a drill for the clip's weakness), puts it in the `AI · Train this` playlist (3 rounds) and starts it in openVaim. Give clipId (from list_clips), or matchId and engagementId. Returns the playlist id, the drill codes and whether it started.",
+  train_deaths:
+    "'All my deaths': every death of a match (matchId from list_clips or analyze_replay) as an `AI · ` drill, in order, 2 rounds each, in the `AI · My deaths` playlist, started in openVaim. Returns the playlist id, the drill codes and whether it started.",
   get_training_results: "openVaim round results since a time (epoch ms), newest last.",
 };
 
@@ -68,7 +72,9 @@ export async function runTool(opts: VaimServerOptions, tool: McpToolName, rawArg
 
 async function queued(paths: CoachPaths, tool: McpToolName, input: unknown) {
   const ack = await queueWrite(paths, tool, input);
-  return tool === "create_warmup" ? { ...ack, playlist: null } : ack;
+  if (tool === "create_warmup") return { ...ack, playlist: null };
+  if (tool === "train_fight" || tool === "train_deaths") return { ...ack, drills: [], started: false };
+  return ack;
 }
 
 export function createVaimServer(opts: VaimServerOptions): McpServer {
