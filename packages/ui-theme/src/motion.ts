@@ -1,0 +1,29 @@
+// Motion primitives. Every keyframe animates only transform, opacity or clip-path (compositor-only, no layout).
+// Use: class "vc-anim" + optional --vc-a (keyframe name), --vc-i (stagger index), --vc-d (extra delay).
+// Motion levels: html[data-vc-motion="full"|"reduced"|"off"], and the OS "reduce motion" setting always wins.
+
+export const KEYFRAMES = [
+  "vc-fade", "vc-rise", "vc-drop", "vc-from-left", "vc-from-right", "vc-scale", "vc-wipe", "vc-wipe-down", "vc-grow-x", "vc-flash", "vc-sweep",
+] as const;
+export type Keyframe = (typeof KEYFRAMES)[number];
+
+export const MOTION_CSS = `
+@keyframes vc-fade{from{opacity:0}to{opacity:1}}
+@keyframes vc-rise{from{opacity:0;transform:translate3d(0,14px,0)}to{opacity:1;transform:none}}
+@keyframes vc-drop{from{opacity:0;transform:translate3d(0,-22px,0)}to{opacity:1;transform:none}}
+@keyframes vc-from-left{from{opacity:0;transform:translate3d(-28px,0,0)}to{opacity:1;transform:none}}
+@keyframes vc-from-right{from{opacity:0;transform:translate3d(28px,0,0)}to{opacity:1;transform:none}}
+@keyframes vc-scale{from{opacity:0;transform:scale(.9)}60%{opacity:1}to{opacity:1;transform:none}}
+@keyframes vc-wipe{from{clip-path:polygon(0 0,0 0,-30% 100%,0 100%)}to{clip-path:polygon(0 0,130% 0,100% 100%,0 100%)}}
+@keyframes vc-wipe-down{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes vc-grow-x{from{transform:scaleX(0)}to{transform:none}}
+@keyframes vc-flash{0%{opacity:0;transform:scale(1.25)}35%{opacity:1}55%{opacity:.7}to{opacity:1;transform:none}}
+@keyframes vc-sweep{from{transform:translate3d(-101%,0,0)}to{transform:translate3d(101%,0,0)}}
+@keyframes vc-spin{to{transform:rotate(360deg)}}
+@keyframes vc-pulse{0%,100%{opacity:1}50%{opacity:.45}}
+.vc-anim{animation:var(--vc-a,vc-rise) var(--vc-dur,var(--vc-t-slow)) var(--vc-ease) both;animation-delay:calc(var(--vc-i,0) * var(--vc-stagger) + var(--vc-d,0ms))}
+.vc-grow-x{transform-origin:left center}
+html[data-vc-motion=reduced] .vc-anim{animation-name:vc-fade!important;animation-duration:var(--vc-t-fast)!important;animation-delay:0ms!important}
+html[data-vc-motion=off] .vc-anim,html[data-vc-motion=off] .vc-anim *{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){.vc-anim,.vc-anim *{animation-duration:1ms!important;animation-delay:0ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+`;

@@ -1,0 +1,10 @@
+{
+  "name": "@vaim-coach/ui-theme",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Coach's design system as plain CSS strings + constants: tokens, motion, components. Zero deps, safe for the in-page bundle.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}
