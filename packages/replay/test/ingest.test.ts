@@ -39,6 +39,14 @@ async function writeExport(dir: string, m: MatchData): Promise<void> {
     TO ${sql(join(dir, DERIVED.damage))} (FORMAT parquet)`);
   await c.run(`COPY (SELECT CAST(round_number AS INTEGER) round_number, CAST(start_ms AS BIGINT) start_ms, CAST(post_round_ms AS BIGINT) post_round_ms
     FROM read_json_auto(${sql(rd)})) TO ${sql(join(dir, DERIVED.rounds))} (FORMAT parquet)`);
+  // fields.parquet: one death reveal (two characters + a null reference) and an unrelated row.
+  await c.run(`COPY (SELECT * FROM (VALUES
+      (2650::UINTEGER, 7::UINTEGER, 'SoundTheAlarm.SpottedCharactersOnDeath[0].SpottedCharacter', 201::BIGINT),
+      (2650::UINTEGER, 7::UINTEGER, 'SoundTheAlarm.SpottedCharactersOnDeath[0].CharacterPosition', NULL),
+      (2650::UINTEGER, 7::UINTEGER, 'SoundTheAlarm.SpottedCharactersOnDeath[1].SpottedCharacter', 202::BIGINT),
+      (2650::UINTEGER, 7::UINTEGER, 'SoundTheAlarm.SpottedCharactersOnDeath[2].SpottedCharacter', 0::BIGINT),
+      (3000::UINTEGER, 9::UINTEGER, 'Health', 100::BIGINT)
+    ) AS t(time_ms, packet_id, field_name, value_i64)) TO ${sql(join(dir, "fields.parquet"))} (FORMAT parquet)`);
   c.closeSync();
   db.closeSync();
   await writeFile(
@@ -85,6 +93,7 @@ describe("ingest", () => {
     expect(m.shots).toEqual(original.shots);
     expect(m.damage).toEqual(original.damage);
     expect(m.movement.length).toBe(original.movement.length);
+    expect(m.spotted).toEqual([{ time_ms: 2650, characters: [201, 202] }]);
     // Parquet stores f32: the analysis must still agree.
     const a = analyzeMatch({ match: m, meSubject: ME });
     const b = analyzeMatch({ match: original, meSubject: ME });

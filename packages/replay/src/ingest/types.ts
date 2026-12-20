@@ -67,6 +67,18 @@ export const PlayerInfo = z.object({
 });
 export type PlayerInfo = z.infer<typeof PlayerInfo>;
 
+/**
+ * The game's death reveal (`SoundTheAlarm.SpottedCharactersOnDeath` in
+ * fields.parquet): when a player dies, the characters they had in sight.
+ * The RPC does not name who died; visibility.ts joins it to deaths by time.
+ */
+export const SpottedEvent = z.object({
+  time_ms: z.number(),
+  /** Character pawn NetGUIDs (same space as movement's character_net_guid). */
+  characters: z.array(z.number().int()),
+});
+export type SpottedEvent = z.infer<typeof SpottedEvent>;
+
 export const MatchData = z.object({
   match_id: z.string(),
   map: z.string().nullable(),
@@ -76,5 +88,7 @@ export const MatchData = z.object({
   movement: z.array(MovementRow),
   damage: z.array(DamageEvent),
   shots: z.array(ShotEvent),
+  /** Absent when the export has no fields.parquet or the build lacks the route. */
+  spotted: z.array(SpottedEvent).optional(),
 });
 export type MatchData = z.infer<typeof MatchData>;

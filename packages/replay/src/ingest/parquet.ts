@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
 import { z } from "zod";
 import { DERIVED } from "../vrfkit/runner.js";
-import type { DamageEvent, MatchData, MovementRow, PlayerInfo, RoundInfo, ShotEvent } from "./types.js";
+import { groupSpotted } from "../visibility.js";
+import type { DamageEvent, MatchData, MovementRow, PlayerInfo, RoundInfo, ShotEvent, SpottedEvent } from "./types.js";
 
 /** Boundary schemas for the JSON side files (only the fields we read). */
 const Manifest = z.object({
@@ -130,6 +131,8 @@ export async function ingestExport(opts: IngestOptions): Promise<MatchData> {
           : [],
       );
 
+    const spotted = await readSpotted(conn, join(dir, "fields.parquet"));
+
     const agentOf = new Map<string, string>();
     for (const p of profiles?.players ?? []) {
       const id = p.loadout?.character_id?.toLowerCase();
@@ -159,10 +162,30 @@ export async function ingestExport(opts: IngestOptions): Promise<MatchData> {
       movement,
       damage,
       shots,
+      spotted,
     };
   } finally {
     conn.closeSync();
     db.closeSync();
+  }
+}
+
+/**
+ * Death-reveal rows from fields.parquet (vrfkit's measured array route, 0.9.0+).
+ * Optional: a missing file, column or route gives [] and visibility falls back
+ * to the wall check.
+ */
+async function readSpotted(conn: DuckDBConnection, path: string): Promise<SpottedEvent[]> {
+  try {
+    const r = await rows(
+      conn,
+      `SELECT CAST(time_ms AS DOUBLE) t, CAST(packet_id AS BIGINT) p, CAST(value_i64 AS BIGINT) g
+         FROM read_parquet(${sqlPath(path)})
+        WHERE field_name LIKE 'SoundTheAlarm.SpottedCharactersOnDeath[%].SpottedCharacter'`,
+    );
+    return groupSpotted(r.map((x) => ({ time_ms: Number(x.t), packet_id: Number(x.p), guid: num(x.g) })));
+  } catch {
+    return [];
   }
 }
 
