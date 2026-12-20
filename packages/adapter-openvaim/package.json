@@ -10,7 +10,8 @@
     "./map-walls": "./src/hooks/map-walls.ts"
   },
   "dependencies": {
-    "@vaim-coach/contracts": "workspace:*"
+    "@vaim-coach/contracts": "workspace:*",
+    "@vaim-coach/ui-theme": "workspace:*"
   },
   "devDependencies": {
     "happy-dom": "^21.0.4"
