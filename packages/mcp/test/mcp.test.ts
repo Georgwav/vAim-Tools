@@ -64,6 +64,17 @@ function dropVrf(name = "a.vrf", bytes = "replay-a") {
 const inboxFiles = () => (existsSync(t.paths.inbox) ? readdirSync(t.paths.inbox).filter((f) => f.endsWith(".json")) : []);
 
 describe("MCP server", () => {
+  it("tells Claude the fix-my-aim workflow and offers it as a prompt", async () => {
+    t = tempPaths();
+    const c = await connect();
+    const instructions = c.getInstructions() ?? "";
+    for (const step of ["get_profile_summary", "analyze_replay", "list_clips", "train_fight", "create_warmup", "start_playlist"]) expect(instructions).toContain(step);
+    const { prompts } = await c.listPrompts();
+    expect(prompts.map((p) => p.name)).toEqual(["fix_my_aim"]);
+    const p = await c.getPrompt({ name: "fix_my_aim" });
+    expect(p.messages[0]?.content).toMatchObject({ type: "text", text: expect.stringContaining("drill for what I have to fix in my aim") });
+  });
+
   it("exposes every MCP_TOOLS entry with its input schema", async () => {
     t = tempPaths();
     const { tools } = await (await connect()).listTools();

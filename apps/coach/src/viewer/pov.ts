@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { ClaudeConnectResult } from "@vaim-coach/contracts";
 import type { PovMatch, PovSetup } from "@vaim-coach/viewer";
 import type { ViewerLog } from "./minimaps.js";
 
@@ -24,6 +25,8 @@ export interface PovServerOptions {
   onReviewed: (clipId: string) => Promise<void>;
   /** "Train this", or every death (null): make the drill and start it in openVaim. Rejects with a reason to show. */
   onTrain: (clipId: string | null) => Promise<void>;
+  /** "Connect to Claude": answered to the page as JSON. Omitted: the page is told it is not available here. */
+  onClaude?: () => Promise<Pick<ClaudeConnectResult, "ok" | "message">>;
   /** The page could not start: show something else. */
   onError: (e: Error) => void;
   log: ViewerLog;
@@ -74,7 +77,11 @@ export class PovServer {
         res.writeHead(500).end();
       };
       if (name === null) res.writeHead(404).end();
-      else if (req.method === "POST") {
+      else if (req.method === "POST" && name === "claude") {
+        body(req)
+          .then(() => o.onClaude?.() ?? { ok: false, message: "Connect to Claude from Coach's tray menu." })
+          .then((r) => res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ ok: r.ok, message: r.message })), error);
+      } else if (req.method === "POST") {
         body(req)
           .then((b) => post(name, b))
           .then(() => res.writeHead(204).end(), error);

@@ -257,6 +257,10 @@ describe("Phase 4 end to end", { timeout: 120_000 }, () => {
     await waitFor(() => badge() === "2", 5_000, "badge 2");
   });
 
+  it("Connect to Claude answers what to do when this build has no MCP bundle", async () => {
+    expect(await coach.connectClaude()).toMatchObject({ ok: false, clients: [], message: expect.stringContaining("Claude connector") });
+  });
+
   it("Update all triggers openVaim's own updater", async () => {
     await coach.controller.handle(PageToCoach.parse({ v: 1, id: "p-upd", type: "updateAll" }));
     await waitFor(() => (game?.desktop.updates.install.mock.calls.length ?? 0) > 0, 5_000, "updater install");

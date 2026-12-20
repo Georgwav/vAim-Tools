@@ -292,12 +292,45 @@ describe("3D match player", () => {
       for (const bad of [`${s.url}other`, `${s.url}..%2f..%2fm.glb`, `${new URL(s.url).origin}/map.glb`]) expect((await fetch(bad)).status).toBe(404);
       expect((await fetch(`${s.url}reviewed/a%3Ab`, { method: "POST" })).status).toBe(204);
       expect((await fetch(`${s.url}train/x`, { method: "POST" })).status).toBe(500);
+      const noClaude = await fetch(`${s.url}claude`, { method: "POST" });
+      expect(noClaude.status).toBe(200);
+      expect(await noClaude.json()).toMatchObject({ ok: false, message: expect.stringContaining("tray") });
       await fetch(`${s.url}error`, { method: "POST", body: "no WebGL" });
       expect(seen).toEqual(["done a:b"]);
       expect(errors).toEqual([expect.stringContaining("no WebGL")]);
     } finally {
       s.close();
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("answers Connect to Claude with the writer's result as JSON", async () => {
+    let calls = 0;
+    const s = await PovServer.start({
+      setup: { look, speeds: [1], files: [] }, files: {},
+      match: async () => ({ ...build(), files: {} }), pageJs: "1",
+      onReviewed: async () => {}, onTrain: async () => {},
+      onClaude: async () => ({ ok: true, message: "Claude Desktop connected.", clients: [] } as { ok: boolean; message: string }),
+      onError: () => {}, log: () => {},
+    });
+    const failing = await PovServer.start({
+      setup: { look, speeds: [1], files: [] }, files: {},
+      match: async () => ({ ...build(), files: {} }), pageJs: "1",
+      onReviewed: async () => {}, onTrain: async () => {},
+      onClaude: async () => { calls++; throw new Error("boom"); },
+      onError: () => {}, log: () => {},
+    });
+    try {
+      const r = await fetch(`${s.url}claude`, { method: "POST" });
+      expect(r.status).toBe(200);
+      expect(r.headers.get("content-type")).toBe("application/json");
+      expect(await r.json()).toEqual({ ok: true, message: "Claude Desktop connected." });
+      expect((await fetch(`${s.url}deaths`, { method: "POST" })).status).toBe(204);
+      expect((await fetch(`${failing.url}claude`, { method: "POST" })).status).toBe(500);
+      expect(calls).toBe(1);
+    } finally {
+      s.close();
+      failing.close();
     }
   });
 

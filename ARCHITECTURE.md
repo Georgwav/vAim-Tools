@@ -190,6 +190,7 @@ Tools: `get_profile_summary`, `analyze_replay(path|"latest")`, `list_clips(statu
 - Talks to the Local API (`%APPDATA%\VaimCoach\api.json` = port + token).
 - If Coach is down: reads go to DuckDB read-only, and writes go to `inbox/` and are applied at the next launch.
 - Every response is compact JSON shaped by `contracts`. No raw tick data.
+- Installed: Coach ships the server as `resources/app.asar.unpacked/dist/mcp.mjs`, run by `vaim-coach.exe` with `ELECTRON_RUN_AS_NODE=1` (no Node install). Tray "Connect to Claude" (or the match player's POST `claude`) writes that into Claude Desktop's config and `claude mcp add --scope user` (`apps/coach/src/app/claude-connect.ts`). Server `instructions` + prompt `fix_my_aim` carry the "build me a drill for my aim" workflow.
 
 ---
 

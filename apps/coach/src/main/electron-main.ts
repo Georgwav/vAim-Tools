@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray } from "electron";
 import electronUpdater from "electron-updater";
 import type { PanelState } from "@vaim-coach/contracts";
 import type { ViewerPayload } from "@vaim-coach/viewer";
@@ -90,6 +90,23 @@ function viewerWindow(getCoach: () => Coach | null) {
   };
 }
 
+/** Tray "Connect to Claude": write Claude's config, then say what happened and what to ask. */
+async function connectClaude(getCoach: () => Coach | null): Promise<void> {
+  const c = getCoach();
+  const r = c ? await c.connectClaude() : { ok: false, message: "Coach is still starting. Try again in a moment.", clients: [] };
+  const opts = {
+    type: r.ok ? ("info" as const) : ("warning" as const),
+    title: "Connect to Claude",
+    message: r.ok ? "Claude is connected to Coach" : "Claude is not connected yet",
+    detail: r.message,
+    buttons: ["OK"],
+  };
+  await dialog.showMessageBox(opts).catch((e: unknown) => {
+    log.warn("claude dialog failed", { error: String(e) });
+    if (Notification.isSupported()) new Notification({ title: opts.title, body: r.message }).show();
+  });
+}
+
 async function saveOpenVaimPath(exe: string): Promise<void> {
   const raw = existsSync(paths.config) ? (JSON.parse(await readFile(paths.config, "utf8")) as Record<string, unknown>) : {};
   await mkdir(paths.home, { recursive: true });
@@ -129,6 +146,8 @@ async function main(): Promise<void> {
     },
     // The analysis worker is an ES module: in the installed app it loads from disk, not from inside app.asar.
     workerUrl: pathToFileURL(unpacked("worker.mjs")),
+    // Claude runs `<this exe> <app.asar.unpacked>/dist/mcp.mjs` with ELECTRON_RUN_AS_NODE=1: plain Node, no install.
+    claude: { exe: process.execPath, script: unpacked("mcp.mjs") },
     coachUpdates: {
       status: () => coachStatus,
       check: async () => {
@@ -158,6 +177,7 @@ async function main(): Promise<void> {
           app.relaunch();
           await quit();
         }),
+    claude: () => void connectClaude(() => coach),
     quit: () => void quit(),
   });
   const exeFound = !!launcher.found;
