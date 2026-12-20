@@ -45,6 +45,8 @@ export interface AnalyzerOptions {
   /** Worker entry for analyzeInWorker in the bundled app (dist/worker.mjs). */
   workerUrl?: URL;
   now?: () => number;
+  /** Map collision for line of sight (replay cm triangles), null when not available. Failure falls back to the walk grid. */
+  walls?: (map: string) => Promise<Float32Array | null>;
 }
 
 /** History window for the rolling baseline (ARCHITECTURE §7). */
@@ -100,7 +102,14 @@ export function createAnalyzer(o: AnalyzerOptions): (file: ReplayFile, db: Coach
     }
     const history = await db.listEngagements({ excludeMatchId: match.match_id, limit: HISTORY });
     const at = now();
-    const outcome = await run({ match, meSubject, history, config, now: at, meta: { playedAt: null } });
+    let walls: Float32Array | null = null;
+    if (o.walls && match.map) {
+      walls = await o.walls(match.map).catch((e: unknown) => {
+        o.log.warn("map walls unavailable, using the walk grid", { map: match.map, error: String(e) });
+        return null;
+      });
+    }
+    const outcome = await run({ match, meSubject, history, config, now: at, meta: { playedAt: null }, ...(walls ? { walls } : {}) });
     if (!outcome.ok) throw new Error(outcome.error);
     const res = outcome.result;
     if (res.status === "identity_unresolved") {

@@ -18,6 +18,11 @@ export interface AnalyzeInput {
   /** Timestamp stored on the baseline. Passed in so the analysis stays pure. */
   now?: number;
   meta?: ReportMeta;
+  /**
+   * Map collision for line of sight: triangles, 9 numbers each (replay cm, Z up).
+   * Coach reads them from the openVaim install; missing = the 2D walk-grid check.
+   */
+  walls?: Float32Array | null;
 }
 
 export type AnalyzeResult =
@@ -49,7 +54,7 @@ export function analyzeMatch(input: AnalyzeInput): AnalyzeResult {
 
   const tracks = buildTracks(match);
   const calibration = calibrate(match, tracks, id.me);
-  const engagements = detectEngagements(match, tracks, id, calibration, cfg).map((d) => d.engagement);
+  const engagements = detectEngagements(match, tracks, id, calibration, cfg, input.walls).map((d) => d.engagement);
   const baseline = computeBaseline([...(input.history ?? []), ...engagements], cfg, input.now ?? 0);
   const scored = engagements.map((e) => scoreEngagement(e, baseline, cfg));
   const top = pickTop(scored, cfg.report.topClips);

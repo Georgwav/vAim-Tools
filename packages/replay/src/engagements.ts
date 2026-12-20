@@ -41,6 +41,8 @@ export function detectEngagements(
   id: Identity,
   cal: Calibration,
   cfg: Settings,
+  /** Map collision triangles (replay cm) for line of sight; missing = walk grid. */
+  walls?: Float32Array | null,
 ): Detected[] {
   const hHalf = cfg.engagement.viewConeHalfAngleDeg;
   // Vertical half-FOV of a 16:9 view with that horizontal half-FOV.
@@ -56,7 +58,7 @@ export function detectEngagements(
     const p = tracks.get(subject)?.at(t, INTERNAL.maxPoseGapMs);
     return p ? eyeOf(p, cal) : null;
   };
-  const vis = buildVisibility({ match, eyeAt, deaths, cfg });
+  const vis = buildVisibility({ match, eyeAt, deaths, cfg, walls });
   const ctx: Ctx = { match, tracks, id, cal, cfg, hHalf, vHalf, vis };
   const me = tracks.get(id.me);
   if (!me) return [];

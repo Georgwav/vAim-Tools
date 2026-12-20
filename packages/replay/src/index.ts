@@ -14,3 +14,4 @@ export { computeBaseline, scoreEngagement, pickTop, zScore, type ScoredEngagemen
 export { buildReport, clipLine, biasText, toClips, toClipSummary, fmtRoundTime, type ReportMeta } from "./report.js";
 export { aimError, wrapDeg, lookAngles, signedPitch } from "./geometry.js";
 export { INTERNAL } from "./settings.js";
+export { Walls } from "./raycast.js";

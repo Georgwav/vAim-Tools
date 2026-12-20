@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { analyzeMatch } from "../src/analyze.js";
 import type { MatchData } from "../src/ingest/types.js";
 import { groupSpotted, WalkGrid } from "../src/visibility.js";
-import { E1, E2, MATE, ME, MatchBuilder } from "./synth.js";
+import { box, E1, E2, MATE, ME, MatchBuilder } from "./synth.js";
 
 /** Two rooms, y 0..1500 and y 2500..4000, with a 10 m wall band between them nobody walks. */
 function rooms(): { x: number; y: number }[] {
@@ -88,5 +88,22 @@ describe("visibility in engagement detection", () => {
 
   it("ignores a reveal that lists someone else", () => {
     expect(lost(wallbang([{ time_ms: 2000, characters: [202] }]))).toHaveLength(0);
+  });
+});
+
+describe("map walls", () => {
+  const wall = new Float32Array(box([0, 1900, -200], [3000, 2100, 600]));
+
+  it("drops the death when a map wall stands between us", () => {
+    const r = analyzeMatch({ match: wallbang(), meSubject: ME, config: DEFAULT_CONFIG, walls: wall });
+    if (r.status !== "ok") throw new Error(r.status);
+    expect(r.engagements.filter((e) => e.outcome === "lost")).toHaveLength(0);
+  });
+
+  it("trusts the walls over the walk grid: no wall in the way, she was in sight", () => {
+    const elsewhere = new Float32Array(box([5000, 5000, 0], [5100, 5100, 300]));
+    const r = analyzeMatch({ match: wallbang(), meSubject: ME, config: DEFAULT_CONFIG, walls: elsewhere });
+    if (r.status !== "ok") throw new Error(r.status);
+    expect(r.engagements.filter((e) => e.outcome === "lost")).toHaveLength(1);
   });
 });
