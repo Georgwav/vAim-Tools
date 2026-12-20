@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       vrfkit_tag:
-        description: "Parser pack: vrfkit release tag to pack (from VRFKIT_REPO)"
+        description: "Parser pack: vrfkit tag or commit to pack (from VRFKIT_REPO; built from source when it has no release binary)"
         required: true
 
 permissions:
@@ -88,7 +88,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     needs: gate
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     env:
       VRFKIT_REPO: ${{ vars.VRFKIT_REPO || 'yakisoba0728/vrfkit' }}
       VRFKIT_ASSET: ${{ vars.VRFKIT_ASSET || 'windows-x64\.zip$' }}
@@ -113,29 +113,48 @@ jobs:
         run: |
           if ($env:VRFKIT_TAG -notmatch '^[\w.+-]+$') { Write-Host "::error::bad vrfkit tag"; exit 1 }
           New-Item -ItemType Directory -Force dl, pack | Out-Null
-          $assets = gh api "repos/$env:VRFKIT_REPO/releases/tags/$env:VRFKIT_TAG" --jq '.assets[].name'
+          # Source at the ref (tag or commit): tools/ always come from here, so they match the binary.
+          git init -q dl/src
+          git -C dl/src fetch -q --depth 1 "https://github.com/$env:VRFKIT_REPO" $env:VRFKIT_TAG
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::cannot fetch $env:VRFKIT_REPO@$env:VRFKIT_TAG"; exit 1 }
+          git -C dl/src checkout -q FETCH_HEAD
+          $commit = git -C dl/src rev-parse --short HEAD
+          $assets = gh api "repos/$env:VRFKIT_REPO/releases/tags/$env:VRFKIT_TAG" --jq '.assets[].name' 2>$null
           $asset = $assets | Where-Object { $_ -match $env:VRFKIT_ASSET } | Select-Object -First 1
-          if (-not $asset) { Write-Host "::error::no asset matches /$env:VRFKIT_ASSET/ in $env:VRFKIT_TAG ($($assets -join ', '))"; exit 1 }
-          gh release download $env:VRFKIT_TAG --repo $env:VRFKIT_REPO --pattern $asset --dir dl
-          # vrfkit publishes <zip>.sha256 next to the zip: check it before packing.
-          gh release download $env:VRFKIT_TAG --repo $env:VRFKIT_REPO --pattern "$asset.sha256" --dir dl 2>$null
-          if (Test-Path "dl/$asset.sha256") {
-            $want = ((Get-Content "dl/$asset.sha256" -Raw).Trim() -split '\s+')[0].ToLower()
-            $got = (Get-FileHash "dl/$asset" -Algorithm SHA256).Hash.ToLower()
-            if ($want -ne $got) { Write-Host "::error::$asset SHA-256 mismatch ($got, expected $want)"; exit 1 }
-          } else { Write-Host "::warning::no $asset.sha256 published; skipping the download check" }
-          if ($asset -match '\.zip$') { tar -xf "dl/$asset" -C dl }
-          $exe = Get-ChildItem dl -Recurse -File -Filter 'vrfkit*.exe' | Select-Object -First 1
-          if (-not $exe) { Write-Host "::error::no vrfkit*.exe in $asset"; exit 1 }
+          if ($asset) {
+            gh release download $env:VRFKIT_TAG --repo $env:VRFKIT_REPO --pattern $asset --dir dl
+            # vrfkit publishes <zip>.sha256 next to the zip: check it before packing.
+            gh release download $env:VRFKIT_TAG --repo $env:VRFKIT_REPO --pattern "$asset.sha256" --dir dl 2>$null
+            if (Test-Path "dl/$asset.sha256") {
+              $want = ((Get-Content "dl/$asset.sha256" -Raw).Trim() -split '\s+')[0].ToLower()
+              $got = (Get-FileHash "dl/$asset" -Algorithm SHA256).Hash.ToLower()
+              if ($want -ne $got) { Write-Host "::error::$asset SHA-256 mismatch ($got, expected $want)"; exit 1 }
+            } else { Write-Host "::warning::no $asset.sha256 published; skipping the download check" }
+            New-Item -ItemType Directory -Force dl/bin | Out-Null
+            if ($asset -match '\.zip$') { tar -xf "dl/$asset" -C dl/bin } else { Copy-Item "dl/$asset" dl/bin }
+            $exe = Get-ChildItem dl/bin -Recurse -File -Filter 'vrfkit*.exe' | Select-Object -First 1
+          } else {
+            # No release binary for this ref (e.g. a commit with newer tools): build it, pinned toolchain.
+            Write-Host "No release asset for $env:VRFKIT_TAG; building vrfkit $commit from source"
+            $tc = (Select-String -Path dl/src/README.md -Pattern 'cargo \+([\d.]+) build' | Select-Object -First 1).Matches.Groups[1].Value
+            if (-not $tc) { $tc = "stable" }
+            rustup toolchain install $tc --profile minimal
+            Push-Location dl/src
+            cargo "+$tc" build --release -p vrfkit --locked
+            $code = $LASTEXITCODE
+            Pop-Location
+            if ($code -ne 0) { Write-Host "::error::cargo build failed"; exit 1 }
+            $exe = Get-Item dl/src/target/release/vrfkit.exe
+          }
+          if (-not $exe) { Write-Host "::error::no vrfkit.exe for $env:VRFKIT_TAG"; exit 1 }
           Copy-Item $exe.FullName pack/vrfkit.exe
           & pack/vrfkit.exe --version
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::vrfkit.exe --version failed"; exit 1 }
-          # vrfkit's Python tools (damage events, rounds, ammo) come from the source at the same tag.
-          gh release download $env:VRFKIT_TAG --repo $env:VRFKIT_REPO --archive zip --output dl/src.zip
-          New-Item -ItemType Directory -Force dl/src | Out-Null
-          tar -xf dl/src.zip -C dl/src
-          $tools = Get-ChildItem dl/src -Directory -Recurse -Filter tools | Select-Object -First 1
-          if (-not $tools) { Write-Host "::error::no tools/ directory in vrfkit $env:VRFKIT_TAG source"; exit 1 }
+          $tools = Get-Item dl/src/tools -ErrorAction SilentlyContinue
+          if (-not $tools) { Write-Host "::error::no tools/ directory in vrfkit $env:VRFKIT_TAG"; exit 1 }
+          foreach ($t in "extract_damage_events", "extract_rounds", "extract_gunfight_state", "extract_player_profiles") {
+            if (-not (Test-Path "dl/src/tools/$t.py")) { Write-Host "::error::vrfkit $env:VRFKIT_TAG has no tools/$t.py (Coach needs it; use a newer ref)"; exit 1 }
+          }
           Copy-Item $tools.FullName pack/tools -Recurse
           # Embedded Python + vrfkit's requirements, so Coach runs the tools with no Python on the PC.
           Invoke-WebRequest "https://www.python.org/ftp/python/$env:PYTHON_EMBED/python-$env:PYTHON_EMBED-embed-amd64.zip" -OutFile dl/python.zip
@@ -143,7 +162,7 @@ jobs:
           $pth = Get-ChildItem pack/python -Filter 'python*._pth' | Select-Object -First 1
           $zip = (Get-Content $pth.FullName | Where-Object { $_ -match '\.zip$' } | Select-Object -First 1)
           Set-Content $pth.FullName -Value @($zip, ".", "Lib\site-packages") -Encoding ascii
-          $req = Join-Path $tools.Parent.FullName "requirements.txt"
+          $req = "dl/src/requirements.txt"
           if (-not (Test-Path $req)) { Set-Content dl/requirements.txt "pyarrow>=15`nnumpy>=1.26"; $req = "dl/requirements.txt" }
           python -m pip install --only-binary=:all: --no-compile --target pack/python/Lib/site-packages -r $req
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::pip install of vrfkit requirements failed"; exit 1 }
