@@ -14,8 +14,9 @@ import type { Logger } from "./log.js";
 import type { Operations } from "./ops.js";
 import { UnavailableError } from "./services.js";
 
-/** Starting a playlist only makes sense right after it was asked for. */
+/** Starting a playlist (or training, which starts one) only makes sense right after it was asked for. */
 export const START_PLAYLIST_TTL_MS = 10 * 60_000;
+const STARTS_PLAYING = new Set<string>(["start_playlist", "train_fight", "train_deaths"]);
 
 export interface InboxPass {
   applied: string[];
@@ -67,7 +68,7 @@ export class Inbox {
       }
       let error: string | null = null;
       if (!WRITE_TOOLS.includes(item.tool)) error = `${item.tool} is not a write tool`;
-      else if (item.tool === "start_playlist" && this.now() - item.createdAt > START_PLAYLIST_TTL_MS) error = "expired";
+      else if (STARTS_PLAYING.has(item.tool) && this.now() - item.createdAt > START_PLAYLIST_TTL_MS) error = "expired";
       else {
         try {
           await this.ops.call(item.tool, item.input);

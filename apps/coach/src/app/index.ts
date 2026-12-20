@@ -132,7 +132,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     config: () => config,
     onReviewed: () => void controller?.refreshPanel(),
     onTrain: async (id, matchId) => {
-      if (!o.channel.attached() || !(await (id === null ? controller?.trainDeaths(matchId) : controller?.train(id, matchId)))) throw new Error("openVaim is not running");
+      if (!o.channel.attached() || !(await (id === null ? controller?.trainDeaths(matchId) : controller?.train(id, matchId)))?.playlist) throw new Error("openVaim is not running");
       viewer.close();
     },
     log: viewerLog,
@@ -157,6 +157,8 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     },
   });
   controller.start();
+  const trainer = controller;
+  data.ops.setTrainer({ fight: (id, matchId) => trainer.train(id, matchId), deaths: (matchId) => trainer.trainDeaths(matchId) });
 
   // Parser pack: install/update in the background, then retry replays that were waiting for it.
   const parser = o.parser === undefined ? new ParserUpdater({ paths, log }) : o.parser;
