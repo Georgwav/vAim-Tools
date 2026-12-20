@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, ProbeResult } from "./common.js";
+import { GameLook } from "./look.js";
 import { ClipSummary } from "./replay.js";
 import { DrillRef, Playlist, RoundResult, AiDrill, AiPlaylist, WarmupFocus } from "./trainer.js";
 
@@ -27,6 +28,7 @@ export const Feature = z.enum([
   "playlistStart",
   "updaterTrigger",
   "pointerLockSleep",
+  "gameLook",
 ]);
 export type Feature = z.infer<typeof Feature>;
 
@@ -58,17 +60,24 @@ export type PanelState = z.infer<typeof PanelState>;
 const env = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>
   z.object({ v: z.literal(BRIDGE_PROTOCOL), id: Id, type: z.literal(type), ...shape });
 
+/** Screen area in device-independent pixels. */
+export const ScreenRect = z.object({ x: z.number().int(), y: z.number().int(), width: z.number().int().positive(), height: z.number().int().positive() });
+export type ScreenRect = z.infer<typeof ScreenRect>;
+
 export const PageToCoach = z.discriminatedUnion("type", [
   env("hello", { adapterVersion: z.string(), openVaimVersion: z.string().nullable(), url: z.string() }),
   env("features", { features: FeatureMatrix }),
   env("panelOpened", {}),
-  env("watchClip", { clipId: Id }),
+  /** `over`: where the game's page is on screen, so the player opens exactly on top of it. */
+  env("watchClip", { clipId: Id, over: ScreenRect.optional() }),
   env("trainClip", { clipId: Id }),
   env("runWarmup", { focus: WarmupFocus }),
   env("updateAll", {}),
   env("roundResults", { results: z.array(RoundResult) }),
   env("drills", { drills: z.array(DrillRef) }),
   env("playlists", { playlists: z.array(Playlist) }),
+  /** Crosshair, aspect ratio and gun position from the game's settings; sent on start and when they change. */
+  env("gameLook", { look: GameLook }),
   env("pointerLock", { locked: z.boolean() }),
   /** Reply to a CoachToPage request with the same id. */
   env("ack", { ok: z.boolean(), error: z.string().nullable(), result: z.unknown().optional() }),

@@ -4,6 +4,7 @@ export * from "./config.js";
 export * from "./replay.js";
 export * from "./trainer.js";
 export * from "./track.js";
+export * from "./look.js";
 export * from "./bridge.js";
 export * from "./mcp.js";
 export * from "./api.js";

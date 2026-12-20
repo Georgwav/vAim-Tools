@@ -7,12 +7,13 @@ import { checkCoachToPage } from "./validate.js";
 import { HOOKS } from "./hooks/index.js";
 import { probeAll } from "./features.js";
 import { isLocked, onUnlock, watchPage } from "./hooks/page-watch.js";
-import { isStudioPage } from "./hooks/page.js";
+import { isStudioPage, screenRect } from "./hooks/page.js";
 import { mountLobbyButton, setBadge } from "./hooks/lobby-button.js";
 import { panelHost, watchPanelVisibility } from "./hooks/panel.js";
 import { listResults, onRound } from "./hooks/round-history.js";
 import { listPlaylists, writePlaylist, deletePlaylist, startPlaylist } from "./hooks/playlists.js";
 import { listDrills, writeDrill, deleteDrill } from "./hooks/drills.js";
+import { readLook } from "./hooks/game-look.js";
 import { triggerUpdate, updaterInfo } from "./hooks/updater.js";
 import { createPanel, type PanelAction, type PanelView } from "./ui/panel-view.js";
 import { AdapterError } from "./errors.js";
@@ -70,6 +71,17 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     return matrix;
   }
 
+  let lastLook = "";
+  function sendLook(): void {
+    if (!alive || !matrix.gameLook?.ok) return;
+    try {
+      const look = readLook();
+      if (JSON.stringify(look) === lastLook) return;
+      lastLook = JSON.stringify(look);
+      post({ type: "gameLook", look });
+    } catch { /* settings unreadable: Coach keeps the last look */ }
+  }
+
   /** Re-probes one feature right before use, so a probe that failed during page load doesn't block forever. */
   function need(feature: Feature): void {
     const hook = HOOKS.find((h) => h.feature === feature);
@@ -79,6 +91,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
 
   function onPanelAction(action: PanelAction): void {
     if (action.type === "runWarmup") post({ type: "runWarmup", focus: "auto" });
+    else if (action.type === "watchClip") { sendLook(); post({ ...action, over: screenRect() }); }
     else post(action);
   }
 
@@ -156,12 +169,12 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   matrix = probeAll(HOOKS);
   updaterInfo().then((i) => i.currentVersion, () => null).then((openVaimVersion) =>
     post({ type: "hello", adapterVersion: ADAPTER_VERSION, openVaimVersion, url: options.url ?? location.href }))
-    .then(() => post({ type: "features", features: matrix }));
+    .then(() => { post({ type: "features", features: matrix }); sendLook(); });
 
   if (!isStudioPage()) {
     mountLobbyButton(() => {
       const p = ensurePanel();
-      if (p?.toggle()) post({ type: "panelOpened" });
+      if (p?.toggle()) { sendLook(); post({ type: "panelOpened" }); }
     });
     watchPanelVisibility(() => panel?.hide());
   }

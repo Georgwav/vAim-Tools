@@ -29,7 +29,7 @@ describe("feature matrix", () => {
     localStorage.setItem("al-workshop-runs-v1", "{\"not\":\"a list\"}");
     localStorage.setItem(PLAYLISTS_KEY, "[1,2]");
     const m = FeatureMatrix.parse(probeAll(HOOKS));
-    for (const f of ALL.filter((x) => x !== "pointerLockSleep")) expect(m[f]?.ok, f).toBe(false);
+    for (const f of ALL.filter((x) => x !== "pointerLockSleep" && x !== "gameLook" /* no settings saved = the defaults */)) expect(m[f]?.ok, f).toBe(false);
     expect(m.pointerLockSleep?.ok).toBe(true); // own fallback watcher
   });
 

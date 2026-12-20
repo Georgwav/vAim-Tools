@@ -14,6 +14,13 @@ export function isStudioPage(loc: Location = location): boolean {
   return STUDIO_PATH.test(loc.pathname);
 }
 
+/** The page's area on screen (no title bar), from standard window numbers only. */
+export function screenRect(w: Window = window): { x: number; y: number; width: number; height: number } {
+  const side = Math.max(0, Math.round((w.outerWidth - w.innerWidth) / 2));
+  const top = Math.max(0, w.outerHeight - w.innerHeight - side);
+  return { x: Math.round(w.screenX + side), y: Math.round(w.screenY + top), width: Math.round(w.outerWidth - 2 * side), height: Math.round(w.outerHeight - top - side) };
+}
+
 /** A round is being played (the game marks the body; the mouse may be locked). */
 export function inRound(): boolean {
   return !!document.pointerLockElement || !!document.body?.classList.contains("al-training-active");
