@@ -60,7 +60,7 @@ export function fixtureMatch(): ViewerMatch {
   };
 }
 
-const metrics = { xhair_yaw_err: 8.5, xhair_pitch_err: 1, flick_err: 8, overshoot: 0, t_first_shot: 600, t_first_dmg: 800, moving_shot_share: 0 };
+const metrics = { xhair_yaw_err: 8.5, xhair_pitch_err: 1, flick_err: 8, overshoot: 0, t_first_shot: 600, t_first_dmg: 800, moving_shot_share: 0, off_head_share: 0.1, settle_ms: 150 };
 const eng = (id: string, round: number, enemy: string, from: number, to: number): Engagement => ({
   id,
   matchId: "match-fixture",

@@ -27,12 +27,22 @@ export const CoachConfig = z.object({
     quietEndMs: z.number().int().positive(),
     /** Teammate kill within this window after my death = traded. */
     tradeWindowMs: z.number().int().positive(),
+    /** 2D wall check from where players walked this match (an enemy behind a wall is not "seen"). */
+    wallCheck: z.boolean(),
   }),
   thresholds: z.object({
     /** yaw_err must cross zero by more than this to count as an overshoot. */
     overshootDeg: z.number().nonnegative(),
-    /** Horizontal speed above which a shot counts as moving (cm/s). */
-    movingSpeedCmS: z.number().nonnegative(),
+    /** Run speed with a gun out (cm/s); the moving-shot cut-off is a share of it. */
+    runSpeedCmS: z.number().positive(),
+    /** A shot counts as moving above this share of run speed (VALORANT's accuracy dead zone ≈ 25%). */
+    movingSpeedShare: z.number().min(0).max(1),
+    /** Vertical crosshair error (deg) still counted as head level. */
+    headLevelDeg: z.number().positive(),
+    /** Crosshair error (deg) at which aim counts as settled on the enemy. */
+    settleDeg: z.number().positive(),
+    /** Time-to-damage at or above this (ms) is left out of the baseline, as Leetify does: not a duel reaction. */
+    ttdMaxMs: z.number().int().positive(),
     provisional: ProvisionalThresholds,
   }),
   weights: z.object({
@@ -80,10 +90,15 @@ export const DEFAULT_CONFIG: CoachConfig = {
     confirmWindowMs: 3000,
     quietEndMs: 1500,
     tradeWindowMs: 3000,
+    wallCheck: true,
   },
   thresholds: {
     overshootDeg: 1.5,
-    movingSpeedCmS: 100,
+    runSpeedCmS: 540,
+    movingSpeedShare: 0.25,
+    headLevelDeg: 1.5,
+    settleDeg: 2,
+    ttdMaxMs: 1000,
     provisional: {
       xhair_yaw_err: { median: 4, mad: 3 },
       xhair_pitch_err: { median: 2, mad: 1.5 },
@@ -92,6 +107,8 @@ export const DEFAULT_CONFIG: CoachConfig = {
       t_first_shot: { median: 350, mad: 120 },
       t_first_dmg: { median: 450, mad: 150 },
       moving_shot_share: { median: 0.1, mad: 0.1 },
+      off_head_share: { median: 0.3, mad: 0.2 },
+      settle_ms: { median: 250, mad: 100 },
     },
   },
   weights: {
@@ -103,6 +120,8 @@ export const DEFAULT_CONFIG: CoachConfig = {
       t_first_shot: 0.8,
       t_first_dmg: 0.5,
       moving_shot_share: 0.9,
+      off_head_share: 0.8,
+      settle_ms: 0.6,
     },
     outcome: { lost: 1.0, traded: 0.7, won: 0.3, disengaged: 0.3 },
   },

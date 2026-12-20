@@ -6,7 +6,7 @@ import { mad, median } from "../src/stats.js";
 
 const NULLS: MetricValues = {
   xhair_yaw_err: null, xhair_pitch_err: null, flick_err: null, overshoot: null,
-  t_first_shot: null, t_first_dmg: null, moving_shot_share: null,
+  t_first_shot: null, t_first_dmg: null, moving_shot_share: null, off_head_share: null, settle_ms: null,
 };
 function eng(i: number, metrics: Partial<MetricValues>, outcome: Engagement["outcome"] = "lost", round = 1): Engagement {
   return {

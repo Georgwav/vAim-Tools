@@ -16,7 +16,7 @@ export function tempPaths(): { paths: CoachPaths; cleanup: () => void } {
 export const MATCH = "match-0001";
 
 export function analysis(matchId = MATCH, sha: string | null = null, playedAt = 1_766_000_000_000): AnalysisResult {
-  const metrics = { xhair_yaw_err: 12, xhair_pitch_err: -2, flick_err: 3, overshoot: 0, t_first_shot: 410, t_first_dmg: 520, moving_shot_share: 0.2 };
+  const metrics = { xhair_yaw_err: 12, xhair_pitch_err: -2, flick_err: 3, overshoot: 0, t_first_shot: 410, t_first_dmg: 520, moving_shot_share: 0.2, off_head_share: 0.25, settle_ms: 180 };
   const engagements = [1, 2, 3].map((i) => ({
     id: `${matchId}-e${i}`, matchId, round: i + 3, enemyGuid: `g${i}`, enemyAgent: "Jett", weapon: "Vandal",
     firstSightMs: 40_000, firstShotMs: 40_400, firstDmgMs: 40_500, endMs: 42_000, replayMs: 900_000 + i,

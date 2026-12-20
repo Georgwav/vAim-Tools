@@ -260,7 +260,7 @@ function buildEngagement(
     for (const s of engShots) {
       const p = ctx.tracks.get(me)?.at(s.time_ms, INTERNAL.maxPoseGapMs);
       total += s.count;
-      if (p && p.hspeed > cfg.thresholds.movingSpeedCmS) mov += s.count;
+      if (p && p.hspeed > cfg.thresholds.movingSpeedShare * cfg.thresholds.runSpeedCmS) mov += s.count;
     }
     moving = total ? mov / total : null;
   }
@@ -295,6 +295,8 @@ function buildEngagement(
     t_first_shot: firstShot ? firstShot.time_ms - start : null,
     t_first_dmg: firstDmg ? firstDmg.time_ms - start : null,
     moving_shot_share: moving === null ? null : round2(moving),
+    off_head_share: null,
+    settle_ms: null,
   };
   const enemyInfo = ctx.match.players.find((p) => p.subject === enemy);
   const rel = (t: number) => Math.max(0, t - round.start_ms);

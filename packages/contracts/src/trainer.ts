@@ -139,6 +139,8 @@ export const TEMPLATE_FOR_METRIC: Record<MetricName, DrillTemplate> = {
   moving_shot_share: "counter_strafe",
   t_first_shot: "hold_swing",
   t_first_dmg: "hold_swing",
+  off_head_share: "pre_aim_map",
+  settle_ms: "micro_flick",
 };
 
 export const WarmupFocus = z.union([MetricName, z.literal("auto")]);
