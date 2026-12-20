@@ -22,3 +22,4 @@ await build({ ...common, entryPoints: ["../../packages/replay/src/worker.ts"], o
 
 copyFileSync("../../packages/adapter-openvaim/dist/adapter.js", "dist/adapter.js");
 copyFileSync("../../packages/viewer/dist/viewer.js", "dist/viewer.js");
+copyFileSync("../../packages/viewer/dist/pov.js", "dist/pov.js");

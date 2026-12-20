@@ -11,7 +11,7 @@ import { isStudioPage, screenRect } from "./hooks/page.js";
 import { mountLobbyButton, setBadge } from "./hooks/lobby-button.js";
 import { panelHost, watchPanelVisibility } from "./hooks/panel.js";
 import { listResults, onRound } from "./hooks/round-history.js";
-import { listPlaylists, writePlaylist, deletePlaylist, startPlaylist } from "./hooks/playlists.js";
+import { listPlaylists, writePlaylist, deletePlaylist, resumeStart, startPlaylist } from "./hooks/playlists.js";
 import { listDrills, writeDrill, deleteDrill } from "./hooks/drills.js";
 import { readLook } from "./hooks/game-look.js";
 import { triggerUpdate, updaterInfo } from "./hooks/updater.js";
@@ -177,6 +177,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       if (p?.toggle()) { sendLook(); post({ type: "panelOpened" }); }
     });
     watchPanelVisibility(() => panel?.hide());
+    resumeStart((e) => log("warn", `playlist not started after the reload: ${errText(e)}`));
   }
   disposers.push(onRound((result) => post({ type: "roundResults", results: [result] })));
   const onLock = () => post({ type: "pointerLock", locked: isLocked() });

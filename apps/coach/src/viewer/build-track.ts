@@ -32,7 +32,9 @@ export interface ViewerMatch {
   rounds: { round: number; start_ms: number; end_ms: number | null }[];
   movement: { time_ms: number; character_net_guid: number; pos_x: number; pos_y: number; pos_z: number; yaw: number; pitch: number }[];
   damage: { time_ms: number; victim_subject: string | null; damager_subject: string | null; impact: XYZ | null; bone: string | null; killed: boolean }[];
-  shots: { time_ms: number; subject: string; count: number }[];
+  shots: { time_ms: number; subject: string; count: number; weapon_name?: string | null }[];
+  debuffs?: { kind: "blind" | "concuss"; character_net_guid: number; start_ms: number; end_ms: number }[] | undefined;
+  zones?: { kind: "smoke" | "wall"; size: number; x: number; y: number; z: number; yaw: number; start_ms: number; end_ms: number }[] | undefined;
 }
 
 export interface ClipTrackInput {

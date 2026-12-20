@@ -217,7 +217,8 @@ describe("Phase 4 end to end", { timeout: 120_000 }, () => {
     expect(game?.studio[0]?.name.startsWith("AI · ")).toBe(true);
     expect(game?.studio[0]?.code).toBe(created[0]?.code);
     expect(playlists.find((p) => p.id === pl)).toMatchObject({ items: [{ code: created[0]?.code }] });
-    expect(game?.playlist.start).toHaveBeenCalledWith(pl);
+    // A new drill: openVaim loads its lobby again first, then the adapter starts the playlist (hooks.test.ts).
+    expect(sessionStorage.getItem("vaim-coach-start")).toBe(pl);
     expect((await coach.data.db.listUndoSnapshots()).length).toBeGreaterThan(0);
   });
 

@@ -1,10 +1,12 @@
+import { toZones, ZONE_CLASSES } from "./zones.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
 import { z } from "zod";
 import { DERIVED } from "../vrfkit/runner.js";
+import { INTERNAL } from "../settings.js";
 import { groupSpotted } from "../visibility.js";
-import type { DamageEvent, MatchData, MovementRow, PlayerInfo, RoundInfo, ShotEvent, SpottedEvent } from "./types.js";
+import type { DamageEvent, Debuff, Zone, MatchData, MovementRow, PlayerInfo, RoundInfo, ShotEvent, SpottedEvent } from "./types.js";
 
 /** Boundary schemas for the JSON side files (only the fields we read). */
 const Manifest = z.object({
@@ -138,6 +140,7 @@ export async function ingestExport(opts: IngestOptions): Promise<MatchData> {
       );
 
     const spotted = await readSpotted(conn, join(dir, "fields.parquet"));
+    const debuffs = await readDebuffs(conn, join(dir, "fields.parquet"));
 
     const agentOf = new Map<string, string>();
     for (const p of profiles?.players ?? []) {
@@ -169,6 +172,8 @@ export async function ingestExport(opts: IngestOptions): Promise<MatchData> {
       damage,
       shots,
       spotted,
+      debuffs,
+      zones: await readZones(conn, join(dir, "actors.parquet")),
     };
   } finally {
     conn.closeSync();
@@ -190,6 +195,53 @@ async function readSpotted(conn: DuckDBConnection, path: string): Promise<Spotte
         WHERE field_name LIKE 'SoundTheAlarm.SpottedCharactersOnDeath[%].SpottedCharacter'`,
     );
     return groupSpotted(r.map((x) => ({ time_ms: Number(x.t), packet_id: Number(x.p), guid: num(x.g) })));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Blinds (flash, leer …) and concussions per pawn. A blind row holds its length; a concussion holds start and
+ * end on the server clock, so only the difference is used. Turning away cuts a flash to a few ms: not a debuff.
+ * Optional like readSpotted: no fields, no debuffs.
+ */
+async function readDebuffs(conn: DuckDBConnection, path: string): Promise<Debuff[]> {
+  try {
+    const r = await rows(
+      conn,
+      `WITH f AS (
+         SELECT CAST(time_ms AS DOUBLE) t, packet_id p, object_net_guid o, CAST(actor_net_guid AS BIGINT) g, group_path, field_name, value_f64 v
+           FROM read_parquet(${sqlPath(path)})
+          WHERE field_name IN ('LongestActiveBlindDuration', 'ConcussStartTime', 'ConcussEndTime'))
+       SELECT 'blind' k, t, g, v s FROM f WHERE field_name = 'LongestActiveBlindDuration' AND group_path LIKE '%BlindManagerComponent'
+       UNION ALL
+       SELECT 'concuss' k, a.t, a.g, b.v - a.v s FROM f a JOIN f b ON a.p = b.p AND a.o = b.o AND b.field_name = 'ConcussEndTime'
+        WHERE a.field_name = 'ConcussStartTime' AND a.v > 0
+       ORDER BY t`,
+    );
+    return r.flatMap((x): Debuff[] => {
+      const s = Number(x.s);
+      if (!(s >= INTERNAL.minDebuffS)) return [];
+      return [{ kind: x.k === "blind" ? "blind" : "concuss", character_net_guid: Number(x.g), start_ms: Number(x.t), end_ms: Number(x.t) + s * 1000 }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** Smokes and walls: from the actor's open to its close. Optional like readSpotted. */
+async function readZones(conn: DuckDBConnection, path: string): Promise<Zone[]> {
+  try {
+    const r = await rows(
+      conn,
+      `WITH a AS (
+         SELECT CAST(time_ms AS DOUBLE) t, actor_net_guid g, event, regexp_extract(class_path, '[^/.]+$') c, spawn_x, spawn_y, spawn_z, spawn_yaw
+           FROM read_parquet(${sqlPath(path)}))
+       SELECT c, t, spawn_x, spawn_y, spawn_z, spawn_yaw,
+              (SELECT min(b.t) FROM a b WHERE b.g = a.g AND b.event = 'close' AND b.t >= a.t) e
+         FROM a WHERE event = 'open' AND spawn_x IS NOT NULL AND c IN (${ZONE_CLASSES.map((c) => `'${c}'`).join(", ")}) ORDER BY t`,
+    );
+    return toZones(r.map((x) => ({ cls: String(x.c), x: Number(x.spawn_x), y: Number(x.spawn_y), z: Number(x.spawn_z), yaw: Number(x.spawn_yaw ?? 0), start: Number(x.t), end: num(x.e) })));
   } catch {
     return [];
   }

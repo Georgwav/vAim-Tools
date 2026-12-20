@@ -2,12 +2,13 @@
  * Coach's own files besides contracts' config.json (CLAUDE.md: parse every file with zod):
  *   <home>/config.json          CoachConfig (contracts), defaults when missing
  *   <home>/identity.json        { meSubject }: my account PUUID. Replays carry PUUIDs, not Riot IDs.
+ *   <home>/look.json            GameLook: crosshair and display settings last seen in openVaim
  *   <home>/parser/pack.json     ParserPack (vrfkit.exe + SHA-256, python, tools dir). VAIM_PARSER_PACK overrides.
  * A missing or broken file degrades (logged) and never throws.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { DEFAULT_CONFIG, parseConfig, type CoachConfig } from "@vaim-coach/contracts";
+import { DEFAULT_CONFIG, DEFAULT_LOOK, GameLook, parseConfig, type CoachConfig } from "@vaim-coach/contracts";
 import { ParserPack } from "@vaim-coach/replay";
 import { z } from "zod";
 import type { Logger } from "../api/log.js";
@@ -55,6 +56,21 @@ export async function saveIdentity(paths: CoachPaths, id: Identity): Promise<voi
   const file = identityPath(paths);
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, JSON.stringify(Identity.parse(id), null, 2));
+}
+
+export async function loadLook(paths: CoachPaths, log?: Logger): Promise<GameLook> {
+  try {
+    const raw = await readJson(join(paths.home, "look.json"));
+    return raw === undefined ? DEFAULT_LOOK : GameLook.parse(raw);
+  } catch (e) {
+    log?.warn("look.json invalid, using defaults", { error: String(e).slice(0, 500) });
+    return DEFAULT_LOOK;
+  }
+}
+
+export async function saveLook(paths: CoachPaths, look: GameLook): Promise<void> {
+  await mkdir(paths.home, { recursive: true });
+  await writeFile(join(paths.home, "look.json"), JSON.stringify(look, null, 2));
 }
 
 /** null when no parser pack is installed: replays wait as "waiting_for_parser". */

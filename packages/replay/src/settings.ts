@@ -26,6 +26,10 @@ export const INTERNAL = {
   crouchSplitCm: 20,
   /** Fewest aim samples for a head-level share. */
   minAimSamples: 3,
+  /** Shorter blinds (looked away from the flash) are ignored, seconds. */
+  minDebuffS: 0.1,
+  /** After a flash or concussion ends, aim is still off for about this long (ms). */
+  debuffRecoverMs: 300,
   /** Screen aspect used to derive the vertical half-FOV from the horizontal one. */
   aspect: 16 / 9,
 } as const;

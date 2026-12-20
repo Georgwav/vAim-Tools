@@ -1,6 +1,6 @@
 import type { Calibration } from "./calibration.js";
 import { isHead } from "./calibration.js";
-import type { Engagement, FirstBullet, MetricValues, Outcome } from "@vaim-coach/contracts";
+import type { Engagement, FirstBullet, MetricName, MetricValues, Outcome } from "@vaim-coach/contracts";
 import { INTERNAL, type Settings } from "./settings.js";
 import { aimError, angleBetween, dist, signedPitch, type AimError } from "./geometry.js";
 import type { IdentityResult } from "./identity.js";
@@ -328,6 +328,8 @@ function buildEngagement(
     off_head_share: aim.offHead === null ? null : round2(aim.offHead),
     settle_ms: aim.settleMs,
   };
+  // Flashed or concussed going into the fight: the aim says nothing about skill, so nothing is measured.
+  if (impaired(ctx, start, firstShot?.time_ms ?? Math.max(end, start))) for (const k of Object.keys(metrics) as MetricName[]) metrics[k] = null;
   const enemyInfo = ctx.match.players.find((p) => p.subject === enemy);
   const rel = (t: number) => Math.max(0, t - round.start_ms);
   const engagement: Engagement = {
@@ -347,6 +349,12 @@ function buildEngagement(
     outcome,
   };
   return { engagement, enemySubject: enemy, shots: engShots.reduce((a, s) => a + s.count, 0) };
+}
+
+/** Was I blinded or concussed (plus a moment to recover) anywhere in [from, to]? */
+function impaired(ctx: Ctx, from: number, to: number): boolean {
+  const mine = ctx.match.players.find((p) => p.subject === ctx.id.me)?.character_net_guids ?? [];
+  return (ctx.match.debuffs ?? []).some((d) => mine.includes(d.character_net_guid) && d.start_ms <= to && d.end_ms + INTERNAL.debuffRecoverMs >= from);
 }
 
 /**

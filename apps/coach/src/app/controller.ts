@@ -2,7 +2,8 @@
  * Phase 4 glue: what Coach does with each message from the in-page panel, and what the panel shows.
  *   features      → apply queued MCP writes (inbox), refresh the panel
  *   panelOpened   → panel state (last replay, top 3 clips, health, update status)
- *   watchClip     → viewer window at that clip
+ *   watchClip     → viewer window (3D player) at that clip
+ *   gameLook      → crosshair and display settings for the 3D player
  *   trainClip     → `AI · ` drill for the clip's weakness (or an existing lobby drill) in an
  *                   `AI · Train this` playlist, started
  *   runWarmup     → create_warmup + start it
@@ -10,7 +11,7 @@
  *   roundResults  → trainer_rounds
  * Nothing is pushed into the page while the pointer is locked in a round (rule 6); it is sent on unlock.
  */
-import type { Clip, ClipSummary, DrillTemplate, PageToCoach, PanelState } from "@vaim-coach/contracts";
+import type { Clip, ClipSummary, DrillTemplate, GameLook, PageToCoach, PanelState } from "@vaim-coach/contracts";
 import { drillForClip, paramsFor } from "@vaim-coach/drills";
 import type { CoachData } from "../api/index.js";
 import type { Logger } from "../api/log.js";
@@ -32,6 +33,8 @@ export interface ControllerOptions {
   viewer: ViewerService;
   log: Logger;
   updates?: UpdateStatus;
+  /** The player's crosshair and display settings, as openVaim has them. */
+  onLook?: (look: GameLook) => Promise<void>;
   /** Panel refresh while attached (picks up MCP reviews and background analyses). */
   refreshMs?: number;
 }
@@ -88,10 +91,14 @@ export class CoachController {
         return this.refreshPanel();
       case "pointerLock":
         this.locked = m.locked;
+        if (m.locked) this.o.viewer.close(); // nothing runs during a round
         if (!m.locked && this.dirty) await this.refreshPanel();
         return;
       case "watchClip":
-        await this.o.viewer.open(m.clipId);
+        await this.o.viewer.watch(m.clipId, m.over);
+        return;
+      case "gameLook":
+        await this.o.onLook?.(m.look);
         return;
       case "trainClip":
         await this.train(m.clipId);

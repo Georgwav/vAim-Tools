@@ -17,6 +17,11 @@ const CODE_RE = /^[0-9a-f]{16}$/;
 const MAX_DOC_BYTES = 4 * 1024 * 1024;
 const REF_TYPES = new Set(["basic", "flash", "hold"]);
 
+let stale = false;
+/** true once a drill was written: the lobby keeps its old list until the page loads again. */
+export const lobbyStale = (): boolean => stale;
+export const lobbyFresh = (): void => void (stale = false);
+
 type Entry = { code: string; name: string; note?: string; mapId?: string | null; type?: string };
 interface StudioApi {
   list(): Promise<unknown>;
@@ -75,6 +80,7 @@ export async function writeDrill(drill: AiDrill): Promise<{ code: string; create
   const studioDrill = { name, note: drill.item.description.slice(0, DESC_MAX), ...(old ? { code: old.code } : {}) };
   const out = await api.save({ drill: studioDrill, doc, type: drill.item.type });
   if (!out || typeof out.code !== "string" || !CODE_RE.test(out.code)) throw adapterError("openVaim did not return a drill code");
+  stale = true;
   return { code: out.code, created: !old, before, reloadNeeded: true };
 }
 

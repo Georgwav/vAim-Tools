@@ -13,14 +13,14 @@ import type { CoachServices } from "../api/services.js";
 import { resolvePaths, type CoachPaths } from "../db/paths.js";
 import type { CoachSession } from "../launcher/session.js";
 import { MinimapStore } from "../viewer/minimaps.js";
-import { ViewerService, type ViewerWindow } from "../viewer/service.js";
+import { ViewerService, type PovOptions, type ViewerWindow } from "../viewer/service.js";
 import { agentNames } from "./agents.js";
 import { createAnalyzer, type MatchLoader } from "./analyzer.js";
 import { CoachController } from "./controller.js";
 import { createServices, type PageChannel } from "./services.js";
 import { detectMe } from "./identity-detect.js";
 import { ParserUpdater } from "./parser-updater.js";
-import { loadConfig, loadIdentity, loadParserPack, saveIdentity } from "./settings.js";
+import { loadConfig, loadIdentity, loadLook, loadParserPack, saveIdentity, saveLook } from "./settings.js";
 import { createViewerSource } from "./viewer-source.js";
 
 export interface StartCoachOptions {
@@ -34,6 +34,8 @@ export interface StartCoachOptions {
   workerUrl?: URL;
   /** null disables minimaps (tests, offline). Default: valorant-api.com, cached in <home>/maps. */
   minimaps?: MinimapStore | null;
+  /** 3D clip player. Omitted: minimap viewer only. */
+  pov?: Omit<PovOptions, "look">;
   /** Coach's own updater (electron-updater in the packaged app). */
   coachUpdates?: { status(): PanelState["update"]["coach"]; check(): Promise<void> };
   /** Parser pack auto-install. Default: from this repo's published releases; null disables (tests). */
@@ -91,6 +93,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
 
   let data: CoachData | null = null;
   let controller: CoachController | null = null;
+  let look = await loadLook(paths, log);
   const services = createServices({
     channel: o.channel,
     config: () => config,
@@ -117,13 +120,19 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
 
   const viewerLog = (level: "info" | "warn" | "error", msg: string, d?: Record<string, unknown>) => log[level](msg, d);
   const minimaps = o.minimaps === undefined ? new MinimapStore({ dir: `${paths.home}/maps`, log: viewerLog }) : o.minimaps;
+  const source = createViewerSource({ paths, db, ingest, meSubject: () => meSubject });
   const viewer = new ViewerService({
     db,
-    source: createViewerSource({ paths, db, ingest, meSubject: () => meSubject }),
+    source,
+    pov: o.pov ? { ...o.pov, look: () => look } : null,
     window: o.viewerWindow,
     minimaps,
     config: () => config,
     onReviewed: () => void controller?.refreshPanel(),
+    onTrain: async (id) => {
+      if (!o.channel.attached() || !(await controller?.train(id))) throw new Error("openVaim is not running");
+      viewer.close();
+    },
     log: viewerLog,
   });
 
@@ -133,6 +142,10 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     services,
     viewer,
     log,
+    onLook: (l) => {
+      look = l;
+      return saveLook(paths, l);
+    },
     updates: {
       coach: () => o.coachUpdates?.status() ?? "current",
       parser: () => (pack ? "current" : "waiting"),
@@ -175,6 +188,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     paths,
     async stop() {
       ctl.stop();
+      viewer.close();
       await d.stop();
     },
   };
