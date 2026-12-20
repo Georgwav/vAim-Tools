@@ -28,17 +28,34 @@ const key = (s: string | null) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, 
 const cm = (n: number) => Math.round(n * 100) / 100;
 const at = (p: Vec3): Vec3 => ({ x: cm(p.x), y: cm(p.y), z: cm(p.z) });
 
+/** Faster up or down than any ramp, m/s: a jump leaves the ground at 6.75 (measured in replays), running up 45° is 4.8. */
+const OFF_GROUND = 5.2;
+
+/** Which samples are in the air: from the jump (or drop) until the fall stops. */
+export function airborne(path: Vec3[]): boolean[] {
+  let air = false;
+  let before = 0;
+  return path.map((p, i) => {
+    const v = (p.y - (path[i - 1] ?? p).y) * MOMENT_HZ;
+    if (!air) air = Math.abs(v) > OFF_GROUND;
+    else if (before < 0 && v > before + 0.3) air = false;
+    before = v;
+    return air;
+  });
+}
+
 /** null when the map is unknown or the enemy was never recorded. */
 export function momentDrill(m: MomentInput): AiDrill | null {
   const map = mapIdOf(m.map);
   const [first] = m.enemy.path;
   if (!map || !first) return null;
+  const air = airborne(m.enemy.path);
   const gun = key(m.weapon);
   const look = key(m.enemy.agent);
   const who = m.enemy.agent ?? "enemy";
   return buildScenario({
     title: `${m.when} ${who} · ${mapNameOf(map)}`,
-    description: `Your fight with ${who} on ${mapNameOf(map)}, ${m.when}. You start where you stood and ${who} moves exactly as in the match, again after every kill.`,
+    description: `Your fight with ${who} on ${mapNameOf(map)}, ${m.when}. You start where you stood and ${who} moves exactly as in the match, again after every kill. Dying ends the round.`,
     type: "hold",
     now: m.now,
     doc: () => ({
@@ -52,14 +69,14 @@ export function momentDrill(m: MomentInput): AiDrill | null {
         body: { shape: "humanoid", headSize: 1, bodyWidth: 0.44, bodyHeight: 0, look: LOOKS.has(look) ? look : "bot", weapon: "vandal" },
         color: "#ff4655",
         behaviors: [
-          // Per frame: x, y, z, crouched, fired, in the air.
-          { kind: "replay", hz: MOMENT_HZ, frames: m.enemy.path.flatMap((p) => [cm(p.x), cm(p.y), cm(p.z), 0, 0, 0]), playback: "once", speed: 1, randomStart: false, fireWhen: "sees", hold: "stop" },
+          // Per frame: x, y, z, crouched (replays don't say), fired, in the air.
+          { kind: "replay", hz: MOMENT_HZ, frames: m.enemy.path.flatMap((p, i) => [cm(p.x), cm(p.y), cm(p.z), 0, 0, air[i] ? 1 : 0]), playback: "once", speed: 1, randomStart: false, fireWhen: "sees", hold: "stop" },
           { kind: "shooter", difficulty: "hard", reaction: [0.42, 0.52], cadence: "weapon", aimErrorDeg: 3.5, maxRangeM: 80, engage: "stop", resumeDelay: [0.4, 0.8] },
           { kind: "respawn", delay: [1.5, 2.5], mode: "reSpawner" },
         ],
         health: 150,
       }],
-      rules: { duration: SECONDS, scoring: "clicking", weapon: GUNS.has(gun) ? gun : "vandal", playerMovable: true, fireMode: "hold" },
+      rules: { duration: SECONDS, scoring: "clicking", weapon: GUNS.has(gun) ? gun : "vandal", playerMovable: true, fireMode: "hold", playerDeath: "endRound", healOnKill: true },
       ...(m.smokes.length ? { props: m.smokes.map((p, i) => ({ kind: "smoke" as const, id: `smoke-${i + 1}`, position: at(p), agent: "omen" as const, at: 0, life: SECONDS })) } : {}),
     }),
   });

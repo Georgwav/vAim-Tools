@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { airborne } from "../src/moment.js";
 import { checkGenerated, momentDrill, parseDoc, type MomentInput } from "../src/index.js";
 
 const input: MomentInput = {
@@ -11,6 +12,18 @@ const input: MomentInput = {
   now: new Date("2026-01-01T00:00:00Z"),
 };
 
+describe("airborne", () => {
+  const walk = (ys: number[]) => airborne(ys.map((y, i) => ({ x: i, y, z: 0 })));
+  it("finds a jump and its landing, not a ramp", () => {
+    const jump = Array.from({ length: 30 }, (_, i) => Math.max(0, 6.75 * ((i - 4) / 30) - 10.1 * ((i - 4) / 30) ** 2));
+    const air = walk(jump.map((y, i) => (i < 4 ? 0 : y)));
+    expect(air.slice(0, 5)).toEqual(Array(5).fill(false));
+    expect(air.slice(6, 22)).toEqual(Array(16).fill(true));
+    expect(air.slice(26)).toEqual(Array(4).fill(false));
+    expect(walk(Array.from({ length: 30 }, (_, i) => i * 0.16))).not.toContain(true);
+  });
+});
+
 describe("momentDrill", () => {
   it("replays the enemy's walk on the real map from where I stood", () => {
     const d = momentDrill(input);
@@ -19,7 +32,7 @@ describe("momentDrill", () => {
     expect(d.item).toMatchObject({ name: "AI · R26 0:37 KAY/O · Corrode", mapId: "rook", type: "hold" });
     const doc = parseDoc(d);
     expect(doc.playerSpawn).toEqual({ position: { x: 1.23, y: 0, z: -5 }, yaw: -1.5 });
-    expect(doc.rules.weapon).toBe("phantom");
+    expect(doc.rules).toMatchObject({ weapon: "phantom", playerDeath: "endRound", healOnKill: true });
     expect(doc.actors[0]?.body).toMatchObject({ look: "kayo" });
     expect(doc.actors[0]?.behaviors[0]).toMatchObject({ kind: "replay", hz: 30, frames: [10, 1, 2, 0, 0, 0, 10.1, 1, 2, 0, 0, 0] });
     expect(doc.props).toHaveLength(1);
