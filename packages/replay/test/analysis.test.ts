@@ -64,13 +64,13 @@ describe("engagements", () => {
 
   it("R1 known kill: target right of view → crosshair LEFT (yaw_err > 0), overshoot, headshot", () => {
     const e = nth(0);
-    expect(e.firstSightMs).toBe(1008); // first 16 ms tick after the 1000 ms peek
+    expect(e.firstSightMs).toBe(1008); // flick onset (first 16 ms tick of the turn), not cone entry
     expect(e.metrics.xhair_yaw_err).toBeGreaterThan(0);
     expect(e.metrics.xhair_yaw_err).toBeCloseTo(5.71 - (8 / 200) * 9.71, 1);
     expect(e.metrics.overshoot).toBeGreaterThan(3);
     expect(e.metrics.flick_err).toBeLessThan(0.5);
-    expect(e.metrics.t_first_shot).toBe(1300 - 1008);
-    expect(e.metrics.t_first_dmg).toBe(1310 - 1008);
+    expect(e.metrics.t_first_shot).toBe(292);
+    expect(e.metrics.t_first_dmg).toBe(302);
     expect(e.firstBullet).toBe("head");
     expect(e.weapon).toBe("Vandal");
     expect(e.replayMs).toBe(1008);
@@ -100,6 +100,35 @@ describe("engagements", () => {
     const r = analyzeMatch({ match: m, meSubject: ME });
     if (r.status !== "ok") throw new Error();
     expect(r.engagements.map((e) => e.round)).toEqual([1, 3]);
+  });
+
+  it("an enemy in the wide cone through a wall long before the fight still gives an engagement, anchored at the flick", () => {
+    // R1 with Jett standing in my wide cone (but far off the crosshair) before her peek.
+    const m = standardMatch();
+    for (const r of m.movement) if (r.character_net_guid === 201 && r.time_ms < 1000) {
+      r.pos_x = 1500;
+      r.pos_y = 1500; // yaw 45°: inside the 51.5° cone, 40° off the crosshair
+    }
+    // ...and for 8 s before that: longer than confirmWindowMs before the first shot.
+    const r1 = m.rounds[0];
+    if (r1) r1.start_ms = -8000;
+    for (let t = -8000; t < 0; t += 16) {
+      m.movement.push({ time_ms: t, character_net_guid: 101, pos_x: 0, pos_y: 0, pos_z: 0, yaw: 0, pitch: 0, vel_x: 0, vel_y: 0, vel_z: 0 });
+      m.movement.push({ time_ms: t, character_net_guid: 201, pos_x: 1500, pos_y: 1500, pos_z: 0, yaw: 0, pitch: 0, vel_x: 0, vel_y: 0, vel_z: 0 });
+    }
+    const r = analyzeMatch({ match: m, meSubject: ME });
+    if (r.status !== "ok") throw new Error();
+    const e = r.engagements.find((x) => x.round === 1);
+    expect(e?.outcome).toBe("won");
+    expect(e?.replayMs).toBeGreaterThan(900);
+    expect(Math.abs(e?.metrics.xhair_yaw_err ?? 99)).toBeLessThan(10);
+  });
+
+  it("every kill I make or take yields an engagement", () => {
+    const { engagements } = run();
+    const m = standardMatch();
+    const kills = m.damage.filter((d) => d.killed && (d.damager_subject === ME || d.victim_subject === ME) && d.time_ms < 60_000);
+    expect(engagements.filter((e) => e.outcome !== "disengaged")).toHaveLength(kills.length);
   });
 
   it("is deterministic", () => {

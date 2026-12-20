@@ -151,8 +151,9 @@ export function standardMatch(): MatchData {
   b.round(2, 20_000, 40_000);
   const r2 = 20_000;
   const reyna: Pose = { x: 0, y: 1200, z: 0 }; // yaw 90
-  b.move(ME, r2, r2 + 2650, (t) => ({ ...meAt, yaw: t < r2 + 2000 ? 200 : 80 + Math.min(1, (t - r2 - 2000) / 400) * 10 }));
-  b.move(E2, r2, r2 + 4000, () => reyna);
+  // Holding yaw 80; Reyna peeks at 2.0 s (yaw 90); I turn onto her over 200 ms and shoot at 2.6 s.
+  b.move(ME, r2, r2 + 2650, (t) => ({ ...meAt, yaw: 80 + Math.min(1, Math.max(0, t - r2 - 2000) / 200) * 10 }));
+  b.move(E2, r2, r2 + 4000, (t) => (t < r2 + 2000 ? { x: 3000, y: -5000 } : reyna));
   b.move(E1, r2, r2 + 20_000, () => ({ x: 4000, y: -4000 }));
   b.move(MATE, r2, r2 + 20_000, () => mateAt);
   b.shot(ME, r2 + 2600);
@@ -165,7 +166,7 @@ export function standardMatch(): MatchData {
   const j3: Pose = { x: -1200, y: 0, z: 0 }; // yaw 180
   b.move(ME, r3, r3 + 5200, (t) => {
     const running = t >= r3 + 4000;
-    return { x: 0, y: running ? (t - r3 - 4000) * 0.4 : 0, yaw: t < r3 + 4000 ? 0 : 178, vy: running ? 400 : 0 };
+    return { x: 0, y: running ? (t - r3 - 4000) * 0.4 : 0, yaw: t < r3 + 3000 ? 0 : 178, vy: running ? 400 : 0 };
   });
   b.move(E1, r3, r3 + 20_000, (t) => (t < r3 + 4000 ? { x: -3000, y: 3000 } : j3));
   b.move(E2, r3, r3 + 20_000, () => ({ x: 6000, y: -6000 }));
