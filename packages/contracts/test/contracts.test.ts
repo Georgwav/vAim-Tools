@@ -150,14 +150,30 @@ describe("mcp + api", () => {
         "create_warmup",
         "start_playlist",
         "get_training_results",
+        "train_fight",
+        "train_deaths",
       ].sort(),
     );
     expect(WRITE_TOOLS).toContain("create_warmup");
+    expect(WRITE_TOOLS).toEqual(expect.arrayContaining(["train_fight", "train_deaths"]));
     expect(WRITE_TOOLS).not.toContain("list_clips");
   });
   it("applies input defaults", () => {
     expect(MCP_TOOLS.list_clips.input.parse({})).toEqual({ status: "unreviewed", limit: 10 });
     expect(MCP_TOOLS.analyze_replay.input.parse({ path: "latest" }).path).toBe("latest");
+  });
+  it("parses the train tools", () => {
+    const fight = MCP_TOOLS.train_fight.input;
+    expect(fight.parse({ clipId: "c1" })).toEqual({ clipId: "c1" });
+    expect(fight.parse({ matchId: "m1", engagementId: "e1" })).toEqual({ matchId: "m1", engagementId: "e1" });
+    expect(fight.safeParse({}).success).toBe(false);
+    expect(fight.safeParse({ matchId: "m1" }).success).toBe(false);
+    expect(fight.safeParse({ clipId: "c1", matchId: "m1", engagementId: "e1" }).success).toBe(false);
+    expect(MCP_TOOLS.train_deaths.input.safeParse({ matchId: "" }).success).toBe(false);
+    const ack = { status: "applied", id: "pl-1", inboxId: null, drills: ["abc"], started: true };
+    expect(MCP_TOOLS.train_deaths.output.parse(ack)).toEqual(ack);
+    expect(MCP_TOOLS.train_fight.output.safeParse({ status: "applied", id: "pl-1", inboxId: null }).success).toBe(false);
+    expect(InboxItem.parse({ id: "i2", createdAt: 1, source: "mcp", tool: "train_deaths", input: { matchId: "m1" } }).tool).toBe("train_deaths");
   });
   it("parses api.json and inbox items", () => {
     expect(ApiInfo.safeParse({ port: 51234, token: "x".repeat(32), pid: 42, startedAt: 1, version: "0.1.0" }).success).toBe(true);
