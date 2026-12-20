@@ -19,7 +19,7 @@ const setup = (codes: string[]) => {
 
 it("plays every death in order, twice each, as one playlist", async () => {
   const { controller, calls } = setup(["d1", "d2"]);
-  expect(await controller.trainDeaths("m")).toBe("pl");
+  expect(await controller.trainDeaths("m")).toEqual({ playlist: "pl", drills: ["d1", "d2"], started: true });
   expect(calls).toEqual([
     ["create_playlist", { name: "My deaths", steps: [{ code: "d1", rounds: 2 }, { code: "d2", rounds: 2 }] }],
     ["start_playlist", { id: "pl" }],

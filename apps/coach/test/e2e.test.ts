@@ -206,7 +206,7 @@ describe("Phase 4 end to end", { timeout: 120_000 }, () => {
   it("Train this writes an AI · drill into openVaim and starts an AI · playlist", async () => {
     const [clip] = await coach.data.db.listClips({ status: "all", limit: 3 });
     const before = game?.studio.length ?? 0;
-    const pl = await coach.controller.train(clip?.id ?? "");
+    const { playlist: pl } = await coach.controller.train(clip?.id ?? "");
     expect(pl).toBeTruthy();
     const playlists = JSON.parse(localStorage.getItem("es-playlists-v1") ?? "[]") as { id: string; name: string }[];
     expect(playlists.find((p) => p.id === pl)?.name).toBe(`AI · ${TRAIN_PLAYLIST}`);
@@ -220,6 +220,17 @@ describe("Phase 4 end to end", { timeout: 120_000 }, () => {
     // A new drill: openVaim loads its lobby again first, then the adapter starts the playlist (hooks.test.ts).
     expect(sessionStorage.getItem("vaim-coach-start")).toBe(pl);
     expect((await coach.data.db.listUndoSnapshots()).length).toBeGreaterThan(0);
+  });
+
+  it("train_fight via MCP does what the Train this button does", async () => {
+    const [clip] = await coach.data.db.listClips({ status: "all", limit: 3 });
+    const client = mcpClient(mcp);
+    await client.init();
+    const out = (await client.tool("train_fight", { clipId: clip?.id })) as { status: string; id: string; drills: string[]; started: boolean };
+    expect(out.status).toBe("applied");
+    expect(out.drills).toHaveLength(1);
+    const playlists = JSON.parse(localStorage.getItem("es-playlists-v1") ?? "[]") as { id: string; name: string; items: { code: string }[] }[];
+    expect(playlists.find((p) => p.id === out.id)).toMatchObject({ name: `AI · ${TRAIN_PLAYLIST}`, items: [{ code: out.drills[0] }] });
   });
 
   it("create_warmup via MCP puts the warmup playlist in the openVaim lobby", async () => {
