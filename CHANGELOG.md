@@ -4,6 +4,7 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 
 ## Unreleased
 
+- Coach left in the tray looks for a published parser pack every 6 hours until it has one.
 - Replay: line of sight is a 3D raycast against the map's own collision (openVaim's `pawn` set, read from the user's install at runtime by `adapter-openvaim/map-walls`, cached per map) instead of the 2D walk grid when available (`packages/replay/src/raycast.ts`, `AnalyzeInput.walls`); without it the walk grid is used as before.
 - Installer: packages only Coach's runtime files, unpacks the analysis worker next to DuckDB (`app.asar.unpacked`), gets an icon (built from the tray dot) and "vAim Coach" Start menu + desktop shortcuts; starting it again also reopens openVaim after a failed launch; the parser auto-install uses Windows' own `tar.exe` and logs while no pack is published; CI checks `app-update.yml` and the unpacked worker.
 
