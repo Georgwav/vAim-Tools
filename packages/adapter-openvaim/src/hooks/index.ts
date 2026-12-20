@@ -5,12 +5,13 @@ import { panel } from "./panel.js";
 import { roundHistory } from "./round-history.js";
 import { playlistsRead, playlistsWrite, playlistStart } from "./playlists.js";
 import { drillsRead, drillsWrite } from "./drills.js";
+import { gameLook } from "./game-look.js";
 import { updaterTrigger } from "./updater.js";
 
 /** Every integration point, one per Feature. */
 export const HOOKS: readonly Hook[] = [
   pointerLockSleep, lobbyButton, badge, panel, roundHistory,
-  playlistsRead, playlistsWrite, playlistStart, drillsRead, drillsWrite, updaterTrigger,
+  playlistsRead, playlistsWrite, playlistStart, drillsRead, drillsWrite, updaterTrigger, gameLook,
 ];
 
 export { safeProbe, type Hook } from "./types.js";
