@@ -5,6 +5,7 @@ import { INTERNAL, type Settings } from "./settings.js";
 import { aimError, angleBetween, dist, signedPitch, type AimError } from "./geometry.js";
 import type { IdentityResult } from "./identity.js";
 import type { DamageEvent, MatchData, RoundInfo, ShotEvent, Vec3 } from "./ingest/types.js";
+import { median } from "./stats.js";
 import type { Pose, Track } from "./tracks.js";
 
 /** A detected engagement: the contract row plus what the report needs that the contract does not carry. */
@@ -152,13 +153,27 @@ function eventChains(shots: ShotEvent[], between: DamageEvent[], quietMs: number
  * there is where my crosshair sat when the fight started. Capped at
  * confirmWindowMs before the first event.
  */
-function reactionOnset(ctx: Ctx, enemy: string, firstEvent: number): number {
+interface Onset {
+  /** Reaction onset: first sight. */
+  t: number;
+  /**
+   * When the onset came from the held-angle rule (enemy near the crosshair,
+   * view not turning), the end of that held stretch. The walk-back stops where
+   * the enemy crosses the near-crosshair line, so the error at the onset is
+   * that threshold by construction; placement is the median over the stretch.
+   */
+  heldUntil: number | null;
+}
+
+function reactionOnset(ctx: Ctx, enemy: string, firstEvent: number): Onset {
   const me = ctx.tracks.get(ctx.id.me);
-  if (!me) return firstEvent;
+  if (!me) return { t: firstEvent, heldUntil: null };
   const floor = firstEvent - ctx.cfg.engagement.confirmWindowMs;
   const times = me.timesBetween(floor, firstEvent);
   if (times[times.length - 1] !== firstEvent) times.push(firstEvent);
   let onset = firstEvent;
+  // End of the held (near, not turning) run that currently reaches back to `onset`.
+  let heldUntil: number | null = null;
   for (let i = times.length - 1; i > 0; i--) {
     const t1 = times[i] ?? firstEvent;
     const t0 = times[i - 1] ?? firstEvent;
@@ -170,9 +185,30 @@ function reactionOnset(ctx: Ctx, enemy: string, firstEvent: number): number {
     const turning = speed >= INTERNAL.flickSpeedDegS;
     const near = e0.err.total <= INTERNAL.nearCrosshairDeg;
     if (!turning && !near) break;
+    if (turning) heldUntil = null;
+    else if (heldUntil === null) heldUntil = t1;
     onset = t0;
   }
-  return onset;
+  // No step taken at all: the enemy was near the crosshair at the first event only.
+  if (onset === firstEvent) heldUntil = firstEvent;
+  return { t: onset, heldUntil };
+}
+
+/** Crosshair error at first sight: at the onset after a turn, median over the held stretch otherwise. */
+function sightError(ctx: Ctx, enemy: string, onset: Onset): { err: AimError; range: number } | null {
+  const at = errAt(ctx, onset.t, enemy);
+  if (!at || onset.heldUntil === null) return at;
+  const times = ctx.tracks.get(ctx.id.me)?.timesBetween(onset.t, onset.heldUntil) ?? [];
+  if (times[times.length - 1] !== onset.heldUntil) times.push(onset.heldUntil);
+  const errs = times.flatMap((t) => {
+    const e = errAt(ctx, t, enemy);
+    return e ? [e.err] : [];
+  });
+  const yaw = median(errs.map((e) => e.yaw));
+  const pitch = median(errs.map((e) => e.pitch));
+  const total = median(errs.map((e) => e.total));
+  if (yaw === null || pitch === null || total === null) return at;
+  return { err: { yaw, pitch, total }, range: at.range };
 }
 
 function buildEngagement(
@@ -195,8 +231,9 @@ function buildEngagement(
   const killEv = inEng.find((e) => e.dmg?.killed)?.dmg;
 
   const myActs = inEng.some((e) => e.shot || e.dmg?.damager_subject === me);
-  const start = reactionOnset(ctx, enemy, first.t);
-  const sight = errAt(ctx, start, enemy);
+  const onset = reactionOnset(ctx, enemy, first.t);
+  const start = onset.t;
+  const sight = sightError(ctx, enemy, onset);
   // Shot in the back without ever facing them: not an aim duel.
   if (!myActs && !(sight && inCone(ctx, sight))) return null;
   const firstShot = engShots[0] ?? null;

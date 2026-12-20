@@ -4,7 +4,7 @@ import { analyzeMatch } from "../src/analyze.js";
 import { calibrate } from "../src/calibration.js";
 import { resolveIdentity } from "../src/identity.js";
 import { buildTracks } from "../src/tracks.js";
-import { E1, E2, EYE_Z, HEAD_Z, MATE, ME, standardMatch } from "./synth.js";
+import { E1, E2, EYE_Z, HEAD_Z, MATE, ME, MatchBuilder, standardMatch } from "./synth.js";
 
 function run() {
   const r = analyzeMatch({ match: standardMatch(), meSubject: ME, now: 1 });
@@ -129,6 +129,28 @@ describe("engagements", () => {
     const m = standardMatch();
     const kills = m.damage.filter((d) => d.killed && (d.damager_subject === ME || d.victim_subject === ME) && d.time_ms < 60_000);
     expect(engagements.filter((e) => e.outcome !== "disengaged")).toHaveLength(kills.length);
+  });
+
+  it("held angle: an enemy walking into a steady 1° placement reports ~1°, not the near-crosshair threshold", () => {
+    const b = new MatchBuilder().round(1, 0, 10_000);
+    const meAt = { x: 0, y: 0 };
+    const stop = { x: 1500, y: 1500 * Math.tan(Math.PI / 180) }; // 1° right of my crosshair
+    b.move(ME, 0, 10_000, () => ({ ...meAt, yaw: 0 }));
+    // Jett walks in from 22° right of my crosshair (2000..2300 ms), then stands on the 1° spot.
+    b.move(E1, 0, 2801, (t) => (t < 2000 ? { x: 1500, y: 600 } : t < 2300 ? { x: 1500, y: 600 + ((t - 2000) / 300) * (stop.y - 600) } : stop));
+    b.move(E2, 0, 10_000, () => ({ x: -3000, y: 0 }));
+    b.move(MATE, 0, 10_000, () => ({ x: -500, y: -500 }));
+    b.shot(ME, 2800);
+    b.hit(ME, E1, 2800, { killed: true, fromPos: meAt, toPos: stop });
+    const r = analyzeMatch({ match: b.build("held"), meSubject: ME });
+    if (r.status !== "ok") throw new Error(r.status);
+    const e = r.engagements[0];
+    expect(e?.outcome).toBe("won");
+    expect(e?.metrics.xhair_yaw_err).toBeGreaterThan(0.8);
+    expect(e?.metrics.xhair_yaw_err).toBeLessThan(1.5);
+    // first sight is still when she came near the crosshair, so reaction time stays meaningful
+    expect(e?.metrics.t_first_shot).toBeGreaterThan(450);
+    expect(e?.metrics.t_first_shot).toBeLessThan(560);
   });
 
   it("is deterministic", () => {
