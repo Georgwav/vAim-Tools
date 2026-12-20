@@ -14,6 +14,7 @@
 import type { Clip, ClipSummary, DrillTemplate, GameLook, PageToCoach, PanelState } from "@vaim-coach/contracts";
 import { drillForClip, mapIdOf, mapNameOf, paramsFor } from "@vaim-coach/drills";
 import type { CoachData } from "../api/index.js";
+import { buildCarryOver } from "../db/carry-over.js";
 import type { Logger } from "../api/log.js";
 import type { CoachServices } from "../api/services.js";
 import type { ViewerService } from "../viewer/service.js";
@@ -186,7 +187,14 @@ export class CoachController {
 
   async panelState(): Promise<PanelState> {
     const { db } = this.o.data;
-    const [counts, last] = await Promise.all([db.counts(), db.listReplays(1)]);
+    const [counts, last, carryOver] = await Promise.all([
+      db.counts(),
+      db.listReplays(1),
+      db.carryOverInput().then(buildCarryOver).catch((e: unknown) => {
+        this.o.log.warn("carry-over failed", { error: String(e).slice(0, 500) });
+        return [];
+      }),
+    ]);
     const r = last[0] ?? null;
     const clips = r ? await db.listClips({ matchId: r.matchId, status: "all", limit: 3 }) : [];
     const feats = Object.values(this.o.channel.features());
@@ -201,6 +209,7 @@ export class CoachController {
         openVaim: "unknown",
         parser: this.o.updates?.parser() ?? "current",
       },
+      carryOver,
     };
   }
 
