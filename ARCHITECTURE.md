@@ -128,7 +128,9 @@ Metrics per engagement:
 | `flick_err` | angle at first shot |
 | `overshoot` | yaw_err changed sign between sight and first shot beyond a threshold |
 | `t_first_shot`, `t_first_dmg` | ms from first sight |
-| `moving_shot_share` | share of my shots with horizontal speed above threshold (config) |
+| `moving_shot_share` | share of my shots above `movingSpeedShare` (25%) of gun run speed, VALORANT's accuracy dead zone (Leetify uses the same idea at 34% in CS2) |
+| `off_head_share` | share of aim samples from first sight to first shot with \|pitch_err\| > `headLevelDeg` |
+| `settle_ms` | ms from first sight until the crosshair is within `settleDeg` and no longer turning |
 | `first_bullet` | head/body/leg/miss |
 | `outcome` | won / lost / traded (teammate killed them ≤3 s after) / disengaged |
 

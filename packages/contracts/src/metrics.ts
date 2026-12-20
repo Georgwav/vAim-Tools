@@ -12,6 +12,8 @@ export const MetricName = z.enum([
   "t_first_shot",
   "t_first_dmg",
   "moving_shot_share",
+  "off_head_share",
+  "settle_ms",
 ]);
 export type MetricName = z.infer<typeof MetricName>;
 export const METRIC_NAMES = MetricName.options;
@@ -27,6 +29,8 @@ export const METRIC_UNITS: Record<MetricName, MetricUnit> = {
   t_first_shot: "ms",
   t_first_dmg: "ms",
   moving_shot_share: "share",
+  off_head_share: "share",
+  settle_ms: "ms",
 };
 
 export const FirstBullet = z.enum(["head", "body", "leg", "miss"]);
@@ -46,6 +50,10 @@ export const MetricValues = z.object({
   t_first_shot: z.number().nonnegative().nullable(),
   t_first_dmg: z.number().nonnegative().nullable(),
   moving_shot_share: z.number().min(0).max(1).nullable(),
+  /** Share of my aim samples from first sight to the first shot with |pitch error| above the head-level band. */
+  off_head_share: z.number().min(0).max(1).nullable(),
+  /** ms from first sight until the crosshair settles on the enemy (near and no longer turning); null if it never does. */
+  settle_ms: z.number().nonnegative().nullable(),
 });
 export type MetricValues = z.infer<typeof MetricValues>;
 

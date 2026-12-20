@@ -49,6 +49,12 @@ export function clipLine(e: Engagement, dominant: MetricName): string {
     case "moving_shot_share":
       what = `${Math.round(v * 100)}% of shots on the move vs ${who(a)}`;
       break;
+    case "off_head_share":
+      what = `crosshair off head level ${Math.round(v * 100)}% of the time vs ${who(a)}`;
+      break;
+    case "settle_ms":
+      what = `aim settled on ${who(a)} after ${Math.round(v)} ms`;
+      break;
   }
   return `R${e.round} ${fmtRoundTime(e.firstSightMs)} · ${what} · ${e.outcome}`;
 }
