@@ -7,6 +7,7 @@ import type { IdentityResult } from "./identity.js";
 import type { DamageEvent, MatchData, RoundInfo, ShotEvent, Vec3 } from "./ingest/types.js";
 import { median } from "./stats.js";
 import type { Pose, Track } from "./tracks.js";
+import { buildVisibility, type Visibility } from "./visibility.js";
 
 /** A detected engagement: the contract row plus what the report needs that the contract does not carry. */
 export interface Detected {
@@ -25,6 +26,7 @@ interface Ctx {
   cfg: Settings;
   hHalf: number;
   vHalf: number;
+  vis: Visibility;
 }
 
 type Ev = { t: number; shot?: ShotEvent; dmg?: DamageEvent };
@@ -43,7 +45,19 @@ export function detectEngagements(
   const hHalf = cfg.engagement.viewConeHalfAngleDeg;
   // Vertical half-FOV of a 16:9 view with that horizontal half-FOV.
   const vHalf = (Math.atan(Math.tan((hHalf * Math.PI) / 180) / INTERNAL.aspect) * 180) / Math.PI;
-  const ctx: Ctx = { match, tracks, id, cal, cfg, hHalf, vHalf };
+  const deaths = new Map<string, number[]>();
+  for (const d of match.damage) {
+    if (!d.killed || !d.victim_subject) continue;
+    let list = deaths.get(d.victim_subject);
+    if (!list) deaths.set(d.victim_subject, (list = []));
+    list.push(d.time_ms);
+  }
+  const eyeAt = (subject: string, t: number) => {
+    const p = tracks.get(subject)?.at(t, INTERNAL.maxPoseGapMs);
+    return p ? eyeOf(p, cal) : null;
+  };
+  const vis = buildVisibility({ match, eyeAt, deaths, cfg });
+  const ctx: Ctx = { match, tracks, id, cal, cfg, hHalf, vHalf, vis };
   const me = tracks.get(id.me);
   if (!me) return [];
 
@@ -86,6 +100,12 @@ function headOf(p: Pose, cal: Calibration): Vec3 {
   return { x: p.pos.x, y: p.pos.y, z: p.pos.z + cal.head_z_standing };
 }
 
+/** Could I see this enemy's head at t? true / false (behind a wall) / null (unknown). */
+function seenAt(ctx: Ctx, t: number, enemy: string): boolean | null {
+  const ep = ctx.tracks.get(enemy)?.at(t, INTERNAL.maxPoseGapMs);
+  return ep ? ctx.vis.seen(t, ctx.id.me, headOf(ep, ctx.cal), enemy) : null;
+}
+
 function errAt(ctx: Ctx, t: number, enemy: string): { err: AimError; range: number; me: Pose } | null {
   const mp = ctx.tracks.get(ctx.id.me)?.at(t, INTERNAL.maxPoseGapMs);
   const ep = ctx.tracks.get(enemy)?.at(t, INTERNAL.maxPoseGapMs);
@@ -99,14 +119,14 @@ function inCone(ctx: Ctx, e: { err: AimError; range: number } | null): boolean {
   return !!e && Math.abs(e.err.yaw) <= ctx.hHalf && Math.abs(e.err.pitch) <= ctx.vHalf && e.range <= ctx.cfg.engagement.maxRangeCm;
 }
 
-/** Each of my shots goes to the in-cone enemy closest to the crosshair, or nobody. */
+/** Each of my shots goes to the in-cone, not-behind-a-wall enemy closest to the crosshair, or nobody. */
 function attributeShots(ctx: Ctx, shots: ShotEvent[]): Map<ShotEvent, string> {
   const out = new Map<ShotEvent, string>();
   for (const s of shots) {
     let best: { enemy: string; angle: number } | null = null;
     for (const enemy of ctx.id.enemies) {
       const e = errAt(ctx, s.time_ms, enemy);
-      if (!e || !inCone(ctx, e)) continue;
+      if (!e || !inCone(ctx, e) || seenAt(ctx, s.time_ms, enemy) === false) continue;
       if (!best || e.err.total < best.angle) best = { enemy, angle: e.err.total };
     }
     if (best) out.set(s, best.enemy);
@@ -181,6 +201,8 @@ function reactionOnset(ctx: Ctx, enemy: string, firstEvent: number): Onset {
     const p1 = me.at(t1, INTERNAL.maxPoseGapMs);
     const e0 = errAt(ctx, t0, enemy);
     if (!p0 || !p1 || !e0) break;
+    // Behind a wall: they were not in sight yet, so the reaction cannot have started.
+    if (seenAt(ctx, t0, enemy) === false) break;
     const speed = (angleBetween(p0.yaw, signedPitch(p0.pitch), p1.yaw, signedPitch(p1.pitch)) / Math.max(1, t1 - t0)) * 1000;
     const turning = speed >= INTERNAL.flickSpeedDegS;
     const near = e0.err.total <= INTERNAL.nearCrosshairDeg;
@@ -234,8 +256,8 @@ function buildEngagement(
   const onset = reactionOnset(ctx, enemy, first.t);
   const start = onset.t;
   const sight = sightError(ctx, enemy, onset);
-  // Shot in the back without ever facing them: not an aim duel.
-  if (!myActs && !(sight && inCone(ctx, sight))) return null;
+  // Shot in the back without ever facing them, or through a wall: not an aim duel.
+  if (!myActs && !(sight && inCone(ctx, sight) && seenAt(ctx, first.t, enemy) !== false)) return null;
   const firstShot = engShots[0] ?? null;
   const firstDmg = myDmg[0] ?? null;
 
