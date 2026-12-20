@@ -13,6 +13,7 @@ export function createViewerSource(o: {
   meSubject: () => string | null;
 }): ViewerSource {
   return {
+    mapOf: async (matchId) => (await o.db.getReplay(matchId))?.map ?? null,
     async loadMatch(matchId): Promise<ViewerMatchData | null> {
       const replay = await o.db.getReplay(matchId);
       if (!replay?.sourceSha256) return null;

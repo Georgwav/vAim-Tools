@@ -24,7 +24,7 @@ Why:
 │  Local API  127.0.0.1:<port> + token  ◄── MCP server (separate proc)   │
 │  Replay Worker ── child proc ──► vrfkit.exe (pinned, SHA-checked)      │
 │  Analysis (worker thread) ─► DuckDB  %APPDATA%\VaimCoach\coach.duckdb  │
-│  Viewer window (2D v1 / 3D v2)                                         │
+│  Match player (3D; 2D fallback)                                         │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -158,7 +158,9 @@ Claude never reads Parquet or tick data.
 - Coach button in the top bar with a **badge = unreviewed clips**.
 - Panel: last replay summary, 3 clip cards (`line`, **Watch**, **Train this**), warmup buttons, feature-health dot, update status.
 
-**Viewer window (Coach):**
+**Match player (Coach, 3D):** Watch opens the whole match from my own eyes in openVaim's map, with my hands, gun, crosshair and aspect ratio. A borderless Coach window covers the game's page exactly, because openVaim only loads its own address and three.js stays out of its page (rule 6); a round closes it. One timeline: rounds at true length, mistakes in red, Train this and Got it.
+
+**Minimap viewer (fallback without openVaim or the map):**
 - v1 2D minimap. Minimaps and transforms come from valorant-api.com map data (`xMultiplier, yMultiplier, xScalarToAdd, yScalarToAdd`; check the axis order against a known spawn). Coach fetches and caches them. The page never touches the network.
 - Players as dots + your view cone. **Two rays: where you aimed vs where the enemy's head was.**
 - Round timeline with every engagement as a tick and the **top 3 in red**. `J/K` = prev/next clip, loop from first_sight−2 s to end+1 s, 0.25× / 0.5× / 1×.

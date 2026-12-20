@@ -79,6 +79,29 @@ export const SpottedEvent = z.object({
 });
 export type SpottedEvent = z.infer<typeof SpottedEvent>;
 
+/** A flash/blind or concussion on one player, from the game's own per-player state in fields.parquet. */
+export const Debuff = z.object({
+  kind: z.enum(["blind", "concuss"]),
+  character_net_guid: z.number().int(),
+  start_ms: z.number(),
+  end_ms: z.number(),
+});
+export type Debuff = z.infer<typeof Debuff>;
+
+/** Something standing in the way for a while: a smoke (ball of `size` cm radius) or a wall piece (`size` cm wide). */
+export const Zone = z.object({
+  kind: z.enum(["smoke", "wall"]),
+  size: z.number(),
+  x: z.number(),
+  y: z.number(),
+  /** The floor it was placed on. */
+  z: z.number(),
+  yaw: z.number(),
+  start_ms: z.number(),
+  end_ms: z.number(),
+});
+export type Zone = z.infer<typeof Zone>;
+
 export const MatchData = z.object({
   match_id: z.string(),
   map: z.string().nullable(),
@@ -90,5 +113,9 @@ export const MatchData = z.object({
   shots: z.array(ShotEvent),
   /** Absent when the export has no fields.parquet or the build lacks the route. */
   spotted: z.array(SpottedEvent).optional(),
+  /** Absent/empty when the export has no such fields. */
+  debuffs: z.array(Debuff).optional(),
+  /** Smokes and walls of the agents in zones.ts; absent/empty when the export has no actors. */
+  zones: z.array(Zone).optional(),
 });
 export type MatchData = z.infer<typeof MatchData>;

@@ -14,8 +14,9 @@ import type { PanelState } from "@vaim-coach/contracts";
 import type { ViewerPayload } from "@vaim-coach/viewer";
 import { fileLogger } from "../api/log.js";
 import { resolvePaths } from "../db/paths.js";
-import { createCoachLauncher, createTray, loadAdapterBundle, type CoachSession, type ElectronLike } from "../launcher/index.js";
+import { createCoachLauncher, createTray, findOpenVaim, loadAdapterBundle, type CoachSession, type ElectronLike } from "../launcher/index.js";
 import { viewerHtml } from "../viewer/html.js";
+import { povWindow } from "./pov-window.js";
 import type { PageChannel } from "../app/services.js";
 import { loadConfig, sessionChannel, startCoach, type Coach } from "../app/index.js";
 
@@ -80,6 +81,7 @@ function viewerWindow(getCoach: () => Coach | null) {
       win.show();
       win.focus();
     },
+    showPov: povWindow(),
   };
 }
 
@@ -116,6 +118,10 @@ async function main(): Promise<void> {
     paths,
     log,
     version: app.getVersion(),
+    pov: {
+      exe: async () => (await findOpenVaim({ configuredPath: config.openVaimPath ?? undefined }))?.exePath ?? null,
+      pageJs: () => readFile(asset("pov.js"), "utf8"),
+    },
     workerUrl: pathToFileURL(asset("worker.mjs")),
     coachUpdates: {
       status: () => coachStatus,

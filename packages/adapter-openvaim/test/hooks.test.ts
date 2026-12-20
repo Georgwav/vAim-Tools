@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 /* eslint-disable @typescript-eslint/no-non-null-assertion -- test lookups on a known fixture */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AiDrill, AiPlaylist, DrillRef, FeatureMatrix, Feature, Playlist, RoundResult } from "@vaim-coach/contracts";
 import { HOOKS, probeAll } from "../src/index.js";
 import { ensureButton, setBadge, TOP_RIGHT } from "../src/hooks/lobby-button.js";
 import { listResults, onRound, RESULT_EVENT } from "../src/hooks/round-history.js";
-import { listPlaylists, writePlaylist, deletePlaylist, startPlaylist, PLAYLISTS_KEY } from "../src/hooks/playlists.js";
+import { listPlaylists, writePlaylist, deletePlaylist, resumeStart, startPlaylist, PLAYLISTS_KEY } from "../src/hooks/playlists.js";
 import { listDrills, writeDrill, deleteDrill } from "../src/hooks/drills.js";
 import { triggerUpdate } from "../src/hooks/updater.js";
 import { watchPage } from "../src/hooks/page-watch.js";
@@ -122,6 +122,25 @@ describe("playlists", () => {
   it("deletes an AI playlist", () => {
     expect(deletePlaylist("ai000001").before).toMatchObject({ name: "AI · Crosshair placement" });
     expect(stored().map((p) => p.id)).toEqual(["k3j2h1g0"]);
+  });
+
+  it("after writing a drill: loads the lobby again, then starts the playlist", async () => {
+    vi.useFakeTimers();
+    try {
+      const game = installGame()!;
+      await writeDrill(AiDrill.parse(aiDrill()));
+      const reload = vi.fn();
+      expect(startPlaylist("ai000001", reload)).toEqual({ started: false });
+      expect(game.playlist.start).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+      expect(reload).toHaveBeenCalledOnce();
+      resumeStart(() => { throw new Error("must start"); });
+      vi.advanceTimersByTime(1000);
+      expect(game.playlist.start).toHaveBeenCalledWith("ai000001");
+      resumeStart(() => {}); // only once
+      vi.advanceTimersByTime(1000);
+      expect(game.playlist.start).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
   });
 
   it("starts a playlist through openVaim's own start", () => {

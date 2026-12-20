@@ -1,3 +1,5 @@
+import { toZones } from "../src/ingest/zones.js";
+import { throughSmoke } from "../src/visibility.js";
 import { DEFAULT_CONFIG, Engagement, WeaknessReport, estimateTokens } from "@vaim-coach/contracts";
 import { describe, expect, it } from "vitest";
 import { analyzeMatch } from "../src/analyze.js";
@@ -228,6 +230,27 @@ describe("borrowed metrics (Leetify, OP.GG)", () => {
     expect(r.engagements[0]?.metrics.t_first_dmg).toBeNull();
   });
 
+  it("a fight I was flashed in is kept but not measured or clipped", () => {
+    const plain = run();
+    const fight = plain.engagements[0];
+    if (!fight) throw new Error("no fight");
+    const flashed = (start: number, guid = 101) => {
+      const m = standardMatch();
+      m.debuffs = [{ kind: "blind", character_net_guid: guid, start_ms: start, end_ms: start + 1000 }];
+      const r = analyzeMatch({ match: m, meSubject: ME });
+      if (r.status !== "ok") throw new Error(r.status);
+      return r;
+    };
+    const r = flashed(fight.replayMs - 500);
+    expect(r.engagements).toHaveLength(plain.engagements.length);
+    expect(r.engagements[0]?.outcome).toBe(fight.outcome);
+    expect(Object.values(r.engagements[0]?.metrics ?? {}).every((v) => v === null)).toBe(true);
+    expect(r.clips.some((c) => c.engagementId === fight.id)).toBe(false);
+    // Somebody else's flash, or one long over, changes nothing.
+    expect(flashed(fight.replayMs - 500, 201).engagements).toEqual(plain.engagements);
+    expect(flashed(fight.replayMs - 5000).engagements).toEqual(plain.engagements);
+  });
+
   it("moving shots are a share of run speed (25% of 540 = 135 cm/s)", () => {
     const at = (vy: number) => {
       const m = standardMatch();
@@ -259,5 +282,16 @@ describe("report", () => {
     const r = analyzeMatch({ match: m, meSubject: ME, meta: { mode: "Competitive", score: "13-11", playedAt: 1_766_000_000_000 } });
     if (r.status !== "ok") throw new Error();
     expect(estimateTokens(r.report)).toBeLessThanOrEqual(600);
+  });
+});
+
+describe("smokes", () => {
+  it("block the line through them, not the one beside or short of them", () => {
+    const s = { x: 1000, y: 0, z: 0, size: 400 };
+    const eye = { x: 0, y: 0, z: 160 };
+    expect(throughSmoke(eye, { x: 2000, y: 0, z: 160 }, s)).toBe(true);
+    expect(throughSmoke(eye, { x: 2000, y: 2000, z: 160 }, s)).toBe(false);
+    expect(throughSmoke(eye, { x: 500, y: 0, z: 160 }, s)).toBe(false);
+    expect(toZones([{ cls: "Zone_Wraith_4_Smoke_C", x: 1, y: 2, z: 3, yaw: 0, start: 5, end: null }, { cls: "Other_C", x: 0, y: 0, z: 0, yaw: 0, start: 0, end: 1 }])).toMatchObject([{ kind: "smoke", start_ms: 5 }]);
   });
 });

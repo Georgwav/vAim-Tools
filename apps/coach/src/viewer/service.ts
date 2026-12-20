@@ -8,10 +8,13 @@
  *   ViewerSource → replay ingest of the kept Parquet + stored engagements (T3/T5)
  *   ViewerWindow → the Electron BrowserWindow (preload exposes ViewerHost)
  */
-import { DEFAULT_CONFIG, type Clip, type ClipStatus, type CoachConfig, type Engagement, type WriteAck } from "@vaim-coach/contracts";
+import { DEFAULT_CONFIG, DEFAULT_LOOK, type Clip, type ClipStatus, type CoachConfig, type Engagement, type GameLook, type ScreenRect, type WriteAck } from "@vaim-coach/contracts";
 import { MarkReviewedRequest, ViewerPayload } from "@vaim-coach/viewer";
 import { buildClipTrack, type ViewerMatch } from "./build-track.js";
 import type { MinimapStore, ViewerLog } from "./minimaps.js";
+import { clipAssets } from "@vaim-coach/adapter-openvaim/clip-assets";
+import { povMatch } from "./pov-scene.js";
+import { PovServer } from "./pov.js";
 
 export interface ViewerDb {
   getClip(id: string): Promise<Clip | null>;
@@ -30,11 +33,15 @@ export interface ViewerMatchData {
 export interface ViewerSource {
   /** null when the match's Parquet is gone or unreadable. */
   loadMatch(matchId: string): Promise<ViewerMatchData | null>;
+  /** Map name, without reading the match. */
+  mapOf(matchId: string): Promise<string | null>;
 }
 
 export interface ViewerWindow {
   /** Show (or focus) the viewer window; its preload serves `load` with this payload. */
   show(payload: ViewerPayload): Promise<void>;
+  /** Show the 3D player at this local address, on top of `over` (the game) when given. Returns how to close it. */
+  showPov?(url: string, onClosed: () => void, over?: ScreenRect): Promise<() => void>;
 }
 
 export class ViewerError extends Error {
@@ -47,24 +54,105 @@ export class ViewerError extends Error {
   }
 }
 
+export interface PovOptions {
+  /** openVaim.exe, null when it is not installed. */
+  exe: () => Promise<string | null>;
+  /** Built packages/viewer/dist/pov.js. */
+  pageJs: () => Promise<string>;
+  /** Crosshair, aspect ratio and gun position from openVaim's settings. */
+  look?: () => GameLook;
+}
+
 export interface ViewerServiceOptions {
   db: ViewerDb;
   source: ViewerSource;
   window: ViewerWindow;
   minimaps?: MinimapStore | null;
+  /** 3D clip player. Without it, without openVaim, or when it fails, Watch opens the minimap viewer. */
+  pov?: PovOptions | null;
   config?: () => CoachConfig;
   /** Called after a clip is marked reviewed (refresh the panel badge). */
   onReviewed?: (clip: Clip) => void;
+  /** "Train this" in the 3D player. */
+  onTrain?: (clipId: string) => Promise<void>;
   log?: ViewerLog;
 }
 
 export class ViewerService {
   private readonly log: ViewerLog;
+  private pov: { server: PovServer; hide: () => void } | null = null;
   constructor(private readonly o: ViewerServiceOptions) {
     this.log = o.log ?? (() => {});
   }
 
-  /** "Watch" on a clip card: open the viewer at that clip; J/K moves through the match's other top clips. */
+  /** "Watch" on a clip card: the whole match in 3D, starting at that clip. */
+  async watch(clipId: string, over?: ScreenRect): Promise<void> {
+    const clip = await this.o.db.getClip(clipId);
+    if (!clip) throw new ViewerError("not_found", `clip ${clipId} not found`);
+    const { pov, window } = this.o;
+    const exe = window.showPov ? await pov?.exe() : null;
+    if (!pov || !window.showPov || !exe) return void (await this.open(clipId));
+    const { viewer } = this.o.config?.() ?? DEFAULT_CONFIG;
+    const warn = (msg: string) => this.log("warn", "pov: assets", { msg });
+    const map = await this.o.source.mapOf(clip.matchId);
+    let mapFiles: Record<string, string>;
+    try {
+      mapFiles = clipAssets(exe, map ?? "", [], { agent: null, weapons: [] }, warn).files;
+    } catch (e) {
+      this.log("warn", "viewer: no 3D map, opening the minimap", { map, error: String(e) });
+      return void (await this.open(clipId));
+    }
+    const server = await PovServer.start({
+      pageJs: await pov.pageJs(),
+      log: this.log,
+      setup: { look: pov.look?.() ?? DEFAULT_LOOK, speeds: viewer.speeds, files: Object.keys(mapFiles) },
+      files: mapFiles,
+      match: async () => {
+        const { data, clips } = await this.match(clip);
+        const { players, shots } = data.match;
+        const me = players.find((p) => p.subject === data.meSubject);
+        const own = { agent: me?.agent ?? null, weapons: shots.flatMap((s) => (s.subject === data.meSubject && s.weapon_name ? [s.weapon_name] : [])) };
+        const assets = clipAssets(exe, map ?? "", players.flatMap((p) => p.agent ?? []), own, warn);
+        return { ...povMatch({ data, clips, startClipId: clip.id, viewer, assets }), files: assets.files };
+      },
+      onReviewed: async (id) => {
+        const c = await this.o.db.getClip(id);
+        await this.markReviewed({ clipId: id, note: c?.note ?? "" });
+      },
+      onTrain: async (id) => {
+        if (!this.o.onTrain) throw new ViewerError("no_data", "training is not available");
+        await this.o.onTrain(id);
+      },
+      onError: (e) => {
+        this.log("warn", "viewer: 3D player failed, opening the minimap", { clipId, error: e.message });
+        this.open(clipId).catch((x: unknown) => this.log("error", "viewer: minimap failed", { clipId, error: String(x) }));
+      },
+    });
+    this.pov?.server.close();
+    const now = { server, hide: () => {} };
+    this.pov = now;
+    now.hide = await window.showPov(server.url, () => server.close(), over);
+    this.log("info", "viewer: 3D player opened", { clipId, overGame: !!over });
+  }
+
+  /** Closes the 3D player: a round started or Coach quits. */
+  close(): void {
+    this.pov?.hide();
+    this.pov?.server.close();
+    this.pov = null;
+  }
+
+  private async match(clip: Clip): Promise<{ data: ViewerMatchData; clips: Clip[] }> {
+    const data = await this.o.source.loadMatch(clip.matchId);
+    if (!data) {
+      this.log("warn", "viewer: match data unavailable", { matchId: clip.matchId });
+      throw new ViewerError("no_data", `replay data for ${clip.matchId} is not available`);
+    }
+    const all = (await this.o.db.listClips({ matchId: clip.matchId, status: "all", limit: 50 })).sort((a, b) => a.rank - b.rank);
+    return { data, clips: all.some((c) => c.id === clip.id) ? all : [...all, clip] };
+  }
+
+  /** Minimap viewer at that clip; J/K moves through the match's other top clips. */
   async open(clipId: string): Promise<ViewerPayload> {
     const payload = await this.payload(clipId);
     await this.o.window.show(payload);
@@ -75,14 +163,8 @@ export class ViewerService {
   async payload(clipId: string): Promise<ViewerPayload> {
     const clip = await this.o.db.getClip(clipId);
     if (!clip) throw new ViewerError("not_found", `clip ${clipId} not found`);
-    const data = await this.o.source.loadMatch(clip.matchId);
-    if (!data) {
-      this.log("warn", "viewer: match data unavailable", { matchId: clip.matchId });
-      throw new ViewerError("no_data", `replay data for ${clip.matchId} is not available`);
-    }
+    const { data, clips } = await this.match(clip);
     const cfg = this.o.config?.() ?? DEFAULT_CONFIG;
-    const all = (await this.o.db.listClips({ matchId: clip.matchId, status: "all", limit: 50 })).sort((a, b) => a.rank - b.rank);
-    const clips = all.some((c) => c.id === clip.id) ? all : [...all, clip];
     const tracks = [];
     for (const c of clips) {
       try {

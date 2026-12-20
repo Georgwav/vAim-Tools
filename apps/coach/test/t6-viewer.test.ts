@@ -1,10 +1,10 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ClipTrack, type Clip } from "@vaim-coach/contracts";
-import { COLORS, Playback, TrackIndex, buildScene, drawScene, fitTransform, layout, type Ctx2D } from "@vaim-coach/viewer";
-import { MinimapStore, ViewerError, ViewerService, buildClipTrack, mapKey, viewerHtml, type ViewerDb, type ViewerWindow } from "../src/viewer/index.js";
+import { ClipTrack, DEFAULT_LOOK, type Clip } from "@vaim-coach/contracts";
+import { PovMatch, COLORS, Playback, TrackIndex, buildScene, drawScene, fitTransform, layout, type Ctx2D } from "@vaim-coach/viewer";
+import { MinimapStore, ViewerError, PovServer, ViewerService, buildClipTrack, povMatch, mapKey, viewerHtml, type ViewerDb, type ViewerWindow } from "../src/viewer/index.js";
 import { CLIPS, ENGAGEMENTS, ME, VIEWER, fixtureData, fixtureMatch } from "./t6-fixture.js";
 
 function fakeDb(clips: Clip[] = CLIPS.map((c) => ({ ...c }))): ViewerDb & { clips: Clip[] } {
@@ -25,7 +25,7 @@ function setup(extra: Partial<ConstructorParameters<typeof ViewerService>[0]> = 
   const db = fakeDb();
   const shown: unknown[] = [];
   const window: ViewerWindow = { show: async (p) => void shown.push(p) };
-  const service = new ViewerService({ db, source: { loadMatch: async () => fixtureData() }, window, ...extra });
+  const service = new ViewerService({ db, source: { mapOf: async () => "Ascent", loadMatch: async () => fixtureData() }, window, ...extra });
   return { db, shown, service };
 }
 
@@ -189,7 +189,7 @@ describe("T6 mark reviewed + note", () => {
 describe("T6 degrade gracefully", () => {
   it("reports no_data when the Parquet is gone, and not_found for unknown clips", async () => {
     const log = vi.fn();
-    const { service } = setup({ source: { loadMatch: async () => null }, log });
+    const { service } = setup({ source: { mapOf: async () => null, loadMatch: async () => null }, log });
     await expect(service.open("clip-1")).rejects.toMatchObject({ code: "no_data" });
     expect(log).toHaveBeenCalledWith("warn", expect.any(String), expect.any(Object));
     await expect(service.open("missing")).rejects.toMatchObject({ code: "not_found" });
@@ -198,7 +198,7 @@ describe("T6 degrade gracefully", () => {
   it("skips a clip that can't be built but still opens the requested one", async () => {
     const data = fixtureData();
     data.engagements = data.engagements.filter((e) => e.id !== "eng-d");
-    const { service } = setup({ source: { loadMatch: async () => data } });
+    const { service } = setup({ source: { mapOf: async () => "Ascent", loadMatch: async () => data } });
     const payload = await service.payload("clip-1");
     expect(payload.clips.map((c) => c.clip.id)).toEqual(["clip-1", "clip-2"]);
   });
@@ -255,5 +255,61 @@ describe("T6 viewer window document", () => {
     expect(html).toContain("default-src 'none'");
     expect(html).not.toContain('"</script>"');
     expect(fixtureMatch().map).toBe("Ascent");
+  });
+});
+
+describe("3D match player", () => {
+  const look = DEFAULT_LOOK;
+  const build = () => povMatch({ data: fixtureData(), clips: CLIPS, startClipId: CLIPS[0]?.id ?? "", viewer: VIEWER, assets: { rig: null, files: {} } });
+
+  it("holds the whole match: every round, the clips as mistakes, the other fights, everyone's movement", () => {
+    const { match, motion } = build();
+    expect(PovMatch.parse(match)).toEqual(match);
+    expect(match.rounds).toHaveLength(fixtureMatch().rounds.length);
+    expect(match.marks.filter((m) => m.top).map((m) => m.id).sort()).toEqual(CLIPS.map((c) => c.id).sort());
+    expect(match.marks).toHaveLength(ENGAGEMENTS.length);
+    for (const m of match.marks) expect(m.from <= m.sight && m.sight <= m.to).toBe(true);
+    const rows = match.motion.reduce((n, r) => n + r.rows, 0);
+    expect(motion.byteLength).toBe(rows * 6 * 4);
+    expect(match.players.find((p) => p.guid === ME)?.team).toBe("ally");
+  });
+
+  it("serves only what it was given, behind its random path", async () => {
+    const seen: string[] = [];
+    const errors: string[] = [];
+    const dir = await mkdtemp(join(tmpdir(), "pov-"));
+    await writeFile(join(dir, "m.glb"), "map");
+    const s = await PovServer.start({
+      setup: { look, speeds: [1], files: ["map.glb"] }, files: { "map.glb": join(dir, "m.glb") },
+      match: async () => ({ ...build(), files: {} }), pageJs: "1",
+      onReviewed: async (id) => void seen.push(`done ${id}`),
+      onTrain: async () => { throw new Error("openVaim is not running"); },
+      onError: (e) => void errors.push(e.message), log: () => {},
+    });
+    try {
+      expect(await (await fetch(`${s.url}map.glb`)).text()).toBe("map");
+      expect((await (await fetch(`${s.url}match.json`)).json() as { me: string }).me).toBe(ME);
+      for (const bad of [`${s.url}other`, `${s.url}..%2f..%2fm.glb`, `${new URL(s.url).origin}/map.glb`]) expect((await fetch(bad)).status).toBe(404);
+      expect((await fetch(`${s.url}reviewed/a%3Ab`, { method: "POST" })).status).toBe(204);
+      expect((await fetch(`${s.url}train/x`, { method: "POST" })).status).toBe(500);
+      await fetch(`${s.url}error`, { method: "POST", body: "no WebGL" });
+      expect(seen).toEqual(["done a:b"]);
+      expect(errors).toEqual([expect.stringContaining("no WebGL")]);
+    } finally {
+      s.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to the minimap without openVaim or its map", async () => {
+    const id = CLIPS[0]?.id ?? "";
+    const showPov = vi.fn();
+    for (const exe of [null, "C:/nowhere/openVaim.exe"]) {
+      const shown: unknown[] = [];
+      const { service } = setup({ window: { show: async (p) => void shown.push(p), showPov }, pov: { exe: async () => exe, pageJs: async () => "" } });
+      await service.watch(id);
+      expect(shown).toHaveLength(1);
+    }
+    expect(showPov).not.toHaveBeenCalled();
   });
 });

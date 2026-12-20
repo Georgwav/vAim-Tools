@@ -10,7 +10,8 @@ import type { Settings } from "./settings.js";
  *    only, and only at the moment of my death.
  * 2. A 2D wall check: an occupancy grid of every spot any player stood on
  *    this match. A line that crosses a long stretch nobody ever walked runs
- *    through a wall. No height, no smokes: a cheap filter, not a raycast.
+ *    through a wall. No height: a cheap filter, not a raycast.
+ * 3. Smokes: a line through a standing smoke is not seen.
  *    The idea comes from vrf-replay's radar-grid sight model (own code).
  */
 export interface Visibility {
@@ -24,6 +25,8 @@ export const VIS = {
   minWallRunCm: 150,
   /** Below this many walked cells the match is too sparse to trust the grid (≈ 500 m²). */
   minWalkedCells: 2000,
+  /** Share of a smoke's radius that really blocks the view. */
+  smokeCore: 0.9,
   /** A death reveal belongs to a death within this window (ms). */
   alarmWindowMs: 200,
 } as const;
@@ -76,6 +79,14 @@ export class WalkGrid {
   }
 }
 
+/** Does the line a→b pass through the smoke ball? Slightly smaller than drawn: the edge can be seen through. */
+export function throughSmoke(a: Vec3, b: Vec3, s: { x: number; y: number; z: number; size: number }): boolean {
+  const d = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+  const len2 = d.x * d.x + d.y * d.y + d.z * d.z;
+  const f = len2 ? Math.min(1, Math.max(0, ((s.x - a.x) * d.x + (s.y - a.y) * d.y + (s.z - a.z) * d.z) / len2)) : 0;
+  return Math.hypot(a.x + d.x * f - s.x, a.y + d.y * f - s.y, a.z + d.z * f - s.z) < s.size * VIS.smokeCore;
+}
+
 export interface VisibilityInput {
   match: MatchData;
   /** subject → their eye position at t (null when not replicated). */
@@ -91,6 +102,8 @@ export function buildVisibility({ match, eyeAt, deaths, cfg }: VisibilityInput):
 
   const grid = cfg.engagement.wallCheck ? new WalkGrid(match.movement.map((r) => ({ x: r.pos_x, y: r.pos_y }))) : null;
   const useGrid = grid !== null && grid.walked >= VIS.minWalkedCells;
+
+  const smokes = (match.zones ?? []).filter((z) => z.kind === "smoke");
 
   // A reveal is attributed to a death only when exactly one death is that close to it.
   const allDeaths = [...deaths.entries()].flatMap(([s, ts]) => ts.map((t) => ({ s, t })));
@@ -110,9 +123,10 @@ export function buildVisibility({ match, eyeAt, deaths, cfg }: VisibilityInput):
       for (const r of reveals.get(viewer) ?? []) {
         if (Math.abs(r.t - t) <= VIS.alarmWindowMs && r.seen.has(targetSubject)) return true;
       }
-      if (!useGrid || !grid) return null;
       const eye = eyeAt(viewer, t);
       if (!eye) return null;
+      if (smokes.some((s) => t >= s.start_ms && t < s.end_ms && throughSmoke(eye, target, s))) return false;
+      if (!useGrid || !grid) return null;
       return !grid.blocked(eye, target);
     },
   };

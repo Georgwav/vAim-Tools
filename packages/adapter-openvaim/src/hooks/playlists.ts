@@ -6,6 +6,8 @@
 import type { AiPlaylist, Playlist } from "@vaim-coach/contracts";
 import type { Hook } from "./types.js";
 import { guard, ok, fail, win, isFn } from "./types.js";
+import { lobbyFresh, lobbyStale } from "./drills.js";
+import { inRound } from "./page.js";
 import { adapterError } from "../errors.js";
 import { isOurs } from "../naming.js";
 
@@ -103,8 +105,38 @@ export function deletePlaylist(id: string): { before: unknown } {
   return { before: old };
 }
 
-/** Opens the Playlists map on that playlist and starts it, like pressing START PLAYLIST. */
-export function startPlaylist(id: string): { started: true } {
+const RELOAD_AFTER_MS = 300;
+const START_KEY = "vaim-coach-start";
+
+/**
+ * Opens the Playlists map on that playlist and starts it, like pressing START PLAYLIST. A drill we just wrote is not
+ * in the lobby's list yet: then the lobby loads again first, as openVaim does itself for drills made in its Creator.
+ */
+export function startPlaylist(id: string, reload: () => void = () => location.reload()): { started: boolean } {
+  if (!lobbyStale()) return startNow(id);
+  if (win().__aimPlaylist.live) throw adapterError("a playlist is already running");
+  if (inRound()) throw adapterError("a round is running");
+  sessionStorage.setItem(START_KEY, id);
+  setTimeout(reload, RELOAD_AFTER_MS); // the answer to Coach goes out first
+  return { started: false };
+}
+
+/** After that reload: starts the playlist as soon as the lobby is up. */
+export function resumeStart(onError: (e: unknown) => void, waitMs = 30_000): void {
+  const id = sessionStorage.getItem(START_KEY);
+  if (!id) return;
+  sessionStorage.removeItem(START_KEY);
+  lobbyFresh();
+  const until = Date.now() + waitMs;
+  const timer = setInterval(() => {
+    const ready = guard(() => (win().__aimLobby?.ready?.() && playlistStart.probe().ok ? ok("ready") : fail("lobby not ready"))).ok;
+    if (!ready && Date.now() < until) return;
+    clearInterval(timer);
+    try { startNow(id); } catch (e) { onError(e); }
+  }, 250);
+}
+
+function startNow(id: string): { started: true } {
   const api = win().__aimPlaylist, lobby = win().__aimLobby;
   if (!readAll().some((p) => isRaw(p) && p.id === id)) throw adapterError(`playlist ${id} not found`);
   if (!lobby?.ready?.()) throw adapterError("the lobby is not ready (open VALORANT Training first)");
