@@ -108,7 +108,7 @@ Security: the debug port lets local programs drive openVaim. Use a random port b
 
 **Engagement (v1, no line-of-sight):**
 - Seeded by events: my shots (attributed to the in-cone enemy closest to the crosshair) and damage between us, chained until 1.5 s of quiet or a kill. Every kill I make or take yields one; a chain with no action of mine counts only if they were in my view cone.
-- `first_sight_t` = reaction onset: walk back from the first event while my view was turning (≥ 30°/s, flicks and overshoots) or the enemy was within 5° of the crosshair (held angle), at most 3 s. Cone entry is not used: enemies enter the wide cone through walls, so it only measured the cone edge.
+- `first_sight_t` = reaction onset: walk back from the first event while my view was turning (≥ 30°/s, flicks and overshoots) or the enemy was within 5° of the crosshair (held angle), at most 3 s. After a turn the placement error is taken at the onset; for a held angle it is the median over the held stretch (the onset itself sits on the 5° line by construction). Cone entry is not used: enemies enter the wide cone through walls, so it only measured the cone edge.
 - End: either player dies, or 1.5 s with no shots or damage.
 - **v2:** replace the cone with a line-of-sight raycast against the map mesh (needs per-map alignment of openVaim geometry to VALORANT coords: fit a transform so player feet land on floor geometry).
 
