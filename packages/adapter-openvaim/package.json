@@ -6,7 +6,8 @@
   "description": "In-page openVaim adapter (esbuild IIFE, zero deps). The only code that knows openVaim internals: one hooks/*.ts per integration point, each with probe().",
   "exports": {
     ".": "./src/index.ts",
-    "./clip-assets": "./src/hooks/clip-assets.ts"
+    "./clip-assets": "./src/hooks/clip-assets.ts",
+    "./map-walls": "./src/hooks/map-walls.ts"
   },
   "dependencies": {
     "@vaim-coach/contracts": "workspace:*"

@@ -6,7 +6,7 @@ import type { HudState } from "./hud.js";
 import { loadMap } from "./map.js";
 import { loadAgent, loadGun, type Agent, type Fetch, type Rig } from "./models.js";
 import type { Motion } from "./motion.js";
-import { aimDir, cameraTurn, gunAt, motionFor, ORIGIN_M, toMap, verticalFov, type PovMark, type PovMatch, type PovSetup } from "./scene.js";
+import { aimDir, cameraTurn, gunAt, motionFor, ORIGIN_M, toMap, verticalFov, type PovMark, type PovMatch, type PovSetup, WALL_M, wallTurn } from "./scene.js";
 import { ViewModel } from "./viewmodel.js";
 
 const key = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -28,7 +28,6 @@ function plainBody(color: number): THREE.Object3D {
 /** Plain shapes: no ability models in openVaim. Seen from inside too, as in the game. */
 const SMOKE = new THREE.MeshLambertMaterial({ color: 0x8d93a6, side: THREE.DoubleSide });
 const WALL = new THREE.MeshLambertMaterial({ color: 0x9fdcd6 });
-const WALL_M = { height: 3, depth: 0.8 };
 
 /** Speed over ground (m/s) and its direction relative to the view. */
 function moved(motion: Motion, guid: string, t: number, p: Place): { speed: number; rel: number } {
@@ -119,7 +118,7 @@ export class Stage {
     if (z.kind === "wall") mesh.scale.x = r;
     const [x, y, depth] = toMap(z.pos);
     mesh.position.set(x, z.kind === "wall" ? y + WALL_M.height / 2 : y, depth);
-    mesh.rotation.y = Math.PI - (z.yaw * Math.PI) / 180;
+    mesh.rotation.y = wallTurn(z.yaw);
     mesh.visible = false;
     this.scene.add(mesh);
     this.zones.push({ mesh, from: z.from, to: z.to });
@@ -180,7 +179,6 @@ export class Stage {
     const recent = (ms: number) => data.damage.filter((d) => d.t <= t && t - d.t < ms);
     const hit = recent(250).findLast((d) => d.from === data.me);
     return {
-      line: mark?.line ?? "",
       dead,
       hurt: recent(350).some((d) => d.to === data.me),
       hit: hit ? (hit.kill ? "kill" : "damage") : null,

@@ -130,7 +130,7 @@ export class Operations {
     clearTimeout(timer);
   }
 
-  private async writeDrill(drill: AiDrill, template: string | null, params: unknown): Promise<string> {
+  async writeDrill(drill: AiDrill, template: string | null, params: unknown): Promise<string> {
     const valid = AiDrill.parse(drill); // rule 7 backstop: "AI · " name + format, before anything is written
     const snapshot = await this.services.writeDrill(valid);
     await this.db.recordDrill({ drill: valid, template, params, snapshot });

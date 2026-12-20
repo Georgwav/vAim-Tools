@@ -1,4 +1,5 @@
 import type { MatchData, SpottedEvent, Vec3 } from "./ingest/types.js";
+import { Walls } from "./raycast.js";
 import type { Settings } from "./settings.js";
 
 /**
@@ -8,9 +9,10 @@ import type { Settings } from "./settings.js";
  * 1. The game's own death reveal (`SoundTheAlarm.SpottedCharactersOnDeath`):
  *    when I die, the game lists the enemies I had in sight. Positive evidence
  *    only, and only at the moment of my death.
- * 2. A 2D wall check: an occupancy grid of every spot any player stood on
- *    this match. A line that crosses a long stretch nobody ever walked runs
- *    through a wall. No height: a cheap filter, not a raycast.
+ * 2. Walls, best first: a 3D raycast against the map's collision triangles
+ *    (`walls`, replay cm) when the caller has them. Else a 2D occupancy grid
+ *    of every spot any player stood on this match: a line that crosses a long
+ *    stretch nobody ever walked runs through a wall (no height, a cheap filter).
  * 3. Smokes: a line through a standing smoke is not seen.
  *    The idea comes from vrf-replay's radar-grid sight model (own code).
  */
@@ -94,13 +96,16 @@ export interface VisibilityInput {
   /** subjects whose deaths the death reveal is attributed to, and their death times. */
   deaths: Map<string, number[]>;
   cfg: Settings;
+  /** Map collision triangles (9 numbers each, replay cm, Z up). Missing or empty: walk grid. */
+  walls?: Float32Array | null | undefined;
 }
 
-export function buildVisibility({ match, eyeAt, deaths, cfg }: VisibilityInput): Visibility {
+export function buildVisibility({ match, eyeAt, deaths, cfg, walls }: VisibilityInput): Visibility {
   const guidOwner = new Map<number, string>();
   for (const p of match.players) for (const g of p.character_net_guids) guidOwner.set(g, p.subject);
 
-  const grid = cfg.engagement.wallCheck ? new WalkGrid(match.movement.map((r) => ({ x: r.pos_x, y: r.pos_y }))) : null;
+  const ray = cfg.engagement.wallCheck && walls && walls.length >= 9 ? new Walls(walls) : null;
+  const grid = cfg.engagement.wallCheck && !ray ? new WalkGrid(match.movement.map((r) => ({ x: r.pos_x, y: r.pos_y }))) : null;
   const useGrid = grid !== null && grid.walked >= VIS.minWalkedCells;
 
   const smokes = (match.zones ?? []).filter((z) => z.kind === "smoke");
@@ -126,6 +131,7 @@ export function buildVisibility({ match, eyeAt, deaths, cfg }: VisibilityInput):
       const eye = eyeAt(viewer, t);
       if (!eye) return null;
       if (smokes.some((s) => t >= s.start_ms && t < s.end_ms && throughSmoke(eye, target, s))) return false;
+      if (ray) return !ray.blocked(eye, target);
       if (!useGrid || !grid) return null;
       return !grid.blocked(eye, target);
     },

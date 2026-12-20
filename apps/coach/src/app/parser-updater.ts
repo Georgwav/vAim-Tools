@@ -52,9 +52,15 @@ async function sha256(path: string): Promise<string> {
   return h.digest("hex");
 }
 
+/** Windows' own bsdtar reads zips; a GNU tar earlier on PATH (Git, MSYS) does not. */
+const tarExe = () => {
+  const sys = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "tar.exe");
+  return process.platform === "win32" && existsSync(sys) ? sys : "tar";
+};
+
 const bsdtar = (zip: string, dir: string) =>
   new Promise<void>((resolve, reject) => {
-    const p = spawn("tar", ["-xf", zip, "-C", dir], { stdio: "ignore", windowsHide: true });
+    const p = spawn(tarExe(), ["-xf", zip, "-C", dir], { stdio: "ignore", windowsHide: true });
     p.once("error", reject);
     p.once("exit", (code) => (code === 0 ? resolve() : reject(new Error(`tar exited ${code}`))));
   });
@@ -85,7 +91,12 @@ export class ParserUpdater {
       const current = await this.installed();
       if (!current && existsSync(join(this.dir, "pack.json"))) return { status: "current", tag: "local" };
       const latest = await this.latest();
-      if (!latest) return current ? { status: "current", tag: current } : { status: "waiting", detail: "no parser pack published yet" };
+      if (!latest) {
+        if (current) return { status: "current", tag: current };
+        // Replays stay "waiting_for_parser" and are analysed as soon as a pack arrives (next start or "Update all").
+        this.o.log.info("no parser pack published yet; replays wait for one", { repo: this.o.repo ?? RELEASES_REPO });
+        return { status: "waiting", detail: "no parser pack published yet" };
+      }
       if (latest.tag_name === current) return { status: "current", tag: current };
       await this.install(latest);
       return { status: "current", tag: latest.tag_name };

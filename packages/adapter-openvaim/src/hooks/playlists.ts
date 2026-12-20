@@ -114,7 +114,7 @@ const START_KEY = "vaim-coach-start";
  */
 export function startPlaylist(id: string, reload: () => void = () => location.reload()): { started: boolean } {
   if (!lobbyStale()) return startNow(id);
-  if (win().__aimPlaylist.live) throw adapterError("a playlist is already running");
+  makeRoom();
   if (inRound()) throw adapterError("a round is running");
   sessionStorage.setItem(START_KEY, id);
   setTimeout(reload, RELOAD_AFTER_MS); // the answer to Coach goes out first
@@ -136,11 +136,20 @@ export function resumeStart(onError: (e: unknown) => void, waitMs = 30_000): voi
   }, 250);
 }
 
+/** A playlist left halfway stays "live". Ours, or one only showing its results, is ended; the user's own never. */
+function makeRoom(): void {
+  const api = win().__aimPlaylist;
+  if (!api.live) return;
+  const done = api.live.phase === "summary" || isOurs(api.live.name);
+  if (done && !inRound() && isFn(api.stop)) api.stop();
+  if (api.live) throw adapterError("a playlist is already running");
+}
+
 function startNow(id: string): { started: true } {
   const api = win().__aimPlaylist, lobby = win().__aimLobby;
   if (!readAll().some((p) => isRaw(p) && p.id === id)) throw adapterError(`playlist ${id} not found`);
   if (!lobby?.ready?.()) throw adapterError("the lobby is not ready (open VALORANT Training first)");
-  if (api.live) throw adapterError("a playlist is already running");
+  makeRoom();
   api.open(id);
   api.start(id);
   if (!api.live) throw adapterError("openVaim did not start the playlist (are its drills installed?)");

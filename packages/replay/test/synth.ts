@@ -184,3 +184,10 @@ export function standardMatch(): MatchData {
   }
   return b.build();
 }
+
+/** Axis-aligned box as 12 triangles (replay cm). */
+export function box(lo: [number, number, number], hi: [number, number, number]): number[] {
+  const c = (i: number): [number, number, number] => [i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]];
+  const faces = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
+  return faces.flatMap(([a = 0, b = 0, d = 0, e = 0]) => [...c(a), ...c(b), ...c(d), ...c(a), ...c(d), ...c(e)]);
+}

@@ -1,8 +1,6 @@
 import type { Crosshair } from "@vaim-coach/contracts";
 
 export interface HudState {
-  /** Empty outside a marked moment. */
-  line: string;
   dead: boolean;
   hurt: boolean;
   hit: "damage" | "kill" | null;
@@ -73,7 +71,6 @@ export class Hud {
       for (const [x, y] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) this.line(cx + x * 10 * u, cy + y * 10 * u, cx + x * 20 * u, cy + y * 20 * u);
     }
     if (s.frozen && s.head) this.gap(s, s.head, w, h, u);
-    if (s.line) this.label(s.line, cx, h - 70 * u, 34 * u);
     if (s.dead) this.label("You died", cx, 110 * u, 40 * u);
     c.restore();
   }
@@ -133,7 +130,7 @@ export class Hud {
 
   private label(text: string, x: number, y: number, size: number): void {
     const { c } = this;
-    c.font = `600 ${size}px "Segoe UI", sans-serif`;
+    c.font = `700 ${size}px Bahnschrift, "Segoe UI", sans-serif`;
     c.textAlign = "center";
     c.textBaseline = "middle";
     const tw = c.measureText(text).width + size * 1.2;

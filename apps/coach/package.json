@@ -44,11 +44,18 @@
       "buildResources": "build"
     },
     "files": [
-      "dist/**/*",
+      "dist/main.cjs",
+      "dist/preload.cjs",
+      "dist/worker.mjs",
+      "dist/adapter.js",
+      "dist/pov.js",
+      "dist/viewer.js",
+      "dist/icon.png",
       "package.json"
     ],
     "asarUnpack": [
-      "node_modules/@duckdb/**"
+      "node_modules/@duckdb/**",
+      "dist/worker.mjs"
     ],
     "win": {
       "target": [
@@ -59,11 +66,17 @@
           ]
         }
       ],
-      "artifactName": "vaim-coach-setup-${version}.${ext}"
+      "artifactName": "vaim-coach-setup-${version}.${ext}",
+      "icon": "dist/icon.png"
     },
     "nsis": {
       "oneClick": true,
-      "perMachine": false
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "vAim Coach",
+      "uninstallDisplayName": "vAim Coach"
     },
     "publish": [
       {

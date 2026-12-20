@@ -4,7 +4,7 @@
  *   panelOpened   → panel state (last replay, top 3 clips, health, update status)
  *   watchClip     → viewer window (3D player) at that clip
  *   gameLook      → crosshair and display settings for the 3D player
- *   trainClip     → `AI · ` drill for the clip's weakness (or an existing lobby drill) in an
+ *   trainClip     → `AI · ` drill that replays that fight (else one for the clip's weakness) in an
  *                   `AI · Train this` playlist, started
  *   runWarmup     → create_warmup + start it
  *   updateAll     → openVaim's own updater (adapter) + Coach's updater
@@ -12,7 +12,7 @@
  * Nothing is pushed into the page while the pointer is locked in a round (rule 6); it is sent on unlock.
  */
 import type { Clip, ClipSummary, DrillTemplate, GameLook, PageToCoach, PanelState } from "@vaim-coach/contracts";
-import { drillForClip, paramsFor } from "@vaim-coach/drills";
+import { drillForClip, mapIdOf, mapNameOf, paramsFor } from "@vaim-coach/drills";
 import type { CoachData } from "../api/index.js";
 import type { Logger } from "../api/log.js";
 import type { CoachServices } from "../api/services.js";
@@ -41,6 +41,11 @@ export interface ControllerOptions {
 
 export const TRAIN_PLAYLIST = "Train this";
 const TRAIN_ROUNDS = 3;
+export const DEATHS_PLAYLIST = "My deaths";
+/** Tries per death before the next one: enough to fix it, too few to learn it by heart. */
+const DEATH_ROUNDS = 2;
+/** openVaim's longest playlist. */
+const MAX_STEPS = 50;
 
 function summary(c: Clip): ClipSummary {
   const { matchId: _m, engagementId: _e, score: _s, rank: _r, status: _st, note: _n, reviewedAt: _ra, ...rest } = c;
@@ -119,27 +124,53 @@ export class CoachController {
     }
   }
 
-  /** "Train this" on a clip card. Returns the playlist id. */
-  async train(clipId: string): Promise<string | null> {
+  /** "Train this" on a clip, or on any fight of `matchId`. Returns the playlist id. */
+  async train(id: string, matchId?: string): Promise<string | null> {
     const { db, ops } = this.o.data;
-    const clip = await db.getClip(clipId);
-    if (!clip) throw new Error(`clip not found: ${clipId}`);
+    const clip = await db.getClip(id);
+    const match = clip?.matchId ?? matchId;
+    const moment = match
+      ? await this.o.viewer.moment(match, clip?.engagementId ?? id).catch((e: unknown) => void this.o.log.warn("train: moment failed", { id, error: String(e).slice(0, 500) }))
+      : null;
+    let made: { code: string | null; kind: string };
+    if (moment) made = { code: await ops.writeDrill(moment, null, { moment: id }), kind: "moment" };
+    else if (clip) made = await this.generic(clip);
+    else throw new Error(`no drill for ${id}`);
+    const { code, kind } = made;
+    if (!code) return null;
+    const playlist = await this.play(TRAIN_PLAYLIST, [{ code, rounds: TRAIN_ROUNDS }]);
+    this.o.log.info("train this", { id, kind, code, playlist });
+    return playlist;
+  }
+
+  /** Every death of the match, one after the other. Returns the playlist id. */
+  async trainDeaths(matchId: string): Promise<string | null> {
+    const steps = [];
+    for (const drill of (await this.o.viewer.deaths(matchId)).slice(0, MAX_STEPS)) {
+      steps.push({ code: await this.o.data.ops.writeDrill(drill, null, { matchId }), rounds: DEATH_ROUNDS });
+    }
+    if (!steps.length) throw new Error("no deaths to replay in this match");
+    const playlist = await this.play(DEATHS_PLAYLIST, steps);
+    this.o.log.info("train deaths", { matchId, deaths: steps.length, playlist });
+    return playlist;
+  }
+
+  private async play(name: string, steps: { code: string; rounds: number }[]): Promise<string | null> {
+    const { ops } = this.o.data;
+    const { id } = await ops.call("create_playlist", { name, steps });
+    if (id) await ops.call("start_playlist", { id }).catch((e: unknown) => this.o.log.warn("train: start failed", { error: String(e) }));
+    return id;
+  }
+
+  /** A drill for the clip's weakness, when the fight itself can't be rebuilt. */
+  private async generic(clip: Clip): Promise<{ code: string | null; kind: string }> {
+    const { db, ops } = this.o.data;
     const report = await db.getReport(clip.matchId);
     const catalog = await this.o.services.listDrills().catch(() => []);
     const choice = drillForClip(clip, { catalog, now: new Date(), map: report?.match.map ?? null }, report);
-    let code: string | null;
-    if (choice.kind === "existing") code = choice.ref.code;
-    else {
-      const params = paramsFor(choice.template as DrillTemplate, clip.z, report) as Record<string, string | number | boolean>;
-      code = (await ops.call("create_drill", { template: choice.template, params })).id;
-    }
-    if (!code) return null;
-    const pl = await ops.call("create_playlist", { name: TRAIN_PLAYLIST, steps: [{ code, rounds: TRAIN_ROUNDS }] });
-    if (pl.id) {
-      await ops.call("start_playlist", { id: pl.id }).catch((e: unknown) => this.o.log.warn("train: start failed", { error: String(e) }));
-    }
-    this.o.log.info("train this", { clipId, template: choice.template, kind: choice.kind, code, playlist: pl.id });
-    return pl.id;
+    if (choice.kind === "existing") return { code: choice.ref.code, kind: "existing" };
+    const params = paramsFor(choice.template as DrillTemplate, clip.z, report) as Record<string, string | number | boolean>;
+    return { code: (await ops.call("create_drill", { template: choice.template, params })).id, kind: choice.template };
   }
 
   async updateAll(): Promise<void> {
@@ -162,7 +193,7 @@ export class CoachController {
     const failing = feats.filter((f) => !f.ok).length;
     return {
       unreviewed: counts.unreviewed,
-      lastReplay: r ? { matchId: r.matchId, map: r.map, score: r.score, status: r.status } : null,
+      lastReplay: r ? { matchId: r.matchId, map: mapNameOf(mapIdOf(r.map) ?? r.map ?? "") || null, score: r.score, status: r.status } : null,
       clips: clips.map((c) => summary(c)),
       health: !this.o.channel.attached() || !feats.length ? "down" : failing ? "degraded" : "ok",
       update: {

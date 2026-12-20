@@ -2,6 +2,7 @@
 // it disconnects every MutationObserver while the mouse is locked in a round and runs each callback once
 // on unlock. We reuse it so Coach adds zero work during a round. If it disappears, an identical fallback runs.
 import type { Hook } from "./types.js";
+import { inRound } from "./page.js";
 import { guard, ok, win, isFn } from "./types.js";
 
 type Callback = (records: MutationRecord[]) => void;
@@ -43,6 +44,24 @@ export function onUnlock(fn: () => void): void {
 }
 
 export const isLocked = locked;
+
+/**
+ * Calls fn with whether a round is being played, whenever that changes. openVaim's native engine holds the mouse
+ * itself, so the page then only shows it in a class on the body. Returns how to stop.
+ */
+export function onRoundChange(fn: (playing: boolean) => void): () => void {
+  let last = inRound();
+  const check = () => {
+    const now = inRound();
+    if (now === last) return;
+    last = now;
+    try { fn(now); } catch { /* never into the game */ }
+  };
+  const observer = new MutationObserver(check);
+  if (document.body) observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  document.addEventListener("pointerlockchange", check);
+  return () => { observer.disconnect(); document.removeEventListener("pointerlockchange", check); };
+}
 
 export const pointerLockSleep: Hook = {
   feature: "pointerLockSleep",

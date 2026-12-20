@@ -26,6 +26,11 @@ const log = fileLogger(paths.logs, "coach");
 const launcherLog = { debug: () => {}, info: log.info, warn: log.warn, error: log.error };
 const here = __dirname; // dist/ (CommonJS bundle)
 const asset = (name: string) => join(here, name);
+/** Files listed in asarUnpack (package.json "build") sit in app.asar.unpacked next to app.asar. */
+const unpacked = (name: string) => {
+  const p = asset(name).replace(/app\.asar(?=[\\/])/, "app.asar.unpacked");
+  return existsSync(p) ? p : asset(name);
+};
 
 process.on("uncaughtException", (e) => log.error("uncaught", { error: e.stack ?? e.message }));
 process.on("unhandledRejection", (e) => log.error("unhandled rejection", { error: String(e) }));
@@ -122,7 +127,8 @@ async function main(): Promise<void> {
       exe: async () => (await findOpenVaim({ configuredPath: config.openVaimPath ?? undefined }))?.exePath ?? null,
       pageJs: () => readFile(asset("pov.js"), "utf8"),
     },
-    workerUrl: pathToFileURL(asset("worker.mjs")),
+    // The analysis worker is an ES module: in the installed app it loads from disk, not from inside app.asar.
+    workerUrl: pathToFileURL(unpacked("worker.mjs")),
     coachUpdates: {
       status: () => coachStatus,
       check: async () => {
@@ -159,6 +165,11 @@ async function main(): Promise<void> {
     session.on("status", (s) => update(s, exeFound));
     update(session.status, exeFound);
     await session.start();
+    // Coach stays in the tray when openVaim closes: starting it again opens openVaim again.
+    app.on("second-instance", () => {
+      const k = session.status.launcher.kind;
+      if (k === "stopped" || k === "failed" || k === "idle") void session.start().catch((e: unknown) => log.error("restart failed", { error: String(e) }));
+    });
   } else {
     update({ launcher: { kind: "idle" }, injected: false, features: {} }, exeFound);
   }
