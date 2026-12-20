@@ -93,6 +93,16 @@ describe("bridge runtime", () => {
     expect(ackOf("c-setBadge")).toMatchObject({ ok: true });
   });
 
+  it("tells Coach about rounds in the native engine, which never locks the page's mouse", async () => {
+    const said = () => sent.flatMap((m) => (m.type === "pointerLock" ? [m.locked] : []));
+    document.body.classList.add("al-training-active");
+    await flushAsync();
+    expect(said()).toEqual([true]);
+    document.body.classList.remove("al-training-active");
+    await flushAsync();
+    expect(said()).toEqual([true, false]);
+  });
+
   it("queues until the binding exists", async () => {
     bindingUp = false;
     await rt.receive(msg("reprobe"));

@@ -1,0 +1,66 @@
+// A drill that replays one fight from a match: same map, same start, and the enemy walks exactly as it did.
+// Positions are map space (metres, Y up) on the floor; the caller converts them from the replay.
+import type { AiDrill } from "@vaim-coach/contracts";
+import { mapIdOf, mapNameOf } from "./maps.js";
+import { ARENA_ENV, buildScenario, type Vec3 } from "./scenario.js";
+
+export interface MomentInput {
+  /** Any spelling of the map; a map without an id can't be drilled. */
+  map: string;
+  /** "R26 0:37". */
+  when: string;
+  /** Where I stood and how far I was turned (radians, three.js: 0 looks at -Z, left is positive). */
+  me: { at: Vec3; yaw: number };
+  weapon: string | null;
+  enemy: { agent: string | null; path: Vec3[] };
+  /** Smokes standing during the fight, centre on the floor. */
+  smokes: Vec3[];
+  now: Date;
+}
+
+/** Samples per second of `enemy.path`. */
+export const MOMENT_HZ = 30;
+const SECONDS = 60;
+const GUNS = new Set(["classic", "shorty", "frenzy", "ghost", "bandit", "sheriff", "stinger", "spectre", "bucky", "judge", "bulldog", "guardian", "warden", "phantom", "vandal", "marshal", "outlaw", "operator", "ares", "odin"]);
+const LOOKS = new Set(["phoenix", "astra", "breach", "brimstone", "chamber", "clove", "cypher", "deadlock", "fade", "gekko", "harbor", "iso", "jett", "kayo", "killjoy", "miks", "neon", "omen", "raze", "reyna", "sage", "skye", "sova", "tejo", "veto", "viper", "vyse", "waylay", "yoru"]);
+
+const key = (s: string | null) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const cm = (n: number) => Math.round(n * 100) / 100;
+const at = (p: Vec3): Vec3 => ({ x: cm(p.x), y: cm(p.y), z: cm(p.z) });
+
+/** null when the map is unknown or the enemy was never recorded. */
+export function momentDrill(m: MomentInput): AiDrill | null {
+  const map = mapIdOf(m.map);
+  const [first] = m.enemy.path;
+  if (!map || !first) return null;
+  const gun = key(m.weapon);
+  const look = key(m.enemy.agent);
+  const who = m.enemy.agent ?? "enemy";
+  return buildScenario({
+    title: `${m.when} ${who} · ${mapNameOf(map)}`,
+    description: `Your fight with ${who} on ${mapNameOf(map)}, ${m.when}. You start where you stood and ${who} moves exactly as in the match, again after every kill.`,
+    type: "hold",
+    now: m.now,
+    doc: () => ({
+      environment: { ...ARENA_ENV, map },
+      blocks: [],
+      playerSpawn: { position: at(m.me.at), yaw: Math.round(m.me.yaw * 1000) / 1000 },
+      spawners: [{ id: "spawner-1", name: who, kind: "area", actorTemplateId: "actor-1", position: at(first), size: { x: 0, y: 0, z: 0 }, faceTarget: true, groundSnap: false, maxAlive: 1, spawnDelay: [0.3, 1] }],
+      actors: [{
+        id: "actor-1",
+        name: who,
+        body: { shape: "humanoid", headSize: 1, bodyWidth: 0.44, bodyHeight: 0, look: LOOKS.has(look) ? look : "bot", weapon: "vandal" },
+        color: "#ff4655",
+        behaviors: [
+          // Per frame: x, y, z, crouched, fired, in the air.
+          { kind: "replay", hz: MOMENT_HZ, frames: m.enemy.path.flatMap((p) => [cm(p.x), cm(p.y), cm(p.z), 0, 0, 0]), playback: "once", speed: 1, randomStart: false, fireWhen: "sees", hold: "stop" },
+          { kind: "shooter", difficulty: "hard", reaction: [0.42, 0.52], cadence: "weapon", aimErrorDeg: 3.5, maxRangeM: 80, engage: "stop", resumeDelay: [0.4, 0.8] },
+          { kind: "respawn", delay: [1.5, 2.5], mode: "reSpawner" },
+        ],
+        health: 150,
+      }],
+      rules: { duration: SECONDS, scoring: "clicking", weapon: GUNS.has(gun) ? gun : "vandal", playerMovable: true, fireMode: "hold" },
+      ...(m.smokes.length ? { props: m.smokes.map((p, i) => ({ kind: "smoke" as const, id: `smoke-${i + 1}`, position: at(p), agent: "omen" as const, at: 0, life: SECONDS })) } : {}),
+    }),
+  });
+}

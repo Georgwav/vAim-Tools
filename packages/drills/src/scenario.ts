@@ -62,7 +62,7 @@ export interface Dispatcher {
 export interface Rules {
   duration: number;
   scoring: "clicking";
-  weapon: "vandal" | "phantom";
+  weapon: string;
   playerMovable: boolean;
   fireMode: "hold" | "single";
   playerDeath?: "endRound";
@@ -78,6 +78,7 @@ export interface SceneDoc {
   spawners: Spawner[];
   actors: Actor[];
   dispatchers?: Dispatcher[];
+  props?: { kind: "smoke"; id: string; position: Vec3; agent: "omen"; at: number; life: number }[];
   rules: Rules;
 }
 

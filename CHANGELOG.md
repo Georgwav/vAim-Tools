@@ -7,6 +7,8 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 - Match player: Watch opens the whole match in first person, drawn live in openVaim's own 3D map (files read from the user's install at runtime, nothing copied, recorded or shipped) with the player's agent hands, guns, crosshair and aspect ratio. One timeline with rounds at true length and mistakes marked, Train this and Got it in place. Opened from openVaim it covers the game's page exactly but runs in Coach's process (openVaim only loads its own address); a round closes it. Without the map or openVaim, Watch opens the minimap viewer. Code: `adapter-openvaim/{clip-assets,game-look}`, `packages/viewer/src/pov`, `apps/coach/src/viewer/{pov,pov-scene}.ts`.
 - Replay: flashes and concussions are read per player; a fight I was flashed or concussed in is kept but no longer measured or clipped as an aim mistake.
 - Replay: smokes and Sage walls are read (`ingest/zones.ts`); an enemy behind a smoke does not count as seen.
+- Train this in the match player replays the fight itself: same map, start, gun and smokes, and the enemy walks as recorded (`packages/drills/src/moment.ts`, `apps/coach/src/viewer/moment.ts`). Works on every fight, not only mistakes; without the replay data it falls back to a drill for the weakness.
+- Coach also notices rounds played in openVaim's native engine, which never locks the page's mouse.
 - Train this starts a new drill by itself: the lobby loads again first, because openVaim reads its drill list only then.
 - Contracts: `gameLook` message and feature, `watchClip.over` (where the game is on screen).
 - Contracts: `DrillType` adds upstream's `aim` and `moment`.

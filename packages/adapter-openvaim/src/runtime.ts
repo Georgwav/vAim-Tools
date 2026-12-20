@@ -6,7 +6,7 @@ import type { CoachToPage, Feature, FeatureMatrix, PageToCoach, PanelState } fro
 import { checkCoachToPage } from "./validate.js";
 import { HOOKS } from "./hooks/index.js";
 import { probeAll } from "./features.js";
-import { isLocked, onUnlock, watchPage } from "./hooks/page-watch.js";
+import { isLocked, onRoundChange, onUnlock, watchPage } from "./hooks/page-watch.js";
 import { isStudioPage, screenRect } from "./hooks/page.js";
 import { mountLobbyButton, setBadge } from "./hooks/lobby-button.js";
 import { panelHost, watchPanelVisibility } from "./hooks/panel.js";
@@ -180,9 +180,10 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     resumeStart((e) => log("warn", `playlist not started after the reload: ${errText(e)}`));
   }
   disposers.push(onRound((result) => post({ type: "roundResults", results: [result] })));
-  const onLock = () => post({ type: "pointerLock", locked: isLocked() });
-  document.addEventListener("pointerlockchange", onLock);
-  disposers.push(() => document.removeEventListener("pointerlockchange", onLock));
+  disposers.push(onRoundChange((locked) => {
+    post({ type: "pointerLock", locked });
+    if (!locked) flush();
+  }));
   onUnlock(flush);
   let timer: ReturnType<typeof setTimeout> | null = null;
   watchPage(() => {

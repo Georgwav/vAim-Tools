@@ -104,6 +104,12 @@ async function run(): Promise<void> {
   let stop = 0;
   let stopped: PovMark | null = null;
   const markAt = (): PovMark | null => data.marks.find((m) => m.top && t >= m.from && t <= m.to + 1000) ?? null;
+  /** What "Train this" drills: the marked mistake, else the fight closest to now in this round. */
+  const fightAt = (): PovMark | null => {
+    const r = data.rounds.find((x) => t >= x.start && t < x.end);
+    const gap = (m: PovMark) => Math.max(m.from - t, t - m.to, 0);
+    return markAt() ?? data.marks.filter((m) => r && m.sight >= r.start && m.sight < r.end).sort((a, b) => gap(a) - gap(b))[0] ?? null;
+  };
 
   const seek = (to: number, play = playing) => {
     t = Math.min(end - 1, Math.max(start, to));
@@ -147,8 +153,8 @@ async function run(): Promise<void> {
   });
   const where = el("span");
   const note = el("span");
-  const bTrain = button("Train this", "Build a drill from this mistake and start it in openVaim", () => {
-    const m = markAt();
+  const bTrain = button("Train this", "Play this exact fight as a drill in openVaim", () => {
+    const m = fightAt();
     if (!m) return;
     playing = false;
     bTrain.disabled = true;
@@ -201,7 +207,8 @@ async function run(): Promise<void> {
     bPlay.textContent = playing ? "Pause" : "Play";
     bSpeed.forEach((b, n) => b.setAttribute("aria-pressed", String(setup.speeds[n] === speed)));
     const m = markAt();
-    bDone.style.visibility = bTrain.style.visibility = m ? "visible" : "hidden";
+    bDone.style.visibility = m ? "visible" : "hidden";
+    bTrain.style.visibility = fightAt() ? "visible" : "hidden";
     for (const p of pins) p.b.classList.toggle("done", p.m.reviewed);
     bDone.disabled = !!m?.reviewed;
     bDone.textContent = m?.reviewed ? "✓ Got it" : "Got it";

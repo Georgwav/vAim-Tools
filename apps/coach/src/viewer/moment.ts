@@ -1,0 +1,50 @@
+/** One fight of a match as a drill on the same map. */
+import type { AiDrill, Engagement, Vec3 } from "@vaim-coach/contracts";
+import { MOMENT_HZ, momentDrill } from "@vaim-coach/drills";
+import { cameraTurn, ORIGIN_M, toMap } from "@vaim-coach/viewer";
+import { poseAt } from "./build-track.js";
+import type { ViewerMatchData } from "./service.js";
+
+/** Starts this long before first sight: time to get the crosshair right. */
+const LEAD_MS = 2000;
+/** The enemy keeps walking this long after the fight, so killing it late still works. */
+const TAIL_MS = 1000;
+
+export function momentOf(data: ViewerMatchData, e: Engagement, now = new Date()): AiDrill | null {
+  const { match, meSubject } = data;
+  const round = match.rounds.find((r) => r.round === e.round);
+  const enemy = match.players.find((p) => p.character_net_guids.includes(Number(e.enemyGuid)) || p.subject === e.enemyGuid);
+  const me = match.players.find((p) => p.subject === meSubject);
+  if (!round || !enemy || !me || !match.map) return null;
+  const sight = round.start_ms + e.firstSightMs;
+  const from = Math.max(round.start_ms, sight - LEAD_MS);
+  const died = match.damage.find((d) => d.killed && d.victim_subject === enemy.subject && d.time_ms >= sight)?.time_ms ?? Infinity;
+  const to = Math.min(round.start_ms + Math.max(e.endMs, e.firstSightMs) + TAIL_MS, died);
+  const rowsOf = (guids: number[]) => match.movement.filter((m) => guids.includes(m.character_net_guid) && m.time_ms >= from - 500 && m.time_ms <= to + 500).sort((a, b) => a.time_ms - b.time_ms);
+  const floor = (p: Vec3) => {
+    const [x, y, z] = toMap(p);
+    return { x, y: y - ORIGIN_M, z };
+  };
+  const start = poseAt(rowsOf(me.character_net_guids), from);
+  if (!start) return null;
+  const rows = rowsOf(enemy.character_net_guids);
+  const path = [];
+  for (let t = from; t <= to; t += 1000 / MOMENT_HZ) {
+    const p = poseAt(rows, t);
+    if (p) path.push(floor(p.pos));
+  }
+  const s = Math.floor(e.firstSightMs / 1000);
+  return momentDrill({
+    map: match.map,
+    when: `R${e.round + 1} ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`,
+    me: { at: floor(start.pos), yaw: cameraTurn(start.yaw, 0).y },
+    weapon: e.weapon,
+    enemy: { agent: enemy.agent, path },
+    // Walls have no counterpart in openVaim's drills.
+    smokes: (match.zones ?? []).filter((z) => z.kind === "smoke" && z.start_ms < to && z.end_ms > sight).map((z) => {
+      const [x, y, zz] = toMap([z.x, z.y, z.z]);
+      return { x, y, z: zz };
+    }),
+    now,
+  });
+}

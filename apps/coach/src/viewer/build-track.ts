@@ -62,7 +62,7 @@ const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 type Mv = ViewerMatch["movement"][number];
 
 /** Pose of `rows` (time-sorted) at t, interpolated; null outside or across a gap > 250 ms. */
-function poseAt(rows: Mv[], t: number): { pos: Vec3; yaw: number; pitch: number } | null {
+export function poseAt(rows: Mv[], t: number): { pos: Vec3; yaw: number; pitch: number } | null {
   let lo = 0;
   let hi = rows.length - 1;
   let i = -1;

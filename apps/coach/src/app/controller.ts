@@ -4,7 +4,7 @@
  *   panelOpened   → panel state (last replay, top 3 clips, health, update status)
  *   watchClip     → viewer window (3D player) at that clip
  *   gameLook      → crosshair and display settings for the 3D player
- *   trainClip     → `AI · ` drill for the clip's weakness (or an existing lobby drill) in an
+ *   trainClip     → `AI · ` drill that replays that fight (else one for the clip's weakness) in an
  *                   `AI · Train this` playlist, started
  *   runWarmup     → create_warmup + start it
  *   updateAll     → openVaim's own updater (adapter) + Coach's updater
@@ -119,27 +119,37 @@ export class CoachController {
     }
   }
 
-  /** "Train this" on a clip card. Returns the playlist id. */
-  async train(clipId: string): Promise<string | null> {
+  /** "Train this" on a clip, or on any fight of `matchId`. Returns the playlist id. */
+  async train(id: string, matchId?: string): Promise<string | null> {
     const { db, ops } = this.o.data;
-    const clip = await db.getClip(clipId);
-    if (!clip) throw new Error(`clip not found: ${clipId}`);
-    const report = await db.getReport(clip.matchId);
-    const catalog = await this.o.services.listDrills().catch(() => []);
-    const choice = drillForClip(clip, { catalog, now: new Date(), map: report?.match.map ?? null }, report);
-    let code: string | null;
-    if (choice.kind === "existing") code = choice.ref.code;
-    else {
-      const params = paramsFor(choice.template as DrillTemplate, clip.z, report) as Record<string, string | number | boolean>;
-      code = (await ops.call("create_drill", { template: choice.template, params })).id;
-    }
+    const clip = await db.getClip(id);
+    const match = clip?.matchId ?? matchId;
+    const moment = match
+      ? await this.o.viewer.moment(match, clip?.engagementId ?? id).catch((e: unknown) => void this.o.log.warn("train: moment failed", { id, error: String(e).slice(0, 500) }))
+      : null;
+    let made: { code: string | null; kind: string };
+    if (moment) made = { code: await ops.writeDrill(moment, null, { moment: id }), kind: "moment" };
+    else if (clip) made = await this.generic(clip);
+    else throw new Error(`no drill for ${id}`);
+    const { code, kind } = made;
     if (!code) return null;
     const pl = await ops.call("create_playlist", { name: TRAIN_PLAYLIST, steps: [{ code, rounds: TRAIN_ROUNDS }] });
     if (pl.id) {
       await ops.call("start_playlist", { id: pl.id }).catch((e: unknown) => this.o.log.warn("train: start failed", { error: String(e) }));
     }
-    this.o.log.info("train this", { clipId, template: choice.template, kind: choice.kind, code, playlist: pl.id });
+    this.o.log.info("train this", { id, kind, code, playlist: pl.id });
     return pl.id;
+  }
+
+  /** A drill for the clip's weakness, when the fight itself can't be rebuilt. */
+  private async generic(clip: Clip): Promise<{ code: string | null; kind: string }> {
+    const { db, ops } = this.o.data;
+    const report = await db.getReport(clip.matchId);
+    const catalog = await this.o.services.listDrills().catch(() => []);
+    const choice = drillForClip(clip, { catalog, now: new Date(), map: report?.match.map ?? null }, report);
+    if (choice.kind === "existing") return { code: choice.ref.code, kind: "existing" };
+    const params = paramsFor(choice.template as DrillTemplate, clip.z, report) as Record<string, string | number | boolean>;
+    return { code: (await ops.call("create_drill", { template: choice.template, params })).id, kind: choice.template };
   }
 
   async updateAll(): Promise<void> {
