@@ -5,8 +5,10 @@ import { CoachConfig, DEFAULT_CONFIG, parseConfig } from "@vaim-coach/contracts"
  * knobs, so they live here rather than in CoachConfig.
  */
 export const INTERNAL = {
-  /** Gaps up to this long still count as one continuous in-cone window. */
-  coneGapToleranceMs: 100,
+  /** View turning at least this fast (deg/s) counts as reacting (flick onset search). */
+  flickSpeedDegS: 30,
+  /** An enemy this close to the crosshair (deg) counts as already aimed at (held angle). */
+  nearCrosshairDeg: 5,
   /** Max ms between a magazine decrease and the damage that bullet caused. */
   shotHitWindowMs: 150,
   /** Damage may be replicated slightly before the ammo write. */
