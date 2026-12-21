@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { minifyCss } from "@vaim-coach/ui-theme";
-import { BASE_CSS } from "../src/hooks/skin/base.js";
-import { LOBBY_CSS } from "../src/hooks/skin/lobby.js";
+import { BASE_CSS, DISPLAY, LABEL, TRACE, SHARDS } from "../src/hooks/skin/base.js";
+import { LOBBY_CSS, MARK_SPLIT, MARK_LOCK } from "../src/hooks/skin/lobby.js";
 import { INTRO_CSS, INTRO_ATTR, INTRO_MS, watchIntro } from "../src/hooks/skin/intro.js";
 
 const PARTS = { BASE_CSS, LOBBY_CSS, INTRO_CSS };
@@ -80,8 +80,39 @@ describe("skin css (base, lobby, intro)", () => {
       expect(s).toContain("body:not(.al-training-active)");
     }
     expect(INTRO_CSS).toContain("prefers-reduced-motion:no-preference");
-    // the attribute stays long enough for the last animation (start button label at 1500 + 300 ms)
-    expect(INTRO_MS).toBeGreaterThanOrEqual(1800);
+    // the attribute stays long enough for the last part: every delay (+ capped stagger) + duration fits in INTRO_MS
+    let end = 0;
+    for (const m of INTRO_CSS.matchAll(/animation:[\w-]+ (\d+)ms [^;]*? (\d+)ms both(?:;animation-delay:calc\(\d+ms \+ min\(sibling-index\(\) - 1,(\d+)\) \* (\d+)ms\))?/g)) {
+      end = Math.max(end, Number(m[1]) + Number(m[2]) + Number(m[3] ?? 0) * Number(m[4] ?? 0));
+    }
+    expect(end).toBeGreaterThan(1800);
+    expect(INTRO_MS).toBeGreaterThanOrEqual(end);
+  });
+
+  it("intro has the clip's parts: mark lock, furniture draw-in, slot drops, ready card, strip-to-bar, label fade", () => {
+    for (const k of ["vc-sk-mark", "vc-sk-draw", "vc-sk-shard", "vc-sk-slot", "vc-sk-ready", "vc-sk-strip", "vc-sk-uncover", "vc-sk-reveal"]) {
+      expect(INTRO_CSS, k).toContain(`animation:${k} `);
+    }
+  });
+});
+
+describe("v2 type and decoration primitives", () => {
+  it("type helpers pick the face through --es-head (openVaim gives every element font-family:var(--es-head)!important)", () => {
+    expect(DISPLAY).toContain("--es-head:var(--vc-display)");
+    expect(LABEL(11, 0.2)).toBe("--es-head:var(--vc-font-cond);font-size:11px!important;letter-spacing:.2em!important;text-transform:uppercase!important");
+    expect(LOBBY_CSS).toContain("--es-head:var(--vc-display)");
+  });
+
+  it("traces are axis-aligned 2px runs from a corner ending in a dot", () => {
+    const t = TRACE("tr", [[250, 0], [250, 120], [420, 120]]);
+    expect(t).toBe("var(--vc-sk-ci) right 250px top 0px/2px 120px no-repeat,var(--vc-sk-ci) right 250px top 120px/170px 2px no-repeat,var(--vc-sk-dot) right 416px top 116px/10px 10px no-repeat");
+    expect(BASE_CSS).toContain("--vc-sk-ci:linear-gradient(var(--vc-circuit) 0 0)");
+  });
+
+  it("shard clusters close every polygon so the links between them have no area", () => {
+    expect(SHARDS(["0 0", "1px 0", "0 1px"], ["5px 5px", "6px 5px", "5px 6px"])).toBe("polygon(0 0,1px 0,0 1px,0 0,5px 5px,6px 5px,5px 6px,5px 5px)");
+    // the intro mark morphs between two shapes with the same point count
+    expect(MARK_SPLIT.split(",").length).toBe(MARK_LOCK.split(",").length);
   });
 });
 

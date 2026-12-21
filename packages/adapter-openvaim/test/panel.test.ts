@@ -37,7 +37,9 @@ describe("Coach panel", () => {
   });
 
   it("renders the empty state", () => {
-    expect(panel.element.querySelector(".vc-title")!.textContent).toBe("No match yet");
+    expect(panel.element.querySelector(".vc-cp-map")!.textContent).toBe("No match yet");
+    expect(panel.element.querySelector(".vc-cp-title")!.textContent).toBe("Coach");
+    expect(panel.element.querySelectorAll(".vc-cp-row")).toHaveLength(0);
     expect(panel.element.querySelectorAll(".vc-clip")).toHaveLength(0);
     expect(panel.element.querySelector(".vc-foot")!.textContent).toContain("Everything is up to date");
     expect([...panel.element.querySelectorAll("button")].some((b) => b.textContent === "Update all")).toBe(false);
@@ -47,13 +49,23 @@ describe("Coach panel", () => {
   it("renders map, score, numbered clips and health from state, with data as text only", () => {
     panel.setState(FULL);
     const el = panel.element;
-    expect(el.querySelector(".vc-title")!.textContent).toBe("Ascent");
-    expect(el.querySelector(".vc-ph-score")!.textContent).toBe("13–11");
+    expect(el.querySelector(".vc-cp-map")!.textContent).toBe("Ascent");
+    
     expect([...el.querySelectorAll(".vc-clip-num")].map((n) => n.textContent)).toEqual(["01", "02", "03"]);
     expect(el.querySelector(".vc-clip-line")!.textContent).toContain("<b>crosshair</b>");
     expect(el.querySelector(".vc-clip-line b")).toBeNull();
     expect(el.querySelector(".vc-dot")!.getAttribute("data-health")).toBe("degraded");
-    expect(el.querySelector(".vc-chip-coral")!.textContent).toBe("2 new");
+    expect(el.querySelector(".vc-cp-new")!.textContent).toBe("2 new");
+    // Stats: to review (2 of 3) and the last score as big numbers.
+    expect([...el.querySelectorAll(".vc-cp-stat .vc-stat-num")].map((n) => n.textContent)).toEqual(["2/3", "13–11"]);
+    // One weakness row per dominant metric, worst first, with a severity chip from |z|.
+    const rows = [...el.querySelectorAll(".vc-cp-row")];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.querySelector("strong")!.textContent).toBe("Crosshair yaw");
+    expect(rows[0]!.querySelector(".vc-cp-sev")!.textContent).toBe("mid");
+    // Clip slots: metric name and value from the clip, outcome chip.
+    expect(el.querySelector(".vc-clip-name")!.textContent).toBe("Crosshair yaw");
+    expect(el.querySelector(".vc-clip-val")!.textContent).toBe("12°");
     expect(el.querySelector(".vc-foot")!.textContent).toContain("Coach update available");
   });
 
@@ -67,11 +79,13 @@ describe("Coach panel", () => {
     const second = panel.element.querySelectorAll(".vc-clip")[1]!;
     btn("Watch").click();
     btn("Train this", second).click();
-    btn("Start").click();
+    btn("Train now").click();
     btn("Update all").click();
+    panel.element.querySelector<HTMLButtonElement>(".vc-cp-row-btn")!.click();
     panel.element.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "w" }));
     expect(actions).toEqual([
       { type: "watchClip", clipId: "clip1" }, { type: "trainClip", clipId: "clip2" }, { type: "runWarmup" }, { type: "updateAll" },
+      { type: "watchClip", clipId: "clip1" },
     ]);
     expect(outside).not.toHaveBeenCalled();
     panel.element.querySelector<HTMLButtonElement>(".vc-close")!.click();
@@ -84,7 +98,13 @@ describe("Coach panel", () => {
     panel.show();
     expect(el.hidden).toBe(false);
     expect(el.dataset.intro).toBe("");
+    expect(el.classList.contains("vc-in")).toBe(true);
     panel.setState(FULL);
+    // Parts are cued by the choreography: the CTA comes last.
+    const at = (sel: string) => parseInt(el.querySelector<HTMLElement>(sel)!.style.getPropertyValue("--vc-at"), 10);
+    expect(el.querySelector(".vc-cta")!.classList.contains("vc-in")).toBe(true);
+    expect(at(".vc-cta")).toBeGreaterThan(at(".vc-clip"));
+    expect(at(".vc-clip")).toBeGreaterThan(at(".vc-cp-stat"));
     expect(el.dataset.intro).toBe("");
     vi.advanceTimersByTime(INTRO_MS);
     expect(el.dataset.intro).toBeUndefined();
@@ -98,5 +118,15 @@ describe("Coach panel", () => {
     expect(panel.toggle()).toBe(false);
     expect(el.hidden).toBe(true);
     expect(el.dataset.intro).toBeUndefined();
+  });
+});
+
+describe("panel metric units", () => {
+  it("mirror the contract's METRIC_UNITS", async () => {
+    const { METRIC_UNITS } = await import("@vaim-coach/contracts");
+    const { metricValue } = await import("../src/ui/panel-view.js");
+    for (const [m, u] of Object.entries(METRIC_UNITS)) {
+      expect(metricValue(m as keyof typeof METRIC_UNITS, 0.5).unit).toBe(u === "deg" ? "°" : u === "ms" ? "ms" : "%");
+    }
   });
 });

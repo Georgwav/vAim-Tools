@@ -19,7 +19,7 @@
 // movement; "off" and prefers-reduced-motion = nothing moves. The HUD and crosshair are never touched: every selector
 // starts at .al-buy.
 import { NOTCH, NOTCH_EDGE } from "@vaim-coach/ui-theme";
-import { S } from "./base.js";
+import { S, DISPLAY, EDGE, CORNERS, RULER, BOX } from "./base.js";
 
 const B = `${S} .al-buy`;
 /** Entry animations: full motion only (round or not, see header). */
@@ -44,18 +44,24 @@ const CREDIT = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg
 
 const E = "var(--vc-ease)";
 const CAPS = (px: number, em: number, w = 600) => `font-size:${px}px!important;font-weight:${w}!important;letter-spacing:${em}em!important;text-transform:uppercase!important`;
-const NUM = "font-family:var(--vc-font)!important;font-variant-numeric:tabular-nums;font-stretch:condensed";
+/** v2: numbers in the display face (fonts follow --es-head, see base.ts TYPE). */
+const NUM = "--es-head:var(--vc-display);font-family:var(--vc-display)!important;font-weight:700!important;font-variant-numeric:tabular-nums";
 
 const costRules = Object.entries(BUY_COSTS)
   .map(([name, c]) => `.al-buy-tile[aria-label^="${name}"]{--vc-buy-cost:"${c === 0 ? "FREE" : c.toLocaleString("en-US")}"}`)
   .join("\n");
 
 export const BUY_CSS = `
-${B}{--vc-n:8px;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+${B}{--vc-n:8px;--es-head:var(--vc-font-cond);-webkit-backdrop-filter:none!important;backdrop-filter:none!important;
  background:linear-gradient(180deg,rgba(11,15,20,.9),rgba(15,25,35,.82) 45%,rgba(11,15,20,.92))!important;color:var(--vc-paper);
 /* frame: flat navy scrim instead of openVaim's backdrop blur (a blur re-renders the scene every frame) */
+/* v2 type: condensed caps everywhere (set on the root above), Barlow for sentences, display face for names and numbers */
 :is(.al-buy-head,.al-buy-name,.al-buy-stat,.al-buy-chip,.al-buy-orig,.al-buy-dname,.al-buy-dcat,.al-buy-bar,.al-buy-bar b,.al-buy-kv,.al-buy-kv dd b,
- .al-buy-dmg th,.al-buy-dmg td,.al-buy-note,.al-buy-dfoot,.al-buy-foot,.al-buy-foot kbd,.al-buy-stat b){font-family:var(--vc-font)!important}
+ .al-buy-dmg th,.al-buy-dmg td,.al-buy-note,.al-buy-dfoot,.al-buy-foot,.al-buy-foot kbd,.al-buy-stat b){font-family:var(--es-head)!important}
+:is(.al-buy-note,.al-buy-foot){--es-head:var(--vc-font)}
+/* stage furniture: indexed edge label, Champions gold corners, tick ruler + coral tab under the grid */
+.al-buy-stage::before{content:"";position:absolute;inset:-34px -14px -16px;pointer-events:none;padding:8px 0 0 34px;${EDGE("01 // ARSENAL  \\25AA  BUY PHASE  \\25AA  PICK \\B7  EQUIP \\B7  GO")};background:${CORNERS(46, 14)}}
+.al-buy-stage::after{content:"";position:absolute;left:20px;right:6px;top:640px;height:10px;pointer-events:none;background:${BOX("var(--vc-coral)", "left 0 top 0", "44px 3px")},${RULER("right 0 top 0", "300px")}}
 /* notched hairline frame, drawn with backgrounds so the cut corners keep their edge; follows each element's --vc-edge */
 :is(.al-buy-tile,.al-buy-detail,.al-buy-foot kbd){--vc-buy-frame:${NOTCH_EDGE};clip-path:${NOTCH}!important;box-shadow:none!important;border-radius:0!important}
 
@@ -94,7 +100,7 @@ ${B}{--vc-n:8px;-webkit-backdrop-filter:none!important;backdrop-filter:none!impo
 /* details panel */
 .al-buy-detail{--vc-edge:var(--vc-line-2);padding:16px 12px 12px!important;background:var(--vc-buy-frame),linear-gradient(180deg,rgba(31,45,58,.9),rgba(15,25,35,.92) 38%)!important}
 .al-buy-detail::before{left:12px!important;right:auto!important;width:28px;height:2px!important;top:0;background:var(--vc-coral)!important}
-.al-buy-dname{font-size:23px!important;font-weight:700!important;line-height:1!important;letter-spacing:.02em!important;text-transform:uppercase;color:var(--vc-paper)!important}
+.al-buy-dname{${DISPLAY};font-size:42px!important;color:#fff!important}
 .al-buy-dcat{margin:6px 0 4px!important;${CAPS(10, 0.22)};color:var(--vc-gold)!important}
 .al-buy-dicon{height:66px!important;margin:6px 0 12px!important;filter:none!important;opacity:1;padding:8px 0;border-block:1px solid var(--vc-line)}
 .al-buy-bars{gap:10px!important;margin:0 0 12px!important}
@@ -148,7 +154,7 @@ ${M}{animation:vc-buy-in 120ms linear both;
  ${COLUMN_X.map((x, i) => `.al-buy-tile${col(x)}{animation-delay:${30 + i * 18}ms}`).join("\n ")}
  .al-buy-detail{animation:vc-buy-right 160ms ${E} 80ms both}
  .al-buy-bar>i>i{animation:vc-buy-fill 170ms ${E} 80ms both}
- :is(.al-buy-line,.al-buy-foot){animation:vc-buy-in 120ms linear 110ms both}
+ :is(.al-buy-line,.al-buy-foot,.al-buy-stage::before,.al-buy-stage::after){animation:vc-buy-in 120ms linear 110ms both}
 }
 ${MR}{animation:vc-buy-in 120ms linear both}
 }

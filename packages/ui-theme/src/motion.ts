@@ -6,7 +6,12 @@ export const KEYFRAMES = [
   "vc-fade", "vc-rise", "vc-drop", "vc-from-left", "vc-from-right", "vc-scale", "vc-wipe", "vc-wipe-down", "vc-grow-x", "vc-flash", "vc-sweep",
   "vc-strip", "vc-draw", "vc-notch-in", "vc-slot-drop", "vc-ready", "vc-pop", "vc-busy",
 ] as const;
-export type Keyframe = (typeof KEYFRAMES)[number];
+/** Keyframes of the decoration / choreography layer. They ship with DECOR_CSS (THEME_FULL_CSS), not THEME_CSS. */
+export const DECOR_KEYFRAMES = [
+  "vc-draw-up", "vc-draw-y", "vc-diag", "vc-glint", "vc-shard-l", "vc-shard-r", "vc-lock", "vc-settle", "vc-stripe-in", "vc-tip",
+  "vc-blink", "vc-unfold",
+] as const;
+export type Keyframe = (typeof KEYFRAMES)[number] | (typeof DECOR_KEYFRAMES)[number];
 
 import { NOTCH, CHEVRON } from "./tokens.js";
 
@@ -36,4 +41,19 @@ export const MOTION_CSS = `
 html[data-vc-motion=reduced] .vc-anim{animation-name:vc-fade!important;animation-duration:var(--vc-t-fast)!important;animation-delay:0ms!important}
 html[data-vc-motion=off] .vc-anim,html[data-vc-motion=off] .vc-anim *{animation:none!important;transition:none!important}
 @media (prefers-reduced-motion:reduce){.vc-anim,.vc-anim *{animation-duration:1ms!important;animation-delay:0ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+`;
+
+export const DECOR_MOTION_CSS = `
+@keyframes vc-draw-up{from{clip-path:inset(100% 0 0 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes vc-draw-y{from{transform:scaleY(0)}to{transform:none}}
+@keyframes vc-diag{from{clip-path:polygon(0 0,0 0,0 0)}to{clip-path:polygon(0 0,200% 0,0 200%)}}
+@keyframes vc-glint{from{transform:translate3d(-130%,0,0) skewX(-20deg)}to{transform:translate3d(330%,0,0) skewX(-20deg)}}
+@keyframes vc-shard-l{0%{opacity:0;transform:translate3d(-60%,40%,0)}60%{opacity:1}to{opacity:1;transform:none}}
+@keyframes vc-shard-r{0%{opacity:0;transform:translate3d(60%,-40%,0)}60%{opacity:1}to{opacity:1;transform:none}}
+@keyframes vc-lock{0%{opacity:0;transform:scale(1.5)}30%{opacity:1;transform:scale(.94)}55%{opacity:.55}70%{opacity:1;transform:scale(1.02)}to{opacity:1;transform:none}}
+@keyframes vc-settle{from{opacity:0;transform:scale(1.08)}to{opacity:1;transform:none}}
+@keyframes vc-stripe-in{from{opacity:0;transform:translate3d(-48px,48px,0)}to{opacity:1;transform:none}}
+@keyframes vc-tip{0%{clip-path:polygon(0 0,100% 0,100% 0,50% var(--vc-chev),0 0);transform:translate3d(0,-24px,0)}35%{clip-path:polygon(0 0,100% 0,100% 0,50% var(--vc-chev),0 0);transform:none}to{clip-path:polygon(0 0,100% 0,100% calc(100% - var(--vc-chev)),50% 100%,0 calc(100% - var(--vc-chev)))}}
+@keyframes vc-blink{0%,40%,80%{opacity:0}20%,60%,to{opacity:1}}
+@keyframes vc-unfold{from{opacity:0;transform:perspective(600px) rotateX(-70deg)}to{opacity:1;transform:none}}
 `;

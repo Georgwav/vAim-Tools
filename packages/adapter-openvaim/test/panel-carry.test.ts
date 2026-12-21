@@ -33,7 +33,7 @@ describe("panel: training → matches", () => {
     // Up = better: the last (lowest-error) match sits above the first.
     const ys = [...(svg?.querySelectorAll("circle") ?? [])].map((c) => Number(c.getAttribute("cy")));
     expect(ys[5]).toBeLessThan(ys[0] ?? 0);
-    expect([...document.querySelectorAll(".vc-panel h3")].map((h) => h.textContent)).toContain("Training → matches");
+    expect([...document.querySelectorAll(".vc-panel .vc-psec")].map((h) => h.textContent)).toContain("Training → matches");
   });
 
   it("shows nothing when there is too little data", () => {
@@ -41,7 +41,7 @@ describe("panel: training → matches", () => {
     expect(document.querySelector(".vc-carry")).toBeNull();
     panel.setState({ ...EMPTY_STATE, carryOver: [] });
     expect(document.querySelector(".vc-carry")).toBeNull();
-    expect([...document.querySelectorAll(".vc-panel h3")].map((h) => h.textContent)).not.toContain("Training → matches");
+    expect([...document.querySelectorAll(".vc-panel .vc-psec")].map((h) => h.textContent)).not.toContain("Training → matches");
   });
 
   it("the contract refuses fewer than three matches", () => {

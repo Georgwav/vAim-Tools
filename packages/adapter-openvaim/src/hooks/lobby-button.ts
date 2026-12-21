@@ -34,17 +34,15 @@ function render(button: HTMLButtonElement): void {
   button.setAttribute("aria-label", button.title);
 }
 
-/** Crosshair-in-diamond mark, sized like the bar's own icons. */
+/** Coach's mark: two coral shards locking into an aim caret, sized like the bar's own icons. */
 function icon(): SVGSVGElement {
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", "0 0 16 16");
   svg.setAttribute("class", "vc-coach-ico");
   svg.setAttribute("aria-hidden", "true");
   const shape = document.createElementNS(SVG, "path");
-  shape.setAttribute("d", "M8 1.5 14.5 8 8 14.5 1.5 8Z M8 4.5v2.2M8 9.3v2.2M4.5 8h2.2M9.3 8h2.2");
-  shape.setAttribute("fill", "none");
-  shape.setAttribute("stroke", "currentColor");
-  shape.setAttribute("stroke-width", "1.5");
+  shape.setAttribute("d", "M7.3.5v7L4.5 15.5H0v-2.2ZM8.7.5 16 13.3v2.2h-4.5L8.7 7.5Z");
+  shape.setAttribute("fill", "currentColor");
   svg.append(shape);
   return svg;
 }
@@ -52,13 +50,17 @@ function icon(): SVGSVGElement {
 function build(): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = `es-bar-btn ${BUTTON_CLASS}`; // borrow the bar's look; our own CSS adds the mark, sweep and badge
+  button.className = `es-bar-btn ${BUTTON_CLASS}`; // the bar's spacing; our CSS draws the slanted tab, mark and badge
+  const bg = document.createElement("i");
+  bg.className = "vc-coach-bg";
+  bg.setAttribute("aria-hidden", "true");
   const label = document.createElement("span");
+  label.className = "vc-coach-label";
   label.textContent = "Coach";
   const dot = document.createElement("b");
   dot.className = "vc-badge";
   dot.dataset.count = String(count); // a re-mount after the game re-renders its nav does not pop
-  button.append(icon(), label, dot);
+  button.append(bg, icon(), label, dot);
   button.addEventListener("click", (event) => { event.stopPropagation(); try { onClick?.(); } catch { /* never into the game */ } });
   render(button);
   return button;

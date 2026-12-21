@@ -1,5 +1,6 @@
 import { type MinimapTransform, type Outcome, WriteAck } from "@vaim-coach/contracts";
-import { THEME_CSS } from "@vaim-coach/ui-theme";
+import { choreograph, THEME_FULL_CSS } from "@vaim-coach/ui-theme";
+import { FONTS_CSS } from "@vaim-coach/ui-theme/fonts";
 import { TrackIndex } from "./interp.js";
 import { keyAction } from "./keys.js";
 import { fitTransform } from "./minimap.js";
@@ -14,106 +15,158 @@ export interface MountedViewer {
 }
 
 /**
- * Viewer window styles. Theme tokens/kit come from @vaim-coach/ui-theme; this adds the layout.
- * Motion: one-shot intro (top bar → stage wipe → rail → transport strip), hover/press feedback.
- * Nothing here animates while a clip plays: the only moving pixels are the two canvases.
+ * Viewer window styles (design system v2, the showcase's clip-review screen). Theme tokens/kit/decor come from
+ * @vaim-coach/ui-theme; this adds the layout. Motion: one multi-part intro, hover/press feedback. Nothing here animates
+ * while a clip plays: the only moving pixels are the two canvases and the round playhead (one transform).
  */
 const CSS = `
-html,body{margin:0;height:100%;background:#0f1923;overflow:hidden}
-.vv{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(280px,24vw,360px);grid-template-rows:56px minmax(0,1fr) 96px;background:var(--vc-navy);user-select:none}
-.vv button{font-family:var(--vc-font)}
+html,body{margin:0;height:100%;background:#0d121b;overflow:hidden}
+.vv{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,24vw,420px);grid-template-rows:58px minmax(0,1fr) auto;user-select:none;
+ background:radial-gradient(circle,rgba(236,232,225,.04) 1px,transparent 1.5px) 0 0/28px 28px,radial-gradient(70% 60% at 38% 42%,#1e2a3c 0,#151d2a 48%,#0d121b 100%)}
+:where(.vv button){font-family:var(--vc-font)}
 .vv svg{display:block;width:16px;height:16px;fill:currentColor}
 
-.vv-top{grid-column:1/-1;position:relative;display:flex;align-items:center;gap:20px;padding:0 24px;background:var(--vc-ink);box-shadow:inset 0 -1px 0 var(--vc-line);--vc-a:vc-drop;--vc-dur:var(--vc-t-slow)}
-.vv-brand{display:flex;align-items:center;gap:10px}
-.vv-mark{width:22px;height:22px;color:var(--vc-coral)}
-.vv-mark svg{width:22px;height:22px}
-.vv-brand .vc-label{color:var(--vc-paper);letter-spacing:.32em}
-.vv-sep{width:1px;height:22px;background:var(--vc-line-2)}
+/* top bar: mark, kicker, clip index + pips, map / round / outcome, replay time */
+.vv-top{grid-column:1/-1;position:relative;z-index:3;display:flex;align-items:center;gap:20px;padding:0 24px;background:#090d14;box-shadow:inset 0 -1px 0 var(--vc-line)}
+.vv-top::after{content:"";position:absolute;left:0;bottom:-1px;width:220px;height:2px;background:var(--vc-coral);transform-origin:left center}
+.vv-brand{display:flex;align-items:center;gap:12px}
+.vv-brand .vc-mark{--vc-mark:24px}
+.vv-word{font:900 24px/1 var(--vc-display);letter-spacing:.02em;text-transform:uppercase;color:var(--vc-paper)}
+.vv-kick{color:var(--vc-gold)}
+.vv-sep{width:1px;height:24px;background:var(--vc-line-2)}
 .vv-clipno{display:flex;align-items:baseline;gap:8px}
-.vv-clipno b{font:700 22px/1 var(--vc-font);font-stretch:condensed;color:var(--vc-paper)}
-.vv-clipno i{font:600 12px/1 var(--vc-font);font-style:normal;color:var(--vc-paper-faint);letter-spacing:.1em}
+.vv-clipno b{font:900 28px/.8 var(--vc-display);color:var(--vc-paper)}
+.vv-clipno i{font:600 12px/1 var(--vc-font-cond);font-style:normal;color:var(--vc-paper-faint);letter-spacing:.12em}
 .vv-pips{display:flex;gap:4px}
-.vv-pip{width:22px;height:6px;padding:0;border:0;cursor:pointer;background:var(--vc-line-2);clip-path:var(--vc-slant);transition:background-color var(--vc-t-fast) linear,transform var(--vc-t-fast) var(--vc-ease)}
-.vv-pip:hover{background:var(--vc-paper-dim);transform:scaleY(1.5)}
+.vv-pip{width:24px;height:7px;padding:0;border:0;cursor:pointer;background:var(--vc-line-2);clip-path:var(--vc-slant);transition:background-color var(--vc-t-fast) linear,scale var(--vc-t-fast) var(--vc-ease)}
+.vv-pip:hover{background:var(--vc-paper-dim);scale:1 1.5}
 .vv-pip[data-reviewed]{background:var(--vc-teal)}
 .vv-pip[aria-current=true]{background:var(--vc-coral)}
 .vv-meta{display:flex;align-items:center;gap:16px;min-width:0}
 .vv-meta .vc-label{white-space:nowrap}
-.vv-map{color:var(--vc-paper)!important}
+.vv-map{font:900 22px/1 var(--vc-display)!important;letter-spacing:.02em!important;color:var(--vc-paper)!important}
 .vv-flex{flex:1}
 .vv-stamp{display:flex;align-items:baseline;gap:10px}
-.vv-stamp b{font:700 18px/1 var(--vc-font);font-stretch:condensed;color:var(--vc-paper);min-width:62px;text-align:right}
+.vv-stamp b{font:900 24px/1 var(--vc-display);color:var(--vc-paper);min-width:76px;text-align:right}
 
-.vv-stage{position:relative;min-width:0;min-height:0;padding:18px 14px 14px 24px;--vc-a:vc-wipe;--vc-dur:var(--vc-t-intro);--vc-d:120ms}
-.vv-frame{position:relative;width:100%;height:100%;box-shadow:inset 0 0 0 1px var(--vc-line)}
+/* stage: minimap in gold Champions corners, edge labels, legend, keys; the mistake banner over its foot */
+.vv-stage{position:relative;min-width:0;min-height:0;padding:22px 18px 14px 28px}
+.vv-frame{--vc-corner-c:var(--vc-gold);--vc-corner-a:54px;--vc-corner-b:16px;position:relative;width:100%;height:100%;box-shadow:inset 0 0 0 1px var(--vc-line)}
+.vv-frame::after{content:"";position:absolute;inset:6px;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(236,232,225,.04)}
 .vv-frame canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-.vv-c{position:absolute;width:14px;height:14px;border:0 solid var(--vc-gold);pointer-events:none}
-.vv-c1{top:-1px;left:-1px;border-width:2px 0 0 2px}.vv-c2{top:-1px;right:-1px;border-width:2px 2px 0 0}
-.vv-c3{bottom:-1px;right:-1px;border-width:0 2px 2px 0}.vv-c4{bottom:-1px;left:-1px;border-width:0 0 2px 2px}
-.vv-stripes{position:absolute;top:10px;right:14px;width:72px;height:8px}
-.vv-tag{position:absolute;top:10px;left:14px;display:flex;gap:10px;align-items:center}
-.vv-legend{position:absolute;left:14px;bottom:12px;display:flex;flex-direction:column;gap:6px}
-.vv-legend span{display:flex;align-items:center;gap:8px;font:600 10px/1 var(--vc-font);letter-spacing:.18em;text-transform:uppercase;color:var(--vc-paper-dim)}
-.vv-legend i{width:8px;height:8px;border-radius:50%}
-.vv-legend i.l{width:16px;height:0;border-radius:0;border-top:1.5px solid var(--vc-paper)}
-.vv-legend i.d{width:16px;height:0;border-radius:0;border-top:1.5px dashed var(--vc-gold)}
+.vv-stripes{position:absolute;top:0;right:0;width:120px;height:120px;pointer-events:none;opacity:.75;clip-path:polygon(0 0,100% 0,100% 100%)}
+.vv-tag{position:absolute;top:16px;left:18px;display:flex;flex-direction:column;gap:8px}
+.vv-tag>div{display:flex;gap:10px;align-items:center}
+.vv-tag .vc-edge-label{color:var(--vc-coral)}
+.vv-legend{position:absolute;left:18px;top:64px;display:flex;flex-direction:column;gap:7px}
+.vv-legend span{display:flex;align-items:center;gap:8px;font:600 10px/1 var(--vc-font-cond);letter-spacing:.22em;text-transform:uppercase;color:var(--vc-paper-dim)}
+.vv-legend i{width:8px;height:8px;rotate:45deg}
+.vv-legend i.l{width:16px;height:0;rotate:0deg;border-top:1.5px solid var(--vc-paper)}
+.vv-legend i.d{width:16px;height:0;rotate:0deg;border-top:1.5px dashed var(--vc-gold)}
+.vv-keys{position:absolute;right:16px;bottom:14px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;font:600 10px/1 var(--vc-font-cond);letter-spacing:.14em;text-transform:uppercase;color:var(--vc-paper-faint)}
+.vv-keys>span{display:flex;gap:4px;align-items:center}.vv-keys>span::after{content:attr(data-t);min-width:44px;text-align:right}
+.vv-trace{left:auto;right:150px;top:-22px;width:80px;height:60px}
 
-.vv-rail{position:relative;min-height:0;display:flex;flex-direction:column;gap:0;padding:18px 24px 18px 22px;background:var(--vc-navy-2);box-shadow:inset 1px 0 0 var(--vc-line)}
-.vv-sec{padding:16px 0;box-shadow:inset 0 -1px 0 var(--vc-line);--vc-a:vc-from-right;--vc-d:260ms}
-.vv-sec:first-child{padding-top:4px}
+.vv-banner{position:absolute;z-index:2;left:18px;bottom:16px;max-width:min(64%,860px);padding:14px 28px 16px 24px;background:linear-gradient(90deg,rgba(9,12,20,.95),rgba(9,12,20,.86))}
+.vv-banner-bar{position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--vc-coral);transform-origin:top center!important}
+.vv-banner .vc-edge-label{font-size:9px}
+.vv-banner .vc-display{--vc-fs:40px;margin-top:10px;color:#fff}
+.vv-banner .vc-display em{font-style:normal;color:var(--vc-coral);white-space:nowrap}
+.vv-banner[data-outcome=won] .vc-display em{color:var(--vc-teal)}
+.vv-banner[data-outcome=traded] .vc-display em{color:var(--vc-gold)}
+.vv-banner-line{margin:8px 0 0;font:500 13px/1.4 var(--vc-font);color:var(--vc-paper-dim)}
+
+/* rail: the 03 panel (dominant weakness, stats, crosshair vs head, read, review) */
+.vv-rail{position:relative;z-index:2;min-height:0;margin:22px 24px 14px 0;--vc-cut:16px}
+.vv-rail .vc-panel-head .vc-title{font-size:34px}
+.vv-rail .vc-panel-head .vc-chip{margin-left:auto;align-self:center}
+.vv-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;padding:4px 20px 18px}
+.vv-sec{padding:14px 0;box-shadow:inset 0 -1px 0 var(--vc-line)}
 .vv-sec:last-child{box-shadow:none}
-.vv-sec .vc-label{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.vv-mname{margin:10px 0 2px;font:700 15px/1.1 var(--vc-font);letter-spacing:.06em;text-transform:uppercase;color:var(--vc-paper)}
-.vv-big{display:flex;align-items:flex-end;gap:6px;margin-top:6px}
-.vv-big b{font:700 76px/.82 var(--vc-font);font-stretch:condensed;letter-spacing:-.02em;color:var(--vc-paper)}
-.vv-big u{text-decoration:none;font:700 24px/1 var(--vc-font);color:var(--vc-coral);padding-bottom:2px}
-.vv-big .vc-chip{margin:0 0 4px auto;text-transform:none;letter-spacing:.08em}
-.vv-stats{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px}
+.vv-sec>.vc-label{display:flex;align-items:center;gap:12px}
+.vv-sec>.vc-label>.vc-ruler{flex:1;height:8px}
+.vv-mname{margin:10px 0 0;font:600 15px/1.1 var(--vc-font-cond);letter-spacing:.08em;text-transform:uppercase;color:var(--vc-paper)}
+.vv-big{display:flex;align-items:flex-end;gap:6px;margin-top:8px}
+.vv-big b{font:900 96px/.78 var(--vc-display);color:var(--vc-paper)}
+.vv-big u{text-decoration:none;font:900 34px/1 var(--vc-display);color:var(--vc-coral);padding-bottom:2px}
+.vv-big .vc-chip{margin:0 0 6px auto;text-transform:none;letter-spacing:.08em}
+.vv-stats{display:grid;grid-template-columns:1fr 1fr;gap:16px 18px}
 .vv-stat .vc-label{font-size:10px}
-.vv-stat b{display:block;margin-top:6px;font:700 20px/1 var(--vc-font);font-stretch:condensed;text-transform:uppercase;color:var(--vc-paper);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vv-aim{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-.vv-aim b{font:700 34px/1 var(--vc-font);font-stretch:condensed;color:var(--vc-paper)}
-.vv-aim em{display:block;margin-top:4px;font:600 10px/1 var(--vc-font);font-style:normal;text-transform:uppercase;letter-spacing:.2em;color:var(--vc-gold)}
-.vv-line{margin:10px 0 0;font:400 13px/1.45 var(--vc-font);color:var(--vc-paper-dim)}
+.vv-stat b{display:block;margin-top:7px;font:900 28px/.9 var(--vc-display);text-transform:uppercase;color:var(--vc-paper);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vv-aim{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:10px}
+.vv-aim b{font:900 52px/.82 var(--vc-display);color:var(--vc-paper)}
+.vv-aim em{display:block;margin-top:6px;font:600 10px/1 var(--vc-font-cond);font-style:normal;text-transform:uppercase;letter-spacing:.24em;color:var(--vc-gold)}
+.vv-line{margin:10px 0 0;font:500 13px/1.45 var(--vc-font);color:var(--vc-paper-dim)}
 .vv-review{display:flex;flex-direction:column;gap:10px;margin-top:auto}
-.vv-note{width:100%;height:76px;resize:none;padding:10px 12px;border:0;outline:0;background:var(--vc-ink);color:var(--vc-paper);font:400 13px/1.4 var(--vc-font);box-shadow:inset 0 0 0 1px var(--vc-line);transition:box-shadow var(--vc-t-fast) linear}
+.vv-note{width:100%;height:70px;resize:none;padding:10px 12px;border:0;outline:0;background:rgba(5,8,12,.6);color:var(--vc-paper);font:500 13px/1.4 var(--vc-font);box-shadow:inset 0 0 0 1px var(--vc-line);clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%);transition:box-shadow var(--vc-t-fast) linear}
 .vv-note::placeholder{color:var(--vc-paper-faint)}
 .vv-note:focus{box-shadow:inset 0 0 0 1px var(--vc-gold)}
-.vv-msg{min-height:14px;font:600 10px/1.3 var(--vc-font);letter-spacing:.16em;text-transform:uppercase;color:var(--vc-paper-faint)}
+.vv-review .vc-cta{margin:5px;min-height:50px;font-size:26px}
+.vv-msg{min-height:14px;font:600 10px/1.3 var(--vc-font-cond);letter-spacing:.2em;text-transform:uppercase;color:var(--vc-paper-faint)}
 .vv-msg[data-tone=ok]{color:var(--vc-teal)}.vv-msg[data-tone=err]{color:var(--vc-coral)}
-.vv-keys{position:absolute;right:14px;bottom:12px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;font:600 10px/1 var(--vc-font);letter-spacing:.12em;text-transform:uppercase;color:var(--vc-paper-faint)}
-.vv-keys>span{display:flex;gap:4px;align-items:center}.vv-keys>span::after{content:attr(data-t);min-width:40px;text-align:right}
 
-.vv-transport{grid-column:1/-1;position:relative;display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;align-items:center;gap:22px;padding:0 24px;background:var(--vc-ink);box-shadow:inset 0 1px 0 var(--vc-line)}
-.vv-strip{position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,var(--vc-coral),var(--vc-coral) 18%,rgba(255,70,85,.25) 55%,transparent 85%);--vc-a:vc-grow-x;--vc-dur:var(--vc-t-intro);--vc-d:300ms;transform-origin:left center}
-.vv-tin{--vc-a:vc-fade;--vc-d:620ms}
+/* bottom: round strip R1…Rn (clip markers, playhead in the current round) over the transport bar */
+.vv-bottom{grid-column:1/-1;position:relative;display:grid;gap:10px;padding:8px 24px 14px 28px;background:linear-gradient(180deg,transparent,rgba(6,9,14,.75) 40%)}
+.vv-rounds{display:flex;gap:3px;height:42px;align-items:flex-end}
+.vv-round{position:relative;flex:1 1 0;min-width:0;height:12px;padding:0;border:0;cursor:default;background:rgba(236,232,225,.12);transition:background-color var(--vc-t-fast) linear}
+.vv-round>b{position:absolute;left:50%;bottom:20px;translate:-50% 0;font:900 15px/1 var(--vc-display);color:var(--vc-paper-faint);white-space:nowrap}
+.vv-round.has-clip{cursor:pointer;background:rgba(236,232,225,.18)}
+.vv-round.has-clip:hover{background:rgba(236,232,225,.3)}
+.vv-round.has-clip>b{color:var(--vc-paper-dim)}
+.vv-round.is-on{background:rgba(236,232,225,.34)}
+.vv-round.is-on>b{color:#fff}
+.vv-round>em{position:absolute;top:-6px;left:calc(50% - 6px);width:12px;height:24px;background:var(--vc-coral);clip-path:polygon(30% 0,100% 0,70% 100%,0 100%)}
+.vv-round>em+em{left:calc(50% + 4px)}
+.vv-round>em[data-outcome=won]{background:var(--vc-teal)}
+.vv-round>em[data-outcome=traded]{background:var(--vc-gold)}
+.vv-round>em[data-outcome=disengaged]{background:var(--vc-paper-dim)}
+.vv-rhead{position:absolute;inset:0;pointer-events:none}
+.vv-rhead::before{content:"";position:absolute;left:-1px;top:-12px;width:3px;height:36px;background:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.22)}
+.vv-transport{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;align-items:center;gap:20px}
+.vv-where{display:grid;gap:6px;min-width:230px}
+.vv-where>b{font:900 26px/1 var(--vc-display);text-transform:uppercase;color:var(--vc-paper);white-space:nowrap}
+.vv-where>b i{font-style:normal;color:var(--vc-paper-faint)}
+.vv-where small{display:flex;align-items:center;gap:5px;font:600 10px/1 var(--vc-font-cond);letter-spacing:.16em;text-transform:uppercase;color:var(--vc-paper-dim)}
 .vv-ctl{display:flex;align-items:center;gap:6px}
-.vv-ctl .vc-btn{padding:0;width:40px;min-height:36px}
-.vv-ctl .vv-play{width:58px;min-height:46px}
-.vv-ctl .vv-play svg{width:18px;height:18px}
-.vv-time{display:flex;align-items:baseline;gap:6px;min-width:120px}
-.vv-time b{font:700 26px/1 var(--vc-font);font-stretch:condensed;color:var(--vc-paper)}
-.vv-time i{font:600 13px/1 var(--vc-font);font-style:normal;color:var(--vc-paper-faint)}
-.vv-tl{position:relative;height:52px;cursor:pointer;touch-action:none}
+.vv-ctl .vc-btn{gap:8px;padding:0 14px;min-height:38px;background:rgba(20,24,34,.92)}
+.vv-ctl .vv-play{min-width:110px}
+.vv-flip{rotate:180deg}
+.vv-tl{position:relative;height:46px;cursor:pointer;touch-action:none}
 .vv-tl canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .vv-hover{position:absolute;top:4px;bottom:4px;left:0;width:1px;background:var(--vc-paper-dim);opacity:0;pointer-events:none;transition:opacity var(--vc-t-fast) linear}
 .vv-tl:hover .vv-hover{opacity:1}
-.vv-seg{position:relative;display:flex;box-shadow:inset 0 0 0 1px var(--vc-line-2);clip-path:var(--vc-chamfer-sm)}
-.vv-seg button{position:relative;z-index:1;min-width:50px;height:34px;padding:0 10px;border:0;background:transparent;cursor:pointer;font:700 11px/1 var(--vc-font);letter-spacing:.12em;color:var(--vc-paper-dim);transition:color var(--vc-t) var(--vc-ease)}
-.vv-seg button:hover{color:var(--vc-paper)}
-.vv-seg button[aria-pressed=true]{color:var(--vc-navy)}
-.vv-seg-ind{position:absolute;top:0;bottom:0;left:0;background:var(--vc-paper);transition:transform var(--vc-t) var(--vc-ease)}
-.vv-loop{gap:8px!important;padding:0 14px!important}
-.vv-loop svg{transition:transform var(--vc-t) var(--vc-ease)}
-.vv-loop[aria-pressed=true]{color:var(--vc-gold);box-shadow:inset 0 0 0 1px var(--vc-gold)}
-.vv-loop[aria-pressed=true] svg{transform:rotate(180deg)}
+.vv-seg{background-color:rgba(20,24,34,.92)}
+.vv-loop{gap:8px!important}
+.vv-loop svg{transition:rotate var(--vc-t) var(--vc-ease)}
+.vv-loop[aria-pressed=true]{color:var(--vc-gold);--vc-edge:var(--vc-gold)}
+.vv-loop[aria-pressed=true] svg{rotate:180deg}
 .vv-loop[aria-pressed=true]:hover{color:var(--vc-navy)}
-@media (max-width:980px){.vv{grid-template-columns:minmax(0,1fr) 260px}.vv-time{min-width:0}.vv-time i{display:none}.vv-stamp{display:none}}
+
+/* intro parts (cues in mountViewer), compositor-only, one-shot */
+.vv-top.vc-in{animation:vc-drop 420ms var(--vc-ease) var(--vc-at) backwards}
+.vv-top.vc-in::after{animation:vc-grow-x 620ms var(--vc-ease-snap) calc(var(--vc-at) + 200ms) backwards}
+.vv-top.vc-in .vc-mark::before{animation:vc-shard-l 420ms var(--vc-ease-drop) calc(var(--vc-at) + 120ms) backwards}
+.vv-top.vc-in .vc-mark::after{animation:vc-shard-r 420ms var(--vc-ease-drop) calc(var(--vc-at) + 120ms) backwards}
+.vv-stage.vc-in .vv-frame{animation:vc-wipe 620ms var(--vc-ease-snap) var(--vc-at) backwards}
+.vv-stage.vc-in .vv-stripes{animation:vc-stripe-in 640ms var(--vc-ease) calc(var(--vc-at) + 360ms) backwards}
+.vv-stage.vc-in .vv-tag{animation:vc-from-left 420ms var(--vc-ease) calc(var(--vc-at) + 300ms) backwards}
+.vv-stage.vc-in .vv-legend span{animation:vc-from-left 360ms var(--vc-ease) calc(var(--vc-at) + 400ms + var(--k,0) * 50ms) backwards}
+.vv-stage.vc-in .vv-keys{animation:vc-fade 300ms linear calc(var(--vc-at) + 600ms) backwards}
+.vv-banner.vc-in{animation:vc-wipe 520ms var(--vc-ease-snap) var(--vc-at) backwards}
+.vv-rail.vc-in .vv-sec{animation:vc-from-right 420ms var(--vc-ease) calc(var(--vc-at) + 200ms + var(--k,0) * 70ms) backwards}
+.vv-rail.vc-in .vv-big b{animation:vc-rise 520ms var(--vc-ease) calc(var(--vc-at) + 320ms) backwards}
+.vv-rail.vc-in .vv-big .vc-chip{animation:vc-flash 420ms var(--vc-ease) calc(var(--vc-at) + 640ms) backwards}
+.vv-bottom.vc-in .vv-round{transform-origin:left center;animation:vc-grow-x 380ms var(--vc-ease-snap) calc(var(--vc-at) + var(--k,0) * 22ms) backwards}
+.vv-bottom.vc-in .vv-round>em{animation:vc-pop 320ms var(--vc-ease) calc(var(--vc-at) + 520ms) backwards}
+.vv-bottom.vc-in .vv-round>b{animation:vc-fade 260ms linear calc(var(--vc-at) + 200ms + var(--k,0) * 22ms) backwards}
+.vv-bottom.vc-in .vv-transport>*{animation:vc-rise 420ms var(--vc-ease) calc(var(--vc-at) + 260ms + var(--k,0) * 60ms) backwards}
+html[data-vc-motion=off] .vv :is(.vc-in,.vc-in *,.vc-in::before,.vc-in::after,.vc-in *::before,.vc-in *::after){animation:none!important}
+html[data-vc-motion=reduced] .vv :is(.vc-in,.vc-in *,.vc-in::after){animation-name:vc-fade!important;animation-duration:var(--vc-t-fast)!important;animation-delay:0ms!important}
+@media (prefers-reduced-motion:reduce){.vv :is(.vc-in,.vc-in *,.vc-in::before,.vc-in::after,.vc-in *::before,.vc-in *::after){animation:none!important}}
+@media (max-width:1100px){.vv{grid-template-columns:minmax(0,1fr) 300px}.vv-where{min-width:0}.vv-stamp,.vv-kick,.vv-keys{display:none}.vv-banner .vc-display{--vc-fs:28px}.vv-transport{gap:12px}}
 `;
 
 const ICON = {
-  mark: '<svg viewBox="0 0 24 24"><path d="M2 3h4l7 12-2 4zM14 15l8-12h-4l-6 9z"/></svg>',
   play: '<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9.5-5.5z"/></svg>',
   pause: '<svg viewBox="0 0 16 16"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>',
   prev: '<svg viewBox="0 0 16 16"><path d="M3 3h2v10H3zM13 3v10L6 8z"/></svg>',
@@ -163,15 +216,15 @@ export function mountViewer(root: HTMLElement, payload: ViewerPayload, host: Vie
   const eventsOf = new Map<number, ReturnType<typeof timelineEvents>>();
 
   // ── DOM ────────────────────────────────────────────────────────────────
+  // Every block has a data-vc cue; choreograph() plays the intro once (top bar → stage wipe → rail → rounds →
+  // mistake banner), then the window is still: the only moving pixels are the two canvases and the round playhead.
   const style = doc.createElement("style");
-  style.textContent = THEME_CSS + CSS;
+  style.textContent = FONTS_CSS + THEME_FULL_CSS + CSS;
   const wrap = div("vc-root vv");
 
-  const top = div("vv-top vc-anim");
-  const mark = div("vv-mark");
-  mark.innerHTML = ICON.mark;
+  const top = cue(div("vv-top"), "0");
   const brand = div("vv-brand");
-  brand.append(mark, span("vc-label", "Coach"));
+  brand.append(span("vc-mark"), span("vv-word", "Coach"));
   const clipNo = el("b");
   const clipOf = el("i");
   const clipBox = div("vv-clipno");
@@ -194,27 +247,49 @@ export function mountViewer(root: HTMLElement, payload: ViewerPayload, host: Vie
   const stampV = el("b");
   const stamp = div("vv-stamp");
   stamp.append(span("vc-label", "Replay"), stampV);
-  top.append(brand, div("vv-sep"), clipBox, ...(payload.clips.length > 1 ? [pips] : []), div("vv-sep"), meta, div("vv-flex"), stamp);
+  top.append(brand, span("vc-kicker vv-kick", "Clip review"), div("vv-sep"), clipBox, ...(payload.clips.length > 1 ? [pips] : []), div("vv-sep"), meta, div("vv-flex"), stamp);
 
-  const stage = div("vv-stage vc-anim");
-  const frameEl = div("vv-frame");
+  const stage = cue(div("vv-stage"), "stage");
+  const frameEl = div("vv-frame vc-corners");
   const canvas = el("canvas");
   const tag = div("vv-tag");
   const liveChip = span("vc-chip vc-chip-coral", "Live");
-  tag.append(span("vc-label vc-label-gold", "Minimap · 2D"), liveChip);
+  const tagRow = div("");
+  tagRow.append(span("vc-label vc-label-gold", "Minimap · 2D"), liveChip);
+  const edge = span("vc-edge-label");
+  edge.append(el("b", { textContent: "01" }), "Track · flick · switch");
+  tag.append(edge, tagRow);
   const legend = div("vv-legend");
-  for (const [cls, color, text] of [["", "var(--vc-teal)", "You"], ["", "#2a9d83", "Ally"], ["", "var(--vc-coral)", "Enemy"], ["l", "", "Aim"], ["d", "", "Head"]] as const) {
+  for (const [k, [cls, color, text]] of ([["", "var(--vc-teal)", "You"], ["", "#2a9d83", "Ally"], ["", "var(--vc-coral)", "Enemy"], ["l", "", "Aim"], ["d", "", "Head"]] as const).entries()) {
     const i = el("i");
     if (cls) i.className = cls;
     if (color) i.style.background = color;
     const s = el("span");
+    s.style.setProperty("--k", String(k));
     s.append(i, text);
     legend.append(s);
   }
-  frameEl.append(canvas, div("vv-c vv-c1"), div("vv-c vv-c2"), div("vv-c vv-c3"), div("vv-c vv-c4"), div("vv-stripes vc-stripes"), tag, legend);
+  const keys = div("vv-keys");
+  for (const [k, t] of [["J", "K"], ["Space"], ["L"], ["1", "2", "3"], ["←", "→"]].map((ks, i) => [ks, ["Clip", "Play", "Loop", "Speed", "±1 s"][i] as string] as const)) {
+    const s = el("span");
+    for (const kk of k) s.append(span("vc-kbd", kk));
+    s.dataset.t = t;
+    keys.append(s);
+  }
+  // Mistake banner: edge label, condensed headline (metric + value · outcome), the clip's own line.
+  const banner = cue(div("vv-banner"), "banner");
+  const bannerEdge = span("vc-edge-label vc-p-label");
+  const bannerHead = el("h2", { className: "vc-display vc-p-label" });
+  const bannerLine = el("p", { className: "vv-banner-line vc-p-label" });
+  banner.append(div("vv-banner-bar vc-p-grow"), bannerEdge, bannerHead, bannerLine);
+  frameEl.append(canvas, div("vv-stripes vc-stripe-block"), tag, legend, keys, banner);
   stage.append(frameEl);
 
-  const rail = div("vv-rail vc-scroll");
+  const rail = cue(el("aside", { className: "vv-rail vc-panel" }), "rail");
+  const reviewChip = span("vc-chip");
+  const head = div("vc-panel-head");
+  head.append(span("vc-idx", "03"), el("h3", { className: "vc-title", textContent: "Clip" }), reviewChip);
+  const body = div("vv-body vc-scroll");
   const secMetric = sec(0);
   const mName = el("h2", { className: "vv-mname" });
   const bigV = el("b");
@@ -243,55 +318,83 @@ export function mountViewer(root: HTMLElement, payload: ViewerPayload, host: Vie
     aim.append(cell);
     return [b, e];
   }) as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
-  secAim.append(labelRow("Crosshair vs head"), spacer(10), aim);
+  secAim.append(labelRow("Crosshair vs head"), aim);
   const secLine = sec(3);
   const lineP = el("p", { className: "vv-line" });
   secLine.append(labelRow("Read"), lineP);
   const secReview = sec(4);
   secReview.classList.add("vv-review");
-  const reviewChip = span("vc-chip");
-  const reviewHead = labelRow("Review");
-  reviewHead.append(reviewChip);
   const note = el("textarea", { className: "vv-note vc-scroll", placeholder: "Note for this clip (optional)", maxLength: 2000 });
-  const bReview = el("button", { type: "button", className: "vc-btn vc-btn-primary vc-btn-wide", textContent: "Mark reviewed", title: "Mark this clip reviewed" });
+  const bReview = el("button", { type: "button", className: "vc-cta", title: "Mark this clip reviewed" });
+  bReview.append(span("", "Mark reviewed"));
   const msg = span("vv-msg");
-  const keys = div("vv-keys");
-  for (const [k, t] of [["J", "K"], ["Space"], ["L"], ["1", "2", "3"], ["←", "→"]].map((ks, i) => [ks, ["Clip", "Play", "Loop", "Speed", "±1 s"][i] as string] as const)) {
-    const s = el("span");
-    for (const kk of k) s.append(span("vc-kbd", kk));
-    s.dataset.t = t;
-    keys.append(s);
-  }
-  secReview.append(reviewHead, note, bReview, msg);
-  frameEl.append(keys);
-  rail.append(secMetric, secStats, secAim, secLine, secReview);
+  secReview.append(labelRow("Review"), note, bReview, msg);
+  body.append(secMetric, secStats, secAim, secLine, secReview);
+  rail.append(head, body);
+
+  // Round strip: R1 … Rn (n = the last round with a clip), one marker per clip; a round with clips jumps to its first.
+  const bottom = cue(div("vv-bottom"), "bottom");
+  const rounds = div("vv-rounds");
+  const nRounds = Math.max(1, ...payload.clips.map((c) => c.clip.round + 1));
+  const roundBtns = Array.from({ length: nRounds }, (_, r) => {
+    const inRound = payload.clips.filter((c) => c.clip.round === r);
+    const b = el("button", { type: "button", className: `vv-round${inRound.length ? " has-clip" : ""}` });
+    b.style.setProperty("--k", String(r));
+    b.append(el("b", { textContent: `R${r + 1}` }));
+    for (const c of inRound) {
+      const m = el("em");
+      m.dataset.outcome = c.clip.outcome;
+      b.append(m);
+    }
+    const first = inRound[0];
+    if (first) {
+      b.title = `Round ${r + 1}: ${inRound.map((c) => c.clip.line).join(" | ")}`;
+      b.addEventListener("click", () => {
+        pb.jumpTo(first.clip.id);
+        syncControls();
+      });
+    } else b.tabIndex = -1;
+    return b;
+  });
+  rounds.append(...roundBtns);
+  const rHead = div("vv-rhead");
 
   const transport = div("vv-transport");
-  const strip = div("vv-strip vc-anim");
-  const ctl = div("vv-ctl vc-anim vv-tin");
-  const bPrev = iconBtn("vc-btn vc-btn-ghost", ICON.prev, "Previous clip (J)");
-  const bPlay = iconBtn("vc-btn vc-btn-primary vv-play", ICON.pause, "Play / pause (Space)");
-  const bNext = iconBtn("vc-btn vc-btn-ghost", ICON.next, "Next clip (K)");
-  ctl.append(bPrev, bPlay, bNext);
-  const timeCur = el("b");
+  const where = div("vv-where");
+  where.style.setProperty("--k", "0");
+  const whereRound = el("span");
+  const timeCur = el("span");
   const timeTot = el("i");
-  const timeBox = div("vv-time vc-anim vv-tin");
-  timeBox.append(timeCur, timeTot);
-  const tlBox = div("vv-tl vc-anim vv-tin");
+  const whereB = el("b");
+  whereB.append(whereRound, " · ", timeCur, " ", timeTot);
+  const hint = el("small");
+  hint.append(span("vc-kbd", "J"), "/", span("vc-kbd", "K"), " clips · ", span("vc-kbd", "Space"), " play");
+  where.append(whereB, hint);
+  const ctl = div("vv-ctl");
+  ctl.style.setProperty("--k", "1");
+  const bPrev = iconBtn("vc-btn", `${ICON.play.replace("<svg", '<svg class="vv-flip"')}<span>Clip</span>`, "Previous clip (J)");
+  const bPlay = iconBtn("vc-btn vv-play", ICON.pause, "Play / pause (Space)");
+  const bNext = iconBtn("vc-btn", `<span>Clip</span>${ICON.play}`, "Next clip (K)");
+  ctl.append(bPrev, bPlay, bNext);
+  const tlBox = div("vv-tl");
+  tlBox.style.setProperty("--k", "2");
   const tlCanvas = el("canvas");
   const hover = div("vv-hover");
   tlBox.append(tlCanvas, hover);
-  const seg = div("vv-seg vc-anim vv-tin");
-  const segInd = div("vv-seg-ind");
-  segInd.style.width = `${100 / pb.speeds.length}%`;
+  const seg = div("vc-seg vv-seg");
+  seg.setAttribute("role", "group");
+  seg.setAttribute("aria-label", "Speed");
+  seg.style.setProperty("--k", "3");
   const speedBtns = pb.speeds.map((s, i) => el("button", { type: "button", textContent: `${s}×`, title: `Speed ${s}× (${i + 1})` }));
-  seg.append(segInd, ...speedBtns);
-  const bLoop = iconBtn("vc-btn vc-btn-ghost vv-loop vc-anim vv-tin", ICON.loop, "Loop the clip (L)");
-  bLoop.append("Loop");
-  transport.append(strip, ctl, timeBox, tlBox, seg, bLoop);
+  seg.append(...speedBtns);
+  const bLoop = iconBtn("vc-btn vc-btn-ghost vv-loop", `${ICON.loop}<span>Loop</span>`, "Loop the clip (L)");
+  bLoop.style.setProperty("--k", "4");
+  transport.append(where, ctl, tlBox, seg, bLoop);
+  bottom.append(rounds, transport);
 
-  wrap.append(top, stage, rail, transport);
+  wrap.append(top, stage, rail, bottom);
   root.append(style, wrap);
+  choreograph(wrap, { cues: { stage: 120, rail: 280, bottom: 420, banner: 760 } });
 
   // ── State → DOM ────────────────────────────────────────────────────────
   let shownClip = -1;
@@ -312,13 +415,12 @@ export function mountViewer(root: HTMLElement, payload: ViewerPayload, host: Vie
   const syncControls = () => {
     if (shownPlaying !== pb.playing) {
       shownPlaying = pb.playing;
-      bPlay.innerHTML = pb.playing ? ICON.pause : ICON.play;
+      bPlay.innerHTML = pb.playing ? `${ICON.pause}<span>Pause</span>` : `${ICON.play}<span>Play</span>`;
       bPlay.setAttribute("aria-label", pb.playing ? "Pause" : "Play");
     }
     bLoop.setAttribute("aria-pressed", String(pb.loop));
     const si = pb.speeds.indexOf(pb.speed);
     speedBtns.forEach((b, i) => b.setAttribute("aria-pressed", String(i === si)));
-    segInd.style.transform = `translateX(${Math.max(0, si) * 100}%)`;
     bPrev.disabled = pb.clipIndex === 0;
     bNext.disabled = pb.clipIndex === pb.clips.length - 1;
     if (shownClip !== pb.clipIndex) {
@@ -336,6 +438,10 @@ export function mountViewer(root: HTMLElement, payload: ViewerPayload, host: Vie
     pipBtns.forEach((b, i) => b.setAttribute("aria-current", String(i === pb.clipIndex)));
     mapName.textContent = ct.track.map ?? "Unknown map";
     roundLbl.textContent = `Round ${c.round + 1}`;
+    whereRound.textContent = `Round ${c.round + 1}`;
+    roundBtns.forEach((b, r) => b.classList.toggle("is-on", r === c.round));
+    roundBtns[c.round]?.append(rHead);
+    shown.head = "";
     outcomeChip.className = OUTCOME_CHIP[c.outcome];
     outcomeChip.textContent = c.outcome;
     const m = metricReadout(c.dominant, c.value, c.z);
@@ -349,12 +455,17 @@ export function mountViewer(root: HTMLElement, payload: ViewerPayload, host: Vie
     roundTV.textContent = c.t_round;
     resultV.textContent = c.outcome;
     lineP.textContent = c.line;
+    banner.dataset.outcome = c.outcome;
+    const no = String(pb.clipIndex + 1).padStart(2, "0");
+    bannerEdge.replaceChildren(el("b", { textContent: no }), `Mistake ${pb.clipIndex + 1} of ${n}`, span("vc-sep"), `R${c.round + 1} ${c.t_round}`);
+    bannerHead.replaceChildren(`${m.label} ${m.value}${m.unit} `, el("em", { textContent: `· ${c.outcome}` }));
+    bannerLine.textContent = c.line;
     timeTot.textContent = `/ ${fmtTime(ct.track.durationMs)}`;
     const r = review.get(c.id);
     note.value = r?.note ?? "";
     setReviewState(r?.status === "reviewed");
     say(`Clip ${pb.clipIndex + 1} of ${n}`);
-    if (!first) for (const e of [bigV, mName, stats, lineP]) settle(e);
+    if (!first) for (const e of [bigV, mName, stats, lineP, banner]) settle(e);
   };
 
   const act = (a: ReturnType<typeof keyAction>) => {
@@ -444,7 +555,7 @@ export function mountViewer(root: HTMLElement, payload: ViewerPayload, host: Vie
   let lastKey = "";
   let raf = 0;
   let last = performance.now();
-  const shown = { time: "", stamp: "", yaw: "", pitch: "", live: true };
+  const shown = { time: "", stamp: "", yaw: "", pitch: "", live: true, head: "" };
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
     pb.advance(Math.min(100, now - last));
@@ -478,6 +589,11 @@ export function mountViewer(root: HTMLElement, payload: ViewerPayload, host: Vie
     }
 
     setText(timeCur, "time", fmtTime(scene.t, 1));
+    const headPct = scene.timeline.durationMs > 0 ? ((scene.timeline.playhead / scene.timeline.durationMs) * 100).toFixed(1) : "0";
+    if (shown.head !== headPct) {
+      shown.head = headPct;
+      rHead.style.transform = `translateX(${headPct}%)`;
+    }
     setText(stampV, "stamp", fmtTime(scene.replayT, 1));
     const ray = scene.rays;
     setText(yawV, "yaw", ray ? `${Math.abs(ray.yawErr).toFixed(0)}°` : "—");
@@ -568,20 +684,19 @@ export function mountViewer(root: HTMLElement, payload: ViewerPayload, host: Vie
   function span(className: string, text = ""): HTMLSpanElement {
     return el("span", { className, textContent: text });
   }
-  function spacer(h: number): HTMLDivElement {
-    const d = el("div");
-    d.style.height = `${h}px`;
-    return d;
-  }
   function sec(i: number): HTMLElement {
-    const s = el("section", { className: "vv-sec vc-anim" });
-    s.style.setProperty("--vc-i", String(i));
+    const s = el("section", { className: "vv-sec" });
+    s.style.setProperty("--k", String(i));
     return s;
   }
   function labelRow(text: string): HTMLDivElement {
     const d = div("vc-label");
-    d.append(span("", text));
+    d.append(span("", text), el("i", { className: "vc-ruler" }));
     return d;
+  }
+  function cue<T extends HTMLElement>(e: T, at: string): T {
+    e.dataset.vc = at;
+    return e;
   }
   function iconBtn(className: string, svg: string, title: string): HTMLButtonElement {
     const b = el("button", { type: "button", className, title });

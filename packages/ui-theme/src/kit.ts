@@ -43,15 +43,15 @@ const TARGET = "linear-gradient(var(--vc-paper),var(--vc-paper)) 50% 50%/11px 1p
 /** Entry animation on the element or a pseudo: runs at the element's start time (--vc-at) plus `at` ms. */
 const IN = (k: string, ms: number, at = 0, ease = "var(--vc-ease)") => `animation:${k} ${ms}ms ${ease} calc(var(--vc-at) + ${at}ms) backwards`;
 const T = (...p: string[]) => `transition:${p.map((x) => `${x} var(--vc-t) var(--vc-ease)`).join(",")}`;
-const CAPS = "font:700 12px/1 var(--vc-font);letter-spacing:.14em;text-transform:uppercase";
+const CAPS = "font:600 12px/1 var(--vc-font-cond);letter-spacing:.14em;text-transform:uppercase";
 
 export const KIT_CSS = `
-.vc-root{font-family:var(--vc-font);color:var(--vc-paper);font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;letter-spacing:.01em}
+.vc-root{font-family:var(--vc-font);font-weight:500;font-synthesis-weight:none;color:var(--vc-paper);font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;letter-spacing:.01em}
 .vc-root *,.vc-root *::before,.vc-root *::after{box-sizing:border-box}
-.vc-label{font:600 11px/1.2 var(--vc-font);letter-spacing:.2em;text-transform:uppercase;color:var(--vc-paper-dim)}
+.vc-label{font:600 11px/1.2 var(--vc-font-cond);letter-spacing:.22em;text-transform:uppercase;color:var(--vc-paper-dim)}
 .vc-label-gold{color:var(--vc-gold)}
-.vc-title{margin:0;font:700 26px/.95 var(--vc-font);font-stretch:condensed;text-transform:uppercase;letter-spacing:.01em;color:var(--vc-paper)}
-.vc-num{font:700 22px/1 var(--vc-font);font-stretch:condensed;font-variant-numeric:tabular-nums}
+.vc-title{margin:0;font:900 32px/.88 var(--vc-display);text-transform:uppercase;letter-spacing:.005em;color:var(--vc-paper)}
+.vc-num{font:900 26px/.9 var(--vc-display);font-variant-numeric:tabular-nums}
 .vc-in{--vc-at:calc(var(--vc-i,0) * var(--vc-stagger) + var(--vc-d,0ms))}
 .vc-chev{display:inline-block;flex:none;width:7px;height:11px;background:currentColor;clip-path:polygon(0 0,45% 0,100% 50%,45% 100%,0 100%,55% 50%);${T("translate")}}
 
@@ -86,7 +86,7 @@ export const KIT_CSS = `
 :is(.vc-cta,.vc-btn-primary):active{scale:.97 .94}
 :is(.vc-cta,.vc-btn-primary):focus-visible{outline:none}
 :is(.vc-cta,.vc-btn-primary):focus-visible::after{opacity:1;--vc-edge:var(--vc-gold);scale:1}
-.vc-cta{min-height:44px;padding:0 34px;font-size:16px;font-stretch:condensed;letter-spacing:.08em;margin:5px}
+.vc-cta{min-height:48px;padding:0 40px;font:900 23px/1 var(--vc-display);letter-spacing:.03em;margin:5px}
 .vc-cta.vc-in::after{${IN("vc-draw", 380, 0, "var(--vc-ease-snap)")}}
 :is(.vc-cta,.vc-btn-primary).vc-in{animation:none}
 :is(.vc-cta,.vc-btn-primary).vc-in::before{${IN("vc-strip", 560, 140, "var(--vc-ease-snap)")}}
@@ -189,13 +189,13 @@ export const KIT_CSS = `
 .vc-brackets:hover::after{transform:translate(2px,2px)}
 
 /* ---------- chips and badges */
-.vc-chip{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 9px;font:600 10px/1 var(--vc-font);letter-spacing:.16em;text-transform:uppercase;color:var(--vc-paper-dim);background:rgba(236,232,225,.07);clip-path:var(--vc-slant)}
+.vc-chip{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 10px;font:600 10px/1 var(--vc-font-cond);letter-spacing:.16em;text-transform:uppercase;color:var(--vc-paper-dim);background:rgba(236,232,225,.07);clip-path:var(--vc-slant)}
 .vc-chip-coral{color:#fff;background:var(--vc-coral)}
 .vc-chip-teal{color:var(--vc-navy);background:var(--vc-teal)}
 .vc-chip-gold{color:var(--vc-navy);background:var(--vc-gold)}
 .vc-chip-line{--vc-edge:var(--vc-line-2);clip-path:none;background:${LINE("0 0", "100% 1px")},${LINE("0 100%", "100% 1px")}}
 .vc-chip.vc-in{${IN("vc-flash", 420)}}
-.vc-badge{display:inline-grid;place-items:center;min-width:22px;height:16px;padding:0 6px;color:#fff;background:var(--vc-coral);font:700 10px/1 var(--vc-font);font-variant-numeric:tabular-nums;clip-path:polygon(5px 0,calc(100% - 5px) 0,100% 50%,calc(100% - 5px) 100%,5px 100%,0 50%)}
+.vc-badge{display:inline-grid;place-items:center;min-width:22px;height:16px;padding:0 6px;color:#fff;background:var(--vc-coral);font:600 10px/1 var(--vc-font-cond);font-variant-numeric:tabular-nums;clip-path:polygon(5px 0,calc(100% - 5px) 0,100% 50%,calc(100% - 5px) 100%,5px 100%,0 50%)}
 .vc-badge[hidden],.vc-chip[hidden]{display:none}
 .vc-badge.vc-in{${IN("vc-flash", 380)}}
 .vc-dot{display:inline-block;width:8px;height:8px;transform:rotate(45deg);background:var(--vc-paper-faint)}
@@ -208,7 +208,7 @@ export const KIT_CSS = `
 .vc-scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--vc-line-2) transparent}
 .vc-scroll::-webkit-scrollbar{width:6px;height:6px}
 .vc-scroll::-webkit-scrollbar-thumb{background:var(--vc-line-2)}
-.vc-kbd{display:inline-block;min-width:18px;padding:2px 5px;font:600 10px/1 var(--vc-font);text-align:center;color:var(--vc-paper);box-shadow:inset 0 0 0 1px var(--vc-line-2)}
+.vc-kbd{display:inline-block;min-width:18px;padding:2px 5px;font:600 10px/1 var(--vc-font-cond);text-align:center;color:var(--vc-paper);box-shadow:inset 0 0 0 1px var(--vc-line-2)}
 
 /* ---------- motion levels for the controls: reduced = one short fade, off = still */
 html[data-vc-motion=reduced] :is(.vc-in,.vc-in::before,.vc-in::after,.vc-in>*){animation-name:vc-fade!important;animation-duration:var(--vc-t-fast)!important;animation-delay:0ms!important}
