@@ -3,6 +3,7 @@
  * the own eyes, the worst moments marked. Nothing is recorded or saved.
  * J/K previous/next mistake, Space play, 1-3 speed, ←/→ 1 s (Shift: 5 s), Esc closes.
  */
+import { z } from "@vaim-coach/contracts";
 import { keyAction } from "../keys.js";
 import { Hud } from "./hud.js";
 import { Motion } from "./motion.js";
@@ -12,48 +13,114 @@ import { Stage } from "./stage.js";
 /** The picture stops this long at first sight of a marked enemy. */
 const FREEZE_MS = 1500;
 
-/** openVaim's look: condensed capitals, its red, slanted buttons. Bahnschrift comes with Windows. */
+/**
+ * VALORANT client look: deep navy plates, coral primary, off-white text, thin gold accents. Bahnschrift (Windows DIN)
+ * in spaced capitals, chamfered corners by clip-path, hairline frames with corner brackets and ticks.
+ * Motion: one intro when the page is ready and a short re-entry of the mistake card. transform/opacity only, nothing
+ * runs during playback, all off with prefers-reduced-motion.
+ */
 const CSS = `
-:root{--red:#ff4655;--ink:#0f1318;--text:#ece8e1;--dim:#9aa3ad;--edge:rgba(236,232,225,.18)}
-html,body{margin:0;height:100%;background:#000;color:var(--text);font:15px/1.2 Bahnschrift,"Segoe UI",system-ui,sans-serif;font-stretch:semi-condensed;overflow:hidden}
+:root{--vc-navy:#0f1923;--vc-ink:#0b0f14;--vc-coral:#ff4655;--vc-coral-d:#d93847;--vc-red2:#ff6b77;--vc-plate:rgba(15,25,35,.9);--vc-paper:#ece8e1;--vc-paper-dim:rgba(236,232,225,.62);--vc-gold:#c8aa6e;--vc-teal:#3dd5b0;--vc-line:rgba(236,232,225,.12);--vc-line-2:rgba(236,232,225,.24);
+--vc-font:Bahnschrift,"DIN Next LT Pro","Segoe UI",system-ui,sans-serif;--vc-cond:"Bahnschrift Condensed","Bahnschrift SemiCondensed",Bahnschrift,"Arial Narrow","Segoe UI",sans-serif;--vc-ease:cubic-bezier(.16,1,.3,1)}
+html,body{margin:0;height:100%;background:var(--vc-navy);color:var(--vc-paper);font:15px/1.2 var(--vc-font);overflow:hidden;-webkit-font-smoothing:antialiased}
 #stage{position:fixed;inset:0}
 #stage canvas{position:absolute;display:block}
-#msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;pointer-events:none}
-#ui{position:fixed;left:0;right:0;bottom:0;box-sizing:border-box;padding:70px 24px 16px;background:linear-gradient(transparent,rgba(8,11,15,.82) 45%,rgba(8,11,15,.95));display:flex;flex-direction:column;gap:12px}
-#card{align-self:flex-start;max-width:min(720px,90vw);box-sizing:border-box;padding:10px 18px 12px 16px;background:rgba(15,19,24,.9);border-left:4px solid var(--red);transition:opacity .15s}
-#card small{display:block;color:var(--red);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-#card b{display:block}
-#card b::first-letter{text-transform:uppercase}
-#card b{margin-top:2px;font-size:24px}
-.row{display:flex;gap:10px;align-items:center}
-.row.side{flex:1 1 0}
+.caps{font-weight:600;letter-spacing:.2em;text-transform:uppercase}
+#msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;gap:14px;font-size:15px;color:var(--vc-paper);pointer-events:none}
+#msg::before,.mark{content:"";display:inline-block;width:9px;height:9px;background:var(--vc-coral);transform:rotate(45deg)}
+#top{position:fixed;top:20px;left:24px;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--vc-paper);pointer-events:none}
+#top .mark{width:7px;height:7px;margin-right:2px}
+#top b{color:var(--vc-coral);font-weight:700}
+#top i{width:1px;height:12px;background:var(--vc-gold);opacity:.8}
+#top span{opacity:.75}
+#ui{position:fixed;left:0;right:0;bottom:0;box-sizing:border-box;padding:84px 24px 18px;background:linear-gradient(rgba(15,25,35,0),rgba(15,25,35,.78) 42%,rgba(15,25,35,.96));display:flex;flex-direction:column;gap:10px}
+#ui:not(.ready),#top:not(.ready){visibility:hidden}
+
+#card{position:relative;max-width:min(760px,90vw);box-sizing:border-box;margin-bottom:6px;padding:12px 34px 15px 24px;
+background:linear-gradient(-45deg,transparent 0 9.4px,var(--vc-line-2) 9.4px 10.4px,transparent 10.4px),linear-gradient(90deg,rgba(15,25,35,.95),rgba(15,25,35,.86));
+box-shadow:inset 0 0 0 1px var(--vc-line);clip-path:polygon(0 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%);transition:opacity .15s}
+#card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--vc-coral)}
+#card::after{content:"";position:absolute;top:6px;right:6px;width:9px;height:9px;border-top:1px solid var(--vc-gold);border-right:1px solid var(--vc-gold)}
+#card small{display:flex;align-items:center;gap:10px;font-size:12px;font-variant-numeric:tabular-nums}
+#card small span{color:var(--vc-coral);font-weight:700}
+#card small i{width:1px;height:11px;background:var(--vc-gold)}
+#card small em{font-style:normal;color:var(--vc-gold)}
+#card b{display:block;margin-top:5px;font:700 31px/1.05 var(--vc-cond);letter-spacing:.02em;text-transform:uppercase}
+
+.row{display:flex;gap:8px;align-items:center}
+.row.side{flex:1 1 0;min-width:max-content}
 .row.end{justify-content:flex-end}
+.bar{padding-top:12px;border-top:1px solid var(--vc-line);position:relative}
+.bar::before,.bar::after{content:"";position:absolute;top:-1px;width:28px;height:1px;background:var(--vc-gold)}
+.bar::before{left:0}.bar::after{right:0}
 button{font:inherit;color:inherit;cursor:pointer;border:0}
-.row button{height:36px;padding:0 18px;background:rgba(236,232,225,.1);font-weight:700;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;transform:skewX(-8deg)}
-.row button>span{display:inline-block;transform:skewX(8deg)}
-.row button:hover{background:rgba(236,232,225,.22)}
-.row button:focus-visible,#line button:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.row button.main,.row button[aria-pressed=true]{background:var(--red);color:#fff}
-.row button.main:hover{background:#ff6370}
-.row button:disabled{opacity:.45;cursor:default}
-#play{min-width:104px}
-#speeds{display:flex;gap:2px}
-#speeds button{padding:0 12px}
-#where{font-weight:700;font-size:17px;white-space:nowrap;font-variant-numeric:tabular-nums}
-#note{color:var(--dim)}
-#line{position:relative;height:44px;cursor:pointer;touch-action:none}
-#line .r{position:absolute;top:20px;height:16px;box-sizing:border-box;border-right:2px solid var(--ink);background:rgba(236,232,225,.16)}
-#line .r:hover{background:rgba(236,232,225,.26)}
-#line .r.now{background:rgba(236,232,225,.38)}
-#line .n{position:absolute;top:0;font-size:12px;font-weight:600;color:var(--dim);transform:translateX(-50%);white-space:nowrap;pointer-events:none}
-#line .n.now{color:#fff}
-#line .fight{position:absolute;top:26px;height:4px;background:rgba(236,232,225,.6);min-width:3px}
-#line .bad{position:absolute;top:15px;width:14px;height:26px;margin-left:-7px;padding:0;background:var(--red);box-shadow:0 0 0 2px var(--ink);transform:skewX(-8deg);z-index:1}
-#line .bad:hover{background:#ff8791}
-#line .bad.done{background:#3ddc84}
-#line u{position:absolute;top:12px;height:32px;width:3px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px var(--ink);z-index:2;pointer-events:none}
-@media(max-width:1180px){#keys{display:none}}
-#keys{color:var(--dim);font-size:13px;white-space:nowrap}
+.row button{position:relative;flex:none;height:38px;padding:0 18px;overflow:hidden;color:var(--vc-paper);font-size:14px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;
+background:linear-gradient(-45deg,transparent 0 5.9px,var(--vc-line-2) 5.9px 6.9px,transparent 6.9px),rgba(15,25,35,.7);box-shadow:inset 0 0 0 1px var(--vc-line-2);
+clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%)}
+.row button::before{content:"";position:absolute;inset:0;background:rgba(236,232,225,.13);transform:scaleX(0);transform-origin:0 50%;transition:transform .22s var(--vc-ease)}
+.row button:hover:not(:disabled)::before{transform:scaleX(1)}
+.row button>span{position:relative}
+.row button:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--vc-paper)}
+.row button.main{background:var(--vc-coral);box-shadow:none;color:#fff;font-weight:700}
+.row button.main::before{background:rgba(255,255,255,.16)}
+.row button.main:focus-visible{box-shadow:inset 0 0 0 2px #fff}
+.row button[aria-pressed=true]{background:var(--vc-paper);color:var(--vc-navy);box-shadow:none;font-weight:700}
+.row button:disabled{opacity:.42;cursor:default}
+.ai span::before{content:"";display:inline-block;width:11px;height:11px;margin:0 9px 0 -2px;vertical-align:-1px;background:var(--vc-coral);clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%)}
+#play{min-width:112px}
+#speeds{display:flex;gap:1px;margin-left:6px}
+#speeds button{padding:0 13px;font-variant-numeric:tabular-nums;letter-spacing:.06em;clip-path:none;background:rgba(15,25,35,.7)}
+#speeds button:last-child{clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%)}
+#speeds button[aria-pressed=true]{background:var(--vc-paper)}
+#where{display:flex;align-items:baseline;gap:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#where span{font-size:12px;color:var(--vc-paper-dim)}
+#where b{font:700 26px/1 var(--vc-cond);letter-spacing:.04em;min-width:56px}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+#note{position:relative;max-width:440px;margin-bottom:6px;padding:10px 16px 10px 18px;font-size:14px;letter-spacing:.03em;line-height:1.3;background:rgba(15,25,35,.92);box-shadow:inset 0 0 0 1px var(--vc-line);clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
+#note::before{content:"";position:absolute;left:0;top:10px;bottom:0;width:3px;background:var(--vc-gold)}
+#note:empty{visibility:hidden}
+#keys{display:flex;align-items:center;gap:6px;margin-left:10px;font-size:11px;color:var(--vc-paper-dim);white-space:nowrap}
+#keys kbd{min-width:10px;padding:2px 5px;font:600 11px/1 var(--vc-font);text-align:center;color:var(--vc-paper);border:1px solid var(--vc-line-2)}
+#keys kbd+i{margin-right:8px;font-style:normal}
+.row.side.end{flex:1 0 auto}
+@media(max-width:1880px){#keys{display:none}}
+@media(max-width:1500px){.row button{padding:0 11px;letter-spacing:.06em}#speeds button{padding:0 9px}#where{gap:8px}#where b{font-size:22px;min-width:48px}.bar{gap:6px}}
+
+#line{position:relative;height:46px;cursor:pointer;touch-action:none;
+background:repeating-linear-gradient(90deg,var(--vc-line) 0 1px,transparent 1px 2%) 0 39px/100% 4px no-repeat}
+#line::before,#line::after{content:"";position:absolute;top:17px;width:5px;height:18px;border:1px solid var(--vc-gold);pointer-events:none}
+#line::before{left:-10px;border-right:0}#line::after{right:-10px;border-left:0}
+#line .r{position:absolute;top:22px;height:8px;box-sizing:border-box;border-right:3px solid transparent;background:rgba(236,232,225,.15) padding-box;transform-origin:0 50%}
+#line .r:hover{background-color:rgba(236,232,225,.26)}
+#line .r.now{background-color:rgba(236,232,225,.34)}
+#line .n{position:absolute;top:2px;font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--vc-paper-dim);transform:translateX(-50%);white-space:nowrap;pointer-events:none}
+#line .n.now{color:var(--vc-paper)}
+#line .fight{position:absolute;top:24px;height:4px;background:rgba(236,232,225,.55);min-width:3px;pointer-events:none}
+#line .bad{position:absolute;top:13px;width:14px;height:22px;margin-left:-7px;padding:0;background:var(--vc-coral);z-index:1;clip-path:polygon(0 0,100% 0,100% 58%,50% 100%,0 58%);transition:transform .15s var(--vc-ease)}
+#line .bad:hover{background:var(--vc-red2);transform:translateY(-3px)}
+#line .bad:focus-visible{outline:0;background:#fff}
+#line .bad.done{background:var(--vc-teal)}
+#line u{position:absolute;top:14px;height:26px;width:2px;margin-left:-1px;background:var(--vc-paper);box-shadow:0 0 0 1px rgba(15,25,35,.85);z-index:2;pointer-events:none}
+#line u::before{content:"";position:absolute;top:-5px;left:-3px;width:6px;height:6px;background:var(--vc-paper);transform:rotate(45deg)}
+
+@keyframes up{from{opacity:0;transform:translateY(26px)}}
+@keyframes fade{from{opacity:0}}
+@keyframes draw{from{opacity:0;transform:scaleX(0)}}
+@keyframes drop{from{opacity:0;transform:translateY(-12px)}}
+@keyframes left{from{opacity:0;transform:translateX(-48px)}}
+.intro#ui,.intro#top{animation:up .42s var(--vc-ease) both}
+.intro#top{animation-name:fade}
+.intro #line::before,.intro #line::after,.intro .bar::before,.intro .bar::after{animation:fade .3s .1s both}
+.intro #line .r{animation:draw .34s var(--vc-ease) both;animation-delay:calc(110ms + var(--d))}
+.intro #line .n{animation:fade .3s both;animation-delay:calc(160ms + var(--d))}
+.intro #line .fight,.intro #line u{animation:fade .25s .5s both}
+.intro #line .bad{animation:drop .26s var(--vc-ease) both;animation-delay:calc(540ms + var(--d) / 4)}
+.intro #card{animation:left .38s var(--vc-ease) .26s both}
+.intro #note{animation:fade .3s .5s both}
+.intro .bar>*{animation:up .32s var(--vc-ease) both;animation-delay:.36s}
+.intro .bar>:nth-child(2){animation-delay:.42s}
+.intro .bar>:nth-child(3){animation-delay:.48s}
+@media(prefers-reduced-motion:reduce){.intro,.intro *,.intro ::before,.intro ::after{animation:none!important}.row button::before,#line .bad{transition:none}}
 `;
 
 const get = async (name: string) => {
@@ -66,6 +133,15 @@ const post = async (path: string, body = "") => {
   const r = await fetch(path, { method: "POST", body });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
 };
+/** Coach's answer to the "Claude" button. */
+const ClaudeReply = z.object({ ok: z.boolean(), message: z.string().min(1).max(500) });
+const CLAUDE_FAILED = "Could not connect Claude. Use the tray menu.";
+const connectClaude = async (): Promise<string> => {
+  const r = await fetch("claude", { method: "POST", body: "" });
+  if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+  return ClaudeReply.parse(await r.json()).message;
+};
+const still = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: Node[]): HTMLElementTagNameMap[K] {
   const e = Object.assign(document.createElement(tag), props);
@@ -76,10 +152,11 @@ const clock = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms
 
 async function run(): Promise<void> {
   const area = el("div", { id: "stage" });
-  const msg = el("div", { id: "msg", textContent: "Loading…" });
+  const msg = el("div", { id: "msg", className: "caps", textContent: "Loading match" });
   const ui = el("div", { id: "ui" });
+  const top = el("div", { id: "top", className: "caps" }, el("i", { className: "mark" }), el("b", { textContent: "Coach" }), el("i"), el("span", { textContent: "Match replay" }));
   document.head.append(el("style", { textContent: CSS }));
-  document.body.append(area, msg, ui);
+  document.body.append(area, msg, top, ui);
   const warn = (m: string) => void post("log", m).catch(() => {});
 
   const setup = PovSetup.parse(await json("setup.json"));
@@ -174,10 +251,14 @@ async function run(): Promise<void> {
       (e: unknown) => warn(`not saved: ${String(e)}`),
     );
   });
-  const where = el("span", { id: "where" });
+  const whereRound = el("span", { className: "caps" });
+  const whereClock = el("b");
+  const where = el("span", { id: "where" }, whereRound, whereClock);
   const note = el("span", { id: "note" });
   note.setAttribute("role", "status");
-  const when = el("small");
+  const whenN = el("span");
+  const whenAt = el("em");
+  const when = el("small", { className: "caps" }, whenN, el("i"), whenAt);
   const what = el("b");
   const card = el("div", { id: "card" }, when, what);
   const train = (what: string) => {
@@ -198,17 +279,35 @@ async function run(): Promise<void> {
     if (m) train(`train/${encodeURIComponent(m.id)}`);
   });
   const bDeaths = button("All my deaths", "Replay every death of this match, one after the other", () => train("deaths"));
+  const bClaude = button("Claude", "Connect Claude to your Coach data", () => {
+    bClaude.disabled = true;
+    note.textContent = "Connecting Claude…";
+    connectClaude().then(
+      (m) => (note.textContent = m),
+      (e: unknown) => {
+        note.textContent = CLAUDE_FAILED;
+        warn(`claude: ${String(e)}`);
+      },
+    ).finally(() => (bClaude.disabled = false));
+  });
   const line = el("div", { id: "line" });
   const head = el("u");
   bPlay.id = "play";
+  bClaude.id = "claude";
+  bClaude.classList.add("ai");
   bTrain.classList.add("main");
+  const keys = el("span", { id: "keys" });
+  for (const [k, what] of [[["J", "K"], "Mistakes"], [["Space"], "Play"], [["←", "→"], "Skip"]] as const) {
+    keys.append(...k.map((x) => el("kbd", { textContent: x })), el("i", { textContent: what }));
+  }
+  keys.setAttribute("aria-hidden", "true");
   ui.append(
-    card,
+    el("div", { className: "head" }, card, note),
     line,
-    el("div", { className: "row" },
-      el("div", { className: "row side" }, where, el("span", { id: "keys", textContent: "J / K mistakes · Space play · ← → skip" })),
+    el("div", { className: "row bar" },
+      el("div", { className: "row side" }, where, keys),
       el("div", { className: "row" }, button("◀ Mistake", "Previous mistake (J)", () => jump(-1)), bPlay, button("Mistake ▶", "Next mistake (K)", () => jump(1)), el("div", { id: "speeds" }, ...bSpeed)),
-      el("div", { className: "row side end" }, note, bDone, bDeaths, bTrain, button("Close", "Close (Esc)", () => window.close()))),
+      el("div", { className: "row side end" }, bDone, bDeaths, bClaude, bTrain, button("Close", "Close (Esc)", () => window.close()))),
   );
 
   let shown: PovMatch["rounds"][number] | null = null;
@@ -220,12 +319,20 @@ async function run(): Promise<void> {
     if (right !== undefined) e.style.width = `${((right - left) / Math.max(1, end - start)) * 100}%`;
     return e;
   };
+  // Intro: the track draws in left to right, one round after the other, in about 300 ms whatever the match length.
+  const delay = (e: HTMLElement, x: number) => {
+    e.style.setProperty("--d", `${Math.round(((x - start) / Math.max(1, end - start)) * 300)}ms`);
+    return e;
+  };
   const blocks = data.rounds.map((r) => ({
     r,
-    parts: [at(el("div", { className: "r", title: `Round ${r.round + 1}, ${clock(r.end - r.start)} long` }), r.start, r.end), at(el("span", { className: "n", textContent: `R${r.round + 1}` }), (r.start + r.end) / 2)],
+    parts: [
+      delay(at(el("div", { className: "r", title: `Round ${r.round + 1}, ${clock(r.end - r.start)} long` }), r.start, r.end), r.start),
+      delay(at(el("span", { className: "n", textContent: `R${r.round + 1}` }), (r.start + r.end) / 2), r.start),
+    ],
   }));
   const pins = tops.map((m) => {
-    const b = at(button("", m.line, () => seek(m.from, true)), m.sight);
+    const b = delay(at(button("", m.line, () => seek(m.from, true)), m.sight), m.sight);
     b.className = "bad";
     b.setAttribute("aria-label", m.line);
     b.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -233,6 +340,8 @@ async function run(): Promise<void> {
   });
   line.append(...blocks.flatMap((b) => b.parts), ...data.marks.filter((m) => !m.top).map((m) => at(el("i", { className: "fight", title: m.line }), m.sight, m.to)), ...pins.map((p) => p.b), head);
   let carded: PovMark | null = null;
+  /** No card re-entry while the intro runs. */
+  let introUntil = Infinity;
   const sync = () => {
     const r = round();
     if (r !== shown) {
@@ -252,8 +361,12 @@ async function run(): Promise<void> {
       carded = m;
       // "R8 0:47 · what happened · lost"
       const [at0 = "", ...rest] = m.line.split(" · ");
-      when.textContent = `Mistake ${tops.indexOf(m) + 1} of ${tops.length} · ${at0}`;
+      whenN.textContent = `Mistake ${tops.indexOf(m) + 1} of ${tops.length}`;
+      whenAt.textContent = at0;
       what.textContent = rest.join(" · ");
+      if (performance.now() > introUntil && !still()) {
+        card.animate([{ opacity: 0, transform: "translateX(-28px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.75,.15,1)" });
+      }
     }
   };
   const scrub = (e: PointerEvent) => {
@@ -283,9 +396,17 @@ async function run(): Promise<void> {
   msg.remove();
   await post("ready", String(Math.round(performance.now())));
   sync();
+  // One choreographed entry (CSS, transform/opacity only), then the classes go so nothing is left animating.
+  for (const e of [ui, top]) e.classList.add("ready", "intro");
+  introUntil = performance.now() + 1000;
+  setTimeout(() => {
+    for (const e of [ui, top]) e.classList.remove("intro");
+  }, 1000);
 
   let last = performance.now();
   let failed = false;
+  let shownRound = "";
+  let shownClock = "";
   const frame = (now: number) => {
     const dt = Math.min(100, now - last);
     last = now;
@@ -300,7 +421,10 @@ async function run(): Promise<void> {
     }
     const r = round();
     head.style.left = pct(t);
-    where.textContent = `Round ${r.round + 1} of ${data.rounds.length} · ${clock(t - r.start)}`;
+    const wr = `Round ${r.round + 1} / ${data.rounds.length}`;
+    const wc = clock(t - r.start);
+    if (wr !== shownRound) whereRound.textContent = shownRound = wr;
+    if (wc !== shownClock) whereClock.textContent = shownClock = wc;
     sync();
     try {
       // Also shown while paused right on the moment.
