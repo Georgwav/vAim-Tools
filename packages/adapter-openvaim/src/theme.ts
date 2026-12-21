@@ -1,5 +1,5 @@
 // Coach's design tokens, motion and components in the page, once, shared by the panel and the skin.
-import { THEME_FULL_CSS } from "@vaim-coach/ui-theme";
+import { THEME_PAGE_CSS } from "@vaim-coach/ui-theme";
 import { ensureFonts, FONTS_STYLE_ID } from "@vaim-coach/ui-theme/fonts";
 import { nativeUi } from "./hooks/native.js";
 
@@ -18,6 +18,6 @@ export function ensureTheme(doc: Document = document): void {
   if (doc.getElementById(THEME_STYLE_ID)) return;
   const style = doc.createElement("style");
   style.id = THEME_STYLE_ID;
-  style.textContent = THEME_FULL_CSS;
+  style.textContent = THEME_PAGE_CSS;
   (doc.head ?? doc.documentElement).appendChild(style);
 }

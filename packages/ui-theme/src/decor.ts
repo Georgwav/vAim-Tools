@@ -19,7 +19,6 @@
 
 import { DECOR_MOTION_CSS } from "./motion.js";
 import { THEME_CSS, minifyCss } from "./core.js";
-import { CONTROLS_CSS } from "./controls.js";
 
 /** Entry for a part: keyframe, duration, offset var, easing. */
 const PART = (k: string, ms: number, off: string, ease = "var(--vc-ease)") =>
@@ -179,5 +178,6 @@ html[data-vc-motion=off] :is(.vc-in .vc-p-frame,.vc-in .vc-p-fill,.vc-in .vc-p-s
 @media (prefers-reduced-motion:reduce){:is(.vc-in .vc-p-frame,.vc-in .vc-p-fill,.vc-in .vc-p-stripes,.vc-in .vc-p-label,.vc-in .vc-p-flash,.vc-in .vc-p-lock,.vc-in .vc-p-grow,.vc-stat.vc-in *,.vc-levels.vc-in>*,.vc-swatches.vc-in>*),.vc-in::before,.vc-in::after,.vc-in .vc-p-glint::after,.vc-glint::after{animation:none!important}}
 `;
 
-/** THEME_CSS plus the decoration layer, the part choreography (DECOR_CSS) and the surfaces / form controls (CONTROLS_CSS). */
-export const THEME_FULL_CSS = THEME_CSS + minifyCss(DECOR_CSS + CONTROLS_CSS);
+/** THEME_CSS plus the decoration layer and the part choreography (DECOR_CSS): what Coach injects into a stock openVaim page. */
+export const THEME_PAGE_CSS = THEME_CSS + minifyCss(DECOR_CSS);
+

@@ -57,3 +57,4 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 - openVaim buy menu restyled like VALORANT's (notched tiles, credit costs, gold "in use" card, damage table), CSS only, ≤250 ms one-shot entry, openVaim's blur turned off.
 - UI v2 everywhere: bundled fonts load in openVaim and the viewer; v2 skin for lobby, intro, screens and buy menu; Collection v2 (overview, detail, inspect, exact snap-back); Esc steps back one screen; v2 Coach panel, button, Replays and viewer.
 - Match player on design system v2: shared tokens and bundled fonts (Big Shoulders Display headings, Barlow Semi Condensed labels, also in the canvas labels); the player page allows `font-src data:`.
+- Native v2 mode: on Goat's fork (html[data-vc-native]) Coach skips its runtime skin, Collection overlay, back-nav and theme; ui-theme v3 gives every button family its own furniture and adds form controls/surfaces (THEME_FULL_CSS; the page adapter ships THEME_PAGE_CSS without them).
