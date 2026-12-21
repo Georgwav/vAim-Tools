@@ -9,7 +9,7 @@ export const KEYFRAMES = [
 /** Keyframes of the decoration / choreography layer. They ship with DECOR_CSS (THEME_FULL_CSS), not THEME_CSS. */
 export const DECOR_KEYFRAMES = [
   "vc-draw-up", "vc-draw-y", "vc-diag", "vc-glint", "vc-shard-l", "vc-shard-r", "vc-lock", "vc-settle", "vc-stripe-in", "vc-tip",
-  "vc-blink", "vc-unfold",
+  "vc-blink", "vc-unfold", "vc-open", "vc-drain",
 ] as const;
 export type Keyframe = (typeof KEYFRAMES)[number] | (typeof DECOR_KEYFRAMES)[number];
 
@@ -57,5 +57,7 @@ export const DECOR_MOTION_CSS = `
 @keyframes vc-stripe-in{from{opacity:0;transform:translate3d(-48px,48px,0)}to{opacity:1;transform:none}}
 @keyframes vc-tip{0%{clip-path:polygon(0 0,100% 0,100% 0,50% var(--vc-chev),0 0);transform:translate3d(0,-24px,0)}35%{clip-path:polygon(0 0,100% 0,100% 0,50% var(--vc-chev),0 0);transform:none}to{clip-path:polygon(0 0,100% 0,100% calc(100% - var(--vc-chev)),50% 100%,0 calc(100% - var(--vc-chev)))}}
 @keyframes vc-blink{0%,40%,80%{opacity:0}20%,60%,to{opacity:1}}
+@keyframes vc-open{0%{clip-path:inset(50% 0 50% 0);transform:scaleX(.92)}45%{clip-path:inset(50% 0 calc(50% - 2px) 0);transform:none}to{clip-path:inset(0 0 0 0);transform:none}}
+@keyframes vc-drain{from{transform:none}to{transform:scaleX(0)}}
 @keyframes vc-unfold{from{opacity:0;transform:perspective(600px) rotateX(-70deg)}to{opacity:1;transform:none}}
 `;

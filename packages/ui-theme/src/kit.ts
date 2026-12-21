@@ -67,6 +67,14 @@ const BK2 = (s: number) => [["100% 0", `${s}px 1px`], ["100% 0", `1px ${s}px`], 
  */
 export const WIPE = "linear-gradient(105deg,var(--vc-wipe,var(--vc-paper)) calc(100% - 50px),var(--vc-wipe-edge,var(--vc-coral)) 0 calc(100% - 43px),"
   + "transparent 0 calc(100% - 36px),rgba(255,255,255,.3) 0 calc(100% - 22px),transparent 0)";
+/** Static furniture of the coral bars (CTA, primary): inner bevel line, darker foot, three index ticks on the left, a
+ * double sheen band toward the right end. Painted over --vc-bar in one background (no extra elements). */
+const BAR_DECO = "linear-gradient(rgba(255,255,255,.5) 0 0) 6px 3px/calc(100% - 12px) 1px no-repeat,linear-gradient(rgba(60,0,10,.28) 0 0) 0 100%/100% 3px no-repeat,"
+  + "repeating-linear-gradient(90deg,rgba(255,255,255,.7) 0 2px,transparent 2px 5px) 9px 50%/12px 9px no-repeat,"
+  + "linear-gradient(112deg,transparent 64%,rgba(255,255,255,.16) 0 71%,transparent 0 74%,rgba(255,255,255,.1) 0 76%,transparent 0)";
+/** Secondary furniture: coral index tick on the left edge, inner bevel along the top, top-lit fill. */
+const BTN_DECO = `linear-gradient(var(--vc-tick,var(--vc-coral)) 0 0) 0 50%/2px 42% no-repeat,linear-gradient(rgba(236,232,225,.16) 0 0) calc(${N} + 3px) 3px/calc(100% - ${N} - 8px) 1px no-repeat,`
+  + "linear-gradient(180deg,rgba(236,232,225,.1),rgba(236,232,225,.035))";
 /** Faint diagonal hatch for disabled controls. */
 const HATCH = "repeating-linear-gradient(-55deg,rgba(236,232,225,.07) 0 2px,transparent 2px 7px)";
 /** Every interactive control of the family (host-page guard, motion levels). */
@@ -89,8 +97,9 @@ export const KIT_CSS = `
 .vc-chev{display:inline-block;flex:none;width:7px;height:11px;background:currentColor;clip-path:polygon(0 0,45% 0,100% 50%,45% 100%,0 100%,55% 50%);transition:translate var(--vc-t) var(--vc-ease-snap)}
 
 /* ---------- secondary .vc-btn */
-.vc-btn{--vc-edge:var(--vc-line-2);--vc-wipe:var(--vc-paper);--vc-wipe-edge:var(--vc-coral);--vc-bk:var(--vc-navy);--vc-ne:${NOTCH_EDGE};position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:34px;padding:0 18px;border:0;cursor:pointer;
- ${CAPS};color:var(--vc-paper);background:var(--vc-ne),rgba(236,232,225,.07);clip-path:${NOTCH};--vc-tr:translate var(--vc-t) var(--vc-ease),scale 90ms var(--vc-ease),color var(--vc-t-fast) linear}
+:is(.vc-btn,.vc-seg,.vc-toggle,.vc-input,.vc-tile){--vc-ne:${NOTCH_EDGE}}
+.vc-btn{--vc-edge:var(--vc-line-2);--vc-wipe:var(--vc-paper);--vc-wipe-edge:var(--vc-coral);--vc-bk:var(--vc-navy);position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:34px;padding:0 18px;border:0;cursor:pointer;
+ ${CAPS};color:var(--vc-paper);background:var(--vc-ne),${BTN_DECO};clip-path:${NOTCH};--vc-tr:translate var(--vc-t) var(--vc-ease),scale 90ms var(--vc-ease),color var(--vc-t-fast) linear}
 .vc-btn::before{content:"";position:absolute;top:0;bottom:0;left:0;width:calc(100% + 56px);z-index:-1;pointer-events:none;transform:translate3d(-100%,0,0);transition:transform 420ms var(--vc-ease);
  background:var(--vc-wipe-x,none) 0 0/calc(100% - 50px) 100% no-repeat,${WIPE}}
 .vc-btn::after{content:"";position:absolute;inset:4px;pointer-events:none;opacity:0;scale:1.25 1.6;background:${BK2(7)};${T("opacity", "scale")}}
@@ -104,7 +113,7 @@ export const KIT_CSS = `
 .vc-btn:focus-visible{--vc-edge:var(--vc-gold);--vc-bk:var(--vc-gold)}
 .vc-btn:focus-visible::after{opacity:1;scale:1}
 .vc-btn.vc-in{${IN("vc-notch-in", 420)}}
-.vc-btn-ghost{background:var(--vc-ne)}
+.vc-btn-ghost{--vc-n:0px;--vc-edge:rgba(236,232,225,.4);background:${BRACKETS(6)},repeating-linear-gradient(90deg,var(--vc-line-2) 0 3px,transparent 3px 6px) 0 100%/100% 1px no-repeat,linear-gradient(var(--vc-line) 0 0) 0 0/100% 1px no-repeat}
 .vc-btn-sm{min-height:28px;padding:0 12px;font-size:11px}
 .vc-btn-sm::after{inset:3px;background:${BK2(5)}}
 .vc-btn-wide{width:100%;min-height:42px;font-size:14px;letter-spacing:.16em}
@@ -114,9 +123,11 @@ export const KIT_CSS = `
 /* ---------- primary .vc-cta .vc-btn-primary */
 :is(.vc-cta,.vc-btn-primary){--vc-edge:rgba(236,232,225,.55);--vc-bar:var(--vc-coral);position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:10px;
  min-height:34px;padding:0 20px;border:0;cursor:pointer;overflow:visible;clip-path:none;background:transparent;color:#fff;${CAPS};--vc-tr:translate var(--vc-t) var(--vc-ease),scale 90ms var(--vc-ease)}
-:is(.vc-cta,.vc-btn-primary)::before{content:"";position:absolute;inset:0;width:auto;z-index:-1;transform:none;transform-origin:left top;background:var(--vc-bar);transition:background-color var(--vc-t-fast) linear}
-:is(.vc-cta,.vc-btn-primary)::after{content:"";position:absolute;inset:-5px;pointer-events:none;background:${BRACKETS(7)},${LINE("0 0", "100% 1px")},${LINE("0 100%", "100% 1px")};opacity:.55;scale:1;${T("opacity", "scale")}}
-.vc-btn-primary::after{inset:3px;opacity:0;--vc-edge:rgba(255,255,255,.75);scale:1.12 1.4}
+:is(.vc-cta,.vc-btn-primary)::before{content:"";position:absolute;inset:0;width:auto;z-index:-1;transform:none;transform-origin:left top;background:${BAR_DECO};background-color:var(--vc-bar);clip-path:polygon(var(--vc-bn,0px) 0,100% 0,100% calc(100% - var(--vc-bn,0px)),calc(100% - var(--vc-bn,0px)) 100%,0 100%,0 var(--vc-bn,0px));transition:background-color var(--vc-t-fast) linear}
+:is(.vc-cta,.vc-btn-primary)::after{content:"";position:absolute;inset:-5px;pointer-events:none;background:${BRACKETS(7)},${LINE("0 0", "100% 1px")},${LINE("0 100%", "100% 1px")},
+ repeating-linear-gradient(90deg,var(--vc-edge) 0 1px,transparent 1px 6px) 50% calc(100% - 1px)/34% 4px no-repeat,linear-gradient(var(--vc-coral) 0 0) 0 50%/2px 12px no-repeat,linear-gradient(var(--vc-coral) 0 0) 100% 50%/2px 12px no-repeat;opacity:.55;scale:1;${T("opacity", "scale")}}
+.vc-btn-primary{--vc-bn:6px;padding-left:30px}
+.vc-btn-primary::after{inset:3px;opacity:0;--vc-edge:rgba(255,255,255,.75);scale:1.12 1.4;background:${BRACKETS(6)}}
 :is(.vc-cta,.vc-btn-primary)>:first-child::before,:is(.vc-cta,.vc-btn-primary)>:first-child::after{content:"";position:absolute;z-index:-1;pointer-events:none}
 :is(.vc-cta,.vc-btn-primary)>:first-child::before{left:0;bottom:0;width:calc(100% + 12px);height:4px;opacity:0;background:linear-gradient(-60deg,transparent 30%,rgba(255,255,255,.5) 30% 60%,transparent 60%) 0 0/12px 100%;clip-path:inset(0 12px 0 0);transition:opacity var(--vc-t-fast) linear}
 :is(.vc-cta,.vc-btn-primary)>:first-child::after{inset:0;background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.4) 50%,transparent 70%);clip-path:inset(0 0 0 100%)}
@@ -131,6 +142,7 @@ export const KIT_CSS = `
 :is(.vc-cta,.vc-btn-primary):focus-visible::after{opacity:1;--vc-edge:var(--vc-gold);scale:1}
 :is(.vc-cta,.vc-btn-primary):is([disabled],[aria-disabled=true]){--vc-bar:#2a3542;color:var(--vc-paper-dim)}
 :is(.vc-cta,.vc-btn-primary):is([disabled],[aria-disabled=true])::before{background:${HATCH},var(--vc-bar)}
+.vc-cta{--vc-bn:5px}
 .vc-cta{min-height:48px;padding:0 40px;font:900 23px/1 var(--vc-display);letter-spacing:.03em;margin:5px}
 .vc-cta.vc-in::after{${IN("vc-draw", 380, 0, "var(--vc-ease-snap)")}}
 :is(.vc-cta,.vc-btn-primary).vc-in{animation:none}
@@ -142,6 +154,8 @@ export const KIT_CSS = `
 
 /* ---------- tertiary .vc-btn-text */
 .vc-btn-text{position:relative;display:inline-flex;align-items:center;gap:8px;padding:6px 0;border:0;background:none;cursor:pointer;${CAPS};font-size:11px;letter-spacing:.18em;color:var(--vc-paper-dim);--vc-tr:color var(--vc-t-fast) linear}
+.vc-btn-text::before{content:"";flex:none;width:5px;height:5px;background:var(--vc-coral);rotate:45deg;scale:.7;opacity:.7;${T("rotate", "scale", "opacity")}}
+.vc-btn-text:hover::before{rotate:225deg;scale:1.2;opacity:1}
 .vc-btn-text::after{content:"";position:absolute;left:0;right:0;bottom:2px;height:1px;background:var(--vc-coral);transform:scaleX(0);transform-origin:left center;${T("transform")}}
 .vc-btn-text:hover{color:var(--vc-paper)}
 .vc-btn-text:hover::after{transform:none}
@@ -151,14 +165,24 @@ export const KIT_CSS = `
 .vc-btn-text.vc-in{${IN("vc-from-left", 360)}}
 
 /* ---------- danger */
-.vc-btn-danger{--vc-edge:rgba(255,70,85,.6);--vc-wipe:var(--vc-coral);--vc-wipe-edge:#fff;--vc-bk:#fff;--vc-wipe-x:repeating-linear-gradient(-55deg,rgba(255,255,255,.14) 0 3px,transparent 3px 9px);color:var(--vc-coral);background:var(--vc-ne),rgba(255,70,85,.06)}
+.vc-btn-danger{--vc-edge:rgba(255,70,85,.6);--vc-wipe:var(--vc-coral);--vc-wipe-edge:#fff;--vc-bk:#fff;--vc-wipe-x:repeating-linear-gradient(-55deg,rgba(255,255,255,.14) 0 3px,transparent 3px 9px);color:var(--vc-coral);background:var(--vc-ne),repeating-linear-gradient(-55deg,rgba(255,70,85,.22) 0 2px,transparent 2px 6px) 100% 0/30% 100% no-repeat,rgba(255,70,85,.06)}
 .vc-btn-danger:hover{color:#fff}
+.vc-btn-danger:active{color:var(--vc-coral)}
+
+/* ---------- paper (EQUIP): paper block, inner hairline frame that tightens on hover; .is-on = equipped (outline only) */
+.vc-btn-paper{--vc-n:0px;--vc-wipe:#fff;--vc-bk:var(--vc-coral);color:var(--vc-navy);background:${LINE("0 100%", "100% 3px").replace("var(--vc-edge)", "var(--vc-coral)")},var(--vc-paper)}
+.vc-btn-paper::after{inset:4px;opacity:1;scale:1;background:none;box-shadow:inset 0 0 0 1px rgba(15,25,35,.45)}
+.vc-btn-paper:hover::after{scale:.97 .84}
+.vc-btn-paper:focus-visible::after{box-shadow:inset 0 0 0 1px var(--vc-gold)}
+.vc-btn-paper.is-on{color:var(--vc-paper-dim);background:var(--vc-ne)}
+.vc-btn-paper.is-on::after{box-shadow:none}
+.vc-btn-paper:is([disabled],[aria-disabled=true]){color:var(--vc-paper)}
 
 /* ---------- icon button */
-.vc-icon-btn{position:relative;display:inline-grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;color:var(--vc-paper-dim);cursor:pointer;--vc-tr:color var(--vc-t-fast) linear}
+.vc-icon-btn{--vc-edge:var(--vc-line-2);position:relative;display:inline-grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:${BRACKETS(4)};color:var(--vc-paper-dim);cursor:pointer;--vc-tr:color var(--vc-t-fast) linear}
 .vc-icon-btn::before{content:"";position:absolute;inset:5px;box-shadow:inset 0 0 0 1px var(--vc-line-2);transform:rotate(45deg) scale(.7);opacity:0;${T("transform", "opacity")}}
 .vc-icon-btn>*{${T("rotate", "scale")}}
-.vc-icon-btn:hover{color:var(--vc-paper)}
+.vc-icon-btn:hover{color:var(--vc-paper);--vc-edge:transparent}
 .vc-icon-btn:hover::before{transform:rotate(45deg);opacity:1}
 .vc-icon-btn:hover>*{rotate:90deg}
 .vc-icon-btn:active>*{scale:.85}
@@ -168,6 +192,11 @@ export const KIT_CSS = `
 /* ---------- tabs */
 .vc-tabs{display:flex;gap:4px;box-shadow:inset 0 -1px 0 var(--vc-line)}
 .vc-tab{position:relative;padding:10px 14px 12px;border:0;background:none;cursor:pointer;${CAPS};font-weight:600;letter-spacing:.16em;color:var(--vc-paper-faint);--vc-tr:color var(--vc-t-fast) linear}
+.vc-tab::before{content:"";position:absolute;inset:0 6px;background:linear-gradient(0deg,rgba(255,70,85,.2),transparent 75%);transform:scaleY(0);transform-origin:bottom;${T("transform")}}
+.vc-tab>small{margin-right:7px;font:900 11px/1 var(--vc-display);letter-spacing:.06em;color:var(--vc-paper-faint)}
+.vc-tab:hover::before{transform:scaleY(.4)}
+.vc-tab:is([aria-selected=true],.is-on)::before{transform:none}
+.vc-tab:is([aria-selected=true],.is-on)>small{color:var(--vc-coral)}
 .vc-tab::after{content:"";position:absolute;left:14px;right:14px;bottom:0;height:2px;background:var(--vc-coral);transform:scaleX(0);opacity:0;${T("transform", "opacity")}}
 .vc-tab:hover{color:var(--vc-paper)}
 .vc-tab:hover::after{transform:scaleX(.3);opacity:.6}
@@ -177,9 +206,12 @@ export const KIT_CSS = `
 .vc-tab.vc-in{${IN("vc-drop", 360)}}
 
 /* ---------- segmented */
-.vc-seg{--vc-edge:var(--vc-line-2);position:relative;display:inline-flex;padding:0;background:${NOTCH_EDGE}}
+.vc-seg{--vc-edge:var(--vc-line-2);position:relative;display:inline-flex;padding:0;background:var(--vc-ne)}
 .vc-seg>button{position:relative;isolation:isolate;min-height:30px;padding:0 14px;border:0;background:none;cursor:pointer;${CAPS};font-size:11px;font-weight:600;color:var(--vc-paper-dim);clip-path:${NOTCH};--vc-tr:color var(--vc-t-fast) linear}
 .vc-seg>button::before{content:"";position:absolute;inset:3px;z-index:-1;background:var(--vc-paper);clip-path:${NOTCH};transform:scaleX(0);opacity:0;${T("transform", "opacity")}}
+.vc-seg>button+button{box-shadow:inset 1px 0 0 var(--vc-line)}
+.vc-seg>button::after{content:"";position:absolute;left:30%;right:30%;bottom:0;height:2px;background:var(--vc-coral);transform:scaleX(0);${T("transform")}}
+.vc-seg>button:is([aria-pressed=true],[aria-selected=true],.is-on)::after{transform:none}
 .vc-seg>button:hover{color:var(--vc-paper)}
 .vc-seg>button:hover::before{transform:scaleX(.9);opacity:.08}
 .vc-seg>button:is([aria-pressed=true],[aria-selected=true],.is-on){color:var(--vc-navy)}
@@ -188,8 +220,8 @@ export const KIT_CSS = `
 .vc-seg.vc-in{${IN("vc-notch-in", 460)}}
 
 /* ---------- toggle (role=switch aria-checked) */
-.vc-toggle{--vc-n:5px;--vc-edge:var(--vc-line-2);position:relative;flex:none;width:44px;height:22px;padding:0;border:0;cursor:pointer;clip-path:${NOTCH};background:${NOTCH_EDGE},rgba(10,18,25,.7);--vc-tr:background-color var(--vc-t-fast) linear}
-.vc-toggle::before{content:"";position:absolute;inset:0;background:var(--vc-coral);transform:scaleX(0);transform-origin:left center;${T("transform")}}
+.vc-toggle{--vc-n:5px;--vc-edge:var(--vc-line-2);position:relative;flex:none;width:44px;height:22px;padding:0;border:0;cursor:pointer;clip-path:${NOTCH};background:var(--vc-ne),repeating-linear-gradient(90deg,var(--vc-line-2) 0 1px,transparent 1px 4px) right 8px center/9px 8px no-repeat,rgba(10,18,25,.7);--vc-tr:background-color var(--vc-t-fast) linear}
+.vc-toggle::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(-55deg,rgba(255,255,255,.2) 0 2px,transparent 2px 6px) 4px 50%/14px 100% no-repeat,var(--vc-coral);transform:scaleX(0);transform-origin:left center;${T("transform")}}
 .vc-toggle::after{content:"";position:absolute;top:5px;left:5px;width:12px;height:12px;background:var(--vc-paper-faint);rotate:45deg;scale:.8;transition:translate var(--vc-t) var(--vc-ease-snap),rotate var(--vc-t) var(--vc-ease),scale var(--vc-t) var(--vc-ease),background-color var(--vc-t-fast) linear}
 .vc-toggle:hover::after{background:var(--vc-paper)}
 .vc-toggle:is([aria-checked=true],[aria-pressed=true],.is-on)::before{transform:none}
@@ -201,18 +233,19 @@ export const KIT_CSS = `
 /* ---------- slot */
 .vc-slot{--vc-chev:34px;--vc-chev-in:calc(var(--vc-chev) - 4px);--vc-edge:rgba(236,232,225,.16);position:relative;display:block;min-height:180px;
  padding:16px 16px calc(var(--vc-chev) + 14px);color:var(--vc-paper);text-align:left;cursor:pointer;border:0;font:inherit;
- background:linear-gradient(180deg,rgba(236,232,225,.05),transparent 40%),linear-gradient(90deg,#121d28,#0d161f);clip-path:${CHEVRON};
+ background:linear-gradient(var(--vc-slot-dash,var(--vc-coral)) 0 0) 16px 0/22px 3px no-repeat,linear-gradient(180deg,rgba(236,232,225,.05),transparent 40%),linear-gradient(90deg,#121d28,#0d161f);clip-path:${CHEVRON};
  --vc-tr:translate var(--vc-t) var(--vc-ease),scale var(--vc-t) var(--vc-ease)}
 .vc-slot::before{content:"";position:absolute;inset:5px 5px 7px;pointer-events:none;background:${SLOT_EDGE};transition:opacity var(--vc-t) var(--vc-ease)}
 .vc-slot::after{content:"";position:absolute;left:0;right:0;bottom:0;height:var(--vc-chev);pointer-events:none;opacity:0;
  background:linear-gradient(to top right,transparent calc(50% + 5px),var(--vc-gold) 0 calc(50% + 8px),transparent 0) 0 100%/50.5% 100% no-repeat,
  linear-gradient(to bottom right,transparent calc(50% - 8px),var(--vc-gold) 0 calc(50% - 5px),transparent 0) 100% 100%/50.5% 100% no-repeat;scale:0 1;transition:opacity var(--vc-t) var(--vc-ease),scale 480ms var(--vc-ease-snap)}
+.vc-slot>.vc-ix{position:absolute;top:12px;right:14px}
 .vc-slot:empty::after{left:calc(50% - 15px);top:calc(50% - var(--vc-chev) / 2 - 15px);bottom:auto;width:30px;height:30px;opacity:.75;scale:none;background:${TARGET};${T("rotate", "opacity")}}
 .vc-slot:hover{translate:0 -6px;--vc-edge:rgba(236,232,225,.36)}
 .vc-slot:is(:hover,:focus-visible)::after{opacity:.85;scale:1}
 .vc-slot:empty:hover::after{opacity:1;rotate:90deg}
 .vc-slot:active{scale:.975;translate:0 -2px}
-.vc-slot:is([aria-selected=true],[aria-pressed=true],.is-on){--vc-edge:var(--vc-gold);scale:1.04;z-index:1;background:linear-gradient(180deg,rgba(200,170,110,.16),transparent 45%),linear-gradient(90deg,#16222e,#101b25)}
+.vc-slot:is([aria-selected=true],[aria-pressed=true],.is-on){--vc-edge:var(--vc-gold);scale:1.04;z-index:1;background:linear-gradient(var(--vc-gold) 0 0) 16px 0/22px 3px no-repeat,linear-gradient(180deg,rgba(200,170,110,.16),transparent 45%),linear-gradient(90deg,#16222e,#101b25)}
 .vc-slot:is([aria-selected=true],[aria-pressed=true],.is-on)::after{opacity:1;scale:1}
 .vc-slot:focus-visible{--vc-edge:var(--vc-paper)}
 .vc-slot:is([disabled],[aria-disabled=true]){background:${HATCH},linear-gradient(90deg,#121d28,#0d161f)}
@@ -223,8 +256,8 @@ export const KIT_CSS = `
 .vc-slot:is([aria-selected=true],[aria-pressed=true],.is-on).vc-in::after{${IN("vc-rise", 360, 760)}}
 
 /* ---------- card (flat panel) */
-.vc-card{position:relative;padding:12px 14px;background:var(--vc-navy-2);clip-path:var(--vc-chamfer);box-shadow:inset 0 0 0 1px var(--vc-line);transition:background-color var(--vc-t) var(--vc-ease),translate var(--vc-t) var(--vc-ease)}
-.vc-card:hover{background:var(--vc-navy-3)}
+.vc-card{position:relative;padding:12px 14px;background:linear-gradient(var(--vc-coral) 0 0) 100% 0/12px 2px no-repeat,linear-gradient(var(--vc-coral) 0 0) 100% 0/2px 12px no-repeat,repeating-linear-gradient(90deg,var(--vc-line-2) 0 1px,transparent 1px 6px) 14px 100%/60px 4px no-repeat,var(--vc-navy-2);clip-path:var(--vc-chamfer);box-shadow:inset 0 0 0 1px var(--vc-line);transition:background-color var(--vc-t) var(--vc-ease),translate var(--vc-t) var(--vc-ease)}
+.vc-card:hover{background-color:var(--vc-navy-3)}
 .vc-card-accent{box-shadow:inset 3px 0 0 var(--vc-coral),inset 0 0 0 1px var(--vc-line)}
 .vc-card.vc-in{${IN("vc-wipe-down", 460, 0, "var(--vc-ease-snap)")}}
 .vc-brackets{position:relative}
@@ -236,6 +269,9 @@ export const KIT_CSS = `
 
 /* ---------- chips and badges */
 .vc-chip{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 10px;font:600 10px/1 var(--vc-font-cond);letter-spacing:.16em;text-transform:uppercase;color:var(--vc-paper-dim);background:rgba(236,232,225,.07);clip-path:var(--vc-slant)}
+.vc-chip::before{content:"";width:4px;height:4px;flex:none;background:currentColor;opacity:.75}
+.vc-ix{font:900 13px/1 var(--vc-display);letter-spacing:.06em;color:var(--vc-coral);font-variant-numeric:tabular-nums}
+:is(.vc-btn,.vc-cta)>.vc-ix{order:-1;font-size:.95em;opacity:.85}
 .vc-chip-coral{color:#fff;background:var(--vc-coral)}
 .vc-chip-teal{color:var(--vc-navy);background:var(--vc-teal)}
 .vc-chip-gold{color:var(--vc-navy);background:var(--vc-gold)}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CHEVRON, COLOR, DECOR_CSS, DECOR_KEYFRAMES, DECOR_MOTION_CSS, KEYFRAMES, KIT_CSS, MOTION_CSS, NOTCH, NOTCH_EDGE, THEME_CSS, THEME_FULL_CSS, TOKENS_CSS,
+  CHEVRON, COLOR, CONTROLS_CSS, DECOR_CSS, DECOR_KEYFRAMES, DECOR_MOTION_CSS, KEYFRAMES, KIT_CSS, MOTION_CSS, NOTCH, NOTCH_EDGE, THEME_CSS, THEME_FULL_CSS, TOKENS_CSS,
   WIPE, choreograph, cueOf, minifyCss,
 } from "../src/index.js";
 import { FONTS_CSS } from "../src/fonts.js";
@@ -28,7 +28,9 @@ describe("ui-theme", () => {
     expect(minifyCss("a > b {\n  width: calc(100% - 6px);\n}\n/* x */")).toBe("a>b{width:calc(100% - 6px)}");
     // The button family (CTA, secondary, slot, tab, seg, toggle) roughly doubled the kit, the layered hover states
     // (wipe + edge + sweep, brackets, stripe edge, gold tip, press flash, host guard) added ~5 KB; one small static sheet.
-    expect(THEME_CSS.length).toBeLessThan(31_000);
+    // v3 furniture (bar bevel / index ticks / sheen bands, secondary tick + bevel, ghost brackets, paper EQUIP, tab glow +
+    // index, seg foot, toggle hatch, chip marker, slot dash, card ticks) added ~3 KB; --vc-ne is shared, not repeated.
+    expect(THEME_CSS.length).toBeLessThan(34_500);
   });
 
   it("ships the lobby-load button family and keeps the old class names", () => {
@@ -108,7 +110,24 @@ describe("ui-theme", () => {
     expect(TOKENS_CSS).toContain("--vc-display:");
     expect(TOKENS_CSS).toContain("--vc-accent:");
     expect(TOKENS_CSS).toContain("--vc-font-cond:");
-    expect(THEME_FULL_CSS.length).toBeLessThan(47_000);
+    // decor ≈ 16 KB + surfaces / form controls (CONTROLS_CSS) ≈ 13.5 KB on top of THEME_CSS.
+    expect(THEME_FULL_CSS.length).toBeLessThan(64_500);
+  });
+  it("ships the surfaces and form controls, one-shot and compositor-only", () => {
+    for (const c of [".vc-field{", ".vc-input{", ".vc-range{", ".vc-check{", ".vc-list{", ".vc-row{", ".vc-tile{", ".vc-scrim{", ".vc-modal{", ".vc-toast{",
+      ".vc-progress{", ".vc-loader{", ".vc-empty{", ".vc-tip{", ".vc-head{"]) expect(CONTROLS_CSS).toContain(c);
+    expect(THEME_FULL_CSS).toContain(minifyCss(".vc-modal-foot{display:flex"));
+    for (const c of [".vc-btn-paper{", ".vc-ix{", ".vc-tab>small{"]) expect(KIT_CSS).toContain(c);
+    const entries = [...CONTROLS_CSS.matchAll(/animation:(vc-[\w-]+) [^;}]*/g)].map((m) => m[0]);
+    expect(entries.length).toBeGreaterThan(10);
+    for (const e of entries) {
+      if (e.includes("infinite")) expect(e).toMatch(/^animation:vc-pulse /); // the loader's three tiny dots only
+      else expect(e).toMatch(/(backwards|both)$/);
+      expect(MOTION_CSS + DECOR_MOTION_CSS).toContain(`@keyframes ${(e.split(" ")[0] ?? "").slice(10)}{`);
+    }
+    expect(CONTROLS_CSS).not.toMatch(/:is\([^(){}]*::/);
+    expect(CONTROLS_CSS).not.toContain("backdrop-filter");
+    expect(CONTROLS_CSS).not.toContain("${");
   });
   it("inlines fonts as data: URLs only (openVaim and the viewer CSP allow no network)", () => {
     expect(FONTS_CSS).not.toMatch(/https?:/i);
