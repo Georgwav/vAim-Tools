@@ -8,6 +8,7 @@ export { exportReplay, sha256File, ParserPack, DERIVED, type ExportStatus, type 
 export { runChild, type ChildResult, type ChildOptions } from "./vrfkit/child.js";
 export { ingestExport, mapName, type IngestOptions } from "./ingest/parquet.js";
 export { resolveIdentity, type IdentityResult } from "./identity.js";
+export { matchScore, type MatchScore } from "./score.js";
 export { calibrate, calibrationContract, type Calibration } from "./calibration.js";
 export { detectEngagements, type Detected } from "./engagements.js";
 export { computeBaseline, scoreEngagement, pickTop, zScore, type ScoredEngagement } from "./scoring.js";
