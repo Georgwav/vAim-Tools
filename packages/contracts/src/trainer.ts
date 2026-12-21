@@ -64,6 +64,10 @@ export const AiDrill = z
   });
 export type AiDrill = z.infer<typeof AiDrill>;
 
+/** Where a drill comes from in openVaim: its own lists, or made by the player ("yours") or Coach ("ai"). */
+export const DrillSource = z.enum(["training", "community", "target", "yours", "ai"]);
+export type DrillSource = z.infer<typeof DrillSource>;
+
 export const DrillRef = z.object({
   code: z.string().regex(/^[\w-]{4,40}$/),
   name: z.string(),
@@ -71,6 +75,12 @@ export const DrillRef = z.object({
   mapId: z.string().nullable(),
   /** true when Coach created it ("AI · " prefix). */
   ai: z.boolean(),
+  /** Missing on openVaim versions that don't say. */
+  source: DrillSource.optional(),
+  /** openVaim's own label when it isn't a DrillType, e.g. a Target Workshop task's skill. */
+  skill: z.string().max(40).optional(),
+  /** false = a community drill openVaim downloads when the playlist starts. */
+  installed: z.boolean().optional(),
 });
 export type DrillRef = z.infer<typeof DrillRef>;
 
