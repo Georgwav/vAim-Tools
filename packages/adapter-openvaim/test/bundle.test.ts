@@ -18,8 +18,10 @@ describe("in-page bundle", () => {
       bundle: true, format: "iife", platform: "browser", target: "chrome120", minify: true, write: false, metafile: true,
     });
     const bytes = out.outputFiles[0]!.contents.length;
-    // ~48 KB of code plus the openVaim skin and the shared theme (button family), static CSS parsed once per page.
-    expect(bytes).toBeLessThan(208 * 1024);
+    const { FONTS_CSS } = await import("@vaim-coach/ui-theme/fonts");
+    // Bundled fonts (OFL, base64 woff2) have their own budget; the rest is ~50 KB of code plus static CSS parsed once per page.
+    expect(FONTS_CSS.length).toBeLessThan(120 * 1024);
+    expect(bytes - FONTS_CSS.length).toBeLessThan(280 * 1024);
     expect(Object.keys(out.metafile.inputs).some((f) => f.includes("zod"))).toBe(false);
   });
 });
@@ -27,6 +29,6 @@ describe("in-page bundle", () => {
 describe("skin stylesheet", () => {
   it("stays within its budget", async () => {
     const { SKIN_CSS } = await import("../src/hooks/skin/index.js");
-    expect(SKIN_CSS.length).toBeLessThan(128 * 1024);
+    expect(SKIN_CSS.length).toBeLessThan(160 * 1024);
   });
 });

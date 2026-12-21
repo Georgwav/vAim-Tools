@@ -1,6 +1,8 @@
 // The Replays screen: every analysed match as a card, with sort and filters, in the look of the VALORANT client's
 // collection and career screens. Pure DOM from the MatchSummary contract; never uses innerHTML for data; knows
-// nothing about openVaim (where it sits and when it closes come from hooks/ through the runtime).
+// nothing about openVaim (where it sits, when it closes and where map art lives come from hooks/ through the runtime).
+// Two layouts from one view: full (under a top bar, to the screen's edges) or embedded (over a given rect, such as a
+// lobby stage); container queries fit the layout to whatever size it gets.
 // Cost: cards are built once per matchList (and only while the screen is open), filters just toggle `hidden` and
 // CSS `order`, cards off screen skip rendering (content-visibility), and the intro plays once per open.
 import type { MatchSummary } from "@vaim-coach/contracts";
@@ -14,14 +16,21 @@ export interface ReplaysHandlers {
   onWatch(matchId: string): void;
   /** The screen closed (back button, Esc or hide()). */
   onClose(): void;
+  /** Map art to try for a map, best first, before the match's own mapImage. */
+  art?(map: string): string[];
 }
+
+/** An embedded screen's place, in viewport pixels. */
+export interface ReplaysRect { top: number; left: number; width: number; height: number }
 
 export interface ReplaysView {
   readonly element: HTMLElement;
   /** Newest first, as Coach sends it. Rendered now if the screen is open, else on the next open. */
   setMatches(matches: readonly MatchSummary[]): void;
-  /** Opens the screen; `top` is where it starts (under the game's top nav). */
-  show(top?: number): void;
+  /** Opens the screen: full width from `top` down, or embedded over a rect. */
+  show(at?: number | ReplaysRect): void;
+  /** Moves an embedded screen (its host resized). */
+  place(rect: ReplaysRect): void;
   hide(): void;
   isOpen(): boolean;
   destroy(): void;
@@ -155,7 +164,7 @@ export function createReplays(host: HTMLElement, handlers: ReplaysHandlers): Rep
 
   const back = part(el("button", "vc-rp-back"), 0, "vc-from-left");
   back.append(svg("0 0 12 12", "M7.5 2 3.5 6l4 4", "vc-rp-back-ico"), el("span", undefined, "Back"), el("kbd", "vc-kbd", "Esc"));
-  back.setAttribute("aria-label", "Back to home");
+  back.setAttribute("aria-label", "Close replays");
   back.addEventListener("click", (e) => { e.stopPropagation(); hide(); });
 
   const sub = part(el("p", "vc-rp-sub"), 4, "vc-fade");
@@ -262,13 +271,18 @@ export function createReplays(host: HTMLElement, handlers: ReplaysHandlers): Rep
     const art = el("div", "vc-rp-art");
     art.style.setProperty("--vc-rp-h", String(hue(r.mapKey || r.id)));
     art.append(el("span", "vc-rp-wm", name));
-    if (r.img) {
+    // The game's own art first, then the match's; a picture that fails to load makes way for the next, then the tile.
+    let found: string[] = [];
+    if (r.map && handlers.art) safe(() => { found = handlers.art?.(r.map as string) ?? []; });
+    const srcs = [...new Set([...found, ...(r.img ? [r.img] : [])])];
+    if (srcs.length) {
       const img = el("img");
       img.alt = "";
       img.loading = "lazy";
       img.decoding = "async";
-      img.addEventListener("error", () => img.remove(), { once: true });
-      img.src = r.img;
+      let at = 0;
+      img.addEventListener("error", () => { const next = srcs[++at]; if (next) img.src = next; else img.remove(); });
+      img.src = srcs[0] as string;
       art.append(img);
     }
     art.append(el("i", "vc-rp-shade"));
@@ -387,8 +401,16 @@ export function createReplays(host: HTMLElement, handlers: ReplaysHandlers): Rep
     hide();
   }
 
-  function show(top = 0): void {
-    root.style.setProperty("--vc-rp-top", `${Math.max(0, Math.round(top))}px`);
+  const px = (v: number) => `${Math.max(0, Math.round(v))}px`;
+  function place(rect: ReplaysRect): void {
+    root.dataset.embed = "";
+    root.style.setProperty("--vc-rp-top", px(rect.top));
+    root.style.setProperty("--vc-rp-left", px(rect.left));
+    root.style.setProperty("--vc-rp-width", px(rect.width));
+    root.style.setProperty("--vc-rp-height", px(rect.height));
+  }
+  function show(at: number | ReplaysRect = 0): void {
+    if (typeof at === "number") { delete root.dataset.embed; root.style.setProperty("--vc-rp-top", px(at)); } else place(at);
     if (!root.hidden) return;
     if (dirty) build();
     root.hidden = false;
@@ -417,7 +439,7 @@ export function createReplays(host: HTMLElement, handlers: ReplaysHandlers): Rep
       build();
       if (wasLoading && rows.length) intro(); // first data after the loading state: let the cards come in
     },
-    show, hide,
+    show, hide, place,
     isOpen: () => !root.hidden,
     destroy() { endIntro(); window.removeEventListener("keydown", onKey, true); root.remove(); },
   };

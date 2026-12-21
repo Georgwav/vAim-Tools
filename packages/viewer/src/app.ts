@@ -1,5 +1,6 @@
 import { type MinimapTransform, type Outcome, WriteAck } from "@vaim-coach/contracts";
-import { THEME_CSS } from "@vaim-coach/ui-theme";
+import { THEME_FULL_CSS } from "@vaim-coach/ui-theme";
+import { FONTS_CSS } from "@vaim-coach/ui-theme/fonts";
 import { TrackIndex } from "./interp.js";
 import { keyAction } from "./keys.js";
 import { fitTransform } from "./minimap.js";
@@ -164,7 +165,7 @@ export function mountViewer(root: HTMLElement, payload: ViewerPayload, host: Vie
 
   // ── DOM ────────────────────────────────────────────────────────────────
   const style = doc.createElement("style");
-  style.textContent = THEME_CSS + CSS;
+  style.textContent = FONTS_CSS + THEME_FULL_CSS + CSS;
   const wrap = div("vc-root vv");
 
   const top = div("vv-top vc-anim");
