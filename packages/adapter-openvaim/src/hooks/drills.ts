@@ -20,7 +20,7 @@ const MAX_DOC_BYTES = 4 * 1024 * 1024;
 const REF_TYPES = new Set(["basic", "flash", "hold", "aim", "moment"]);
 const SOURCES = new Set(["training", "community", "target", "yours", "ai"]);
 const CODE = /^[\w-]{4,40}$/;
-const LIST_MAX = 3000;
+const LIST_MAX = 1000; // keeps the message under the bridge's 256 KB limit (about 200 bytes a drill)
 
 let stale = false;
 /** true once a drill was written: the lobby keeps its old list until the page loads again. */
