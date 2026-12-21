@@ -58,6 +58,13 @@ export const CarryOver = z.object({
 });
 export type CarryOver = z.infer<typeof CarryOver>;
 
+/** A clip on the Coach screen: the summary plus the player's own usual value of its metric, for "you usually miss by 2.4°". */
+export const PanelClip = ClipSummary.extend({
+  /** Baseline median of |dominant| this clip was scored against. null or missing = too few fights yet (provisional). */
+  usual: z.number().nonnegative().nullable().optional(),
+});
+export type PanelClip = z.infer<typeof PanelClip>;
+
 export const PanelState = z.object({
   unreviewed: z.number().int().nonnegative(),
   lastReplay: z
@@ -66,9 +73,14 @@ export const PanelState = z.object({
       map: z.string().nullable(),
       score: z.string().nullable(),
       status: z.string(),
+      /** My agent's display name; null when unknown. */
+      agent: z.string().max(64).nullable().optional(),
+      playedAt: EpochMs.nullable().optional(),
+      /** Fights Coach measured in this match (the engagements of its report). */
+      fights: z.number().int().nonnegative().nullable().optional(),
     })
     .nullable(),
-  clips: z.array(ClipSummary).max(3),
+  clips: z.array(PanelClip).max(3),
   health: z.enum(["ok", "degraded", "down"]),
   update: z.object({
     coach: z.enum(["current", "available", "downloading", "held"]),
