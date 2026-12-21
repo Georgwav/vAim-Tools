@@ -214,3 +214,16 @@ describe("ui skin", () => {
     expect(CoachToPage.parse({ v: 1, id: "c1", type: "setSkin", enabled: false, motion: "reduced" }).type).toBe("setSkin");
   });
 });
+
+describe("aim profile weakness params", () => {
+  const base = { rounds: 0, detailed: 0, firstAt: null, lastAt: null, drills: [], metrics: [] };
+  it("accepts weaknesses with and without create_drill params", () => {
+    const w = { metric: "overshoot_share", line: "x", template: "micro_flick" };
+    expect(MCP_TOOLS.get_aim_profile.output.parse({ ...base, weaknesses: [w] }).weaknesses[0]?.params).toBeUndefined();
+    const params = { severity: 0.5, flickDir: "left", headOnly: false };
+    expect(MCP_TOOLS.get_aim_profile.output.parse({ ...base, weaknesses: [{ ...w, params }] }).weaknesses[0]?.params).toEqual(params);
+    expect(MCP_TOOLS.get_aim_profile.output.safeParse({ ...base, weaknesses: [{ ...w, params: { a: [1] } }] }).success).toBe(false);
+    // The same params are valid create_drill input.
+    expect(MCP_TOOLS.create_drill.input.parse({ template: "micro_flick", params }).params).toEqual(params);
+  });
+});

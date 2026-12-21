@@ -299,7 +299,17 @@ export const AimProfile = z.object({
   lastAt: EpochMs.nullable(),
   drills: z.array(z.object({ code: z.string(), name: z.string().nullable(), rounds: z.number().int().positive() })).max(10),
   metrics: z.array(AimMetric).max(AimMetricName.options.length),
-  weaknesses: z.array(z.object({ metric: AimMetricName, line: z.string().max(200), template: DrillTemplate })).max(3),
+  weaknesses: z
+    .array(
+      z.object({
+        metric: AimMetricName,
+        line: z.string().max(200),
+        template: DrillTemplate,
+        /** create_drill params for `template`, filled from the measured data so the drill targets this weakness. */
+        params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+      }),
+    )
+    .max(3),
   /** Where misses land and which flick direction overshoots most. null without enough detailed rounds. */
   bias: z
     .object({
