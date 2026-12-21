@@ -45,3 +45,4 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 - Connect to Claude in one click (tray menu or the match player's Claude button): Coach ships its MCP server (`dist/mcp.mjs`, run by Coach's own exe as Node) and registers it with Claude Desktop (normal and Store installs, backup first, other servers kept) and Claude Code; the server tells Claude the "fix my aim" workflow and adds a `fix_my_aim` prompt.
 - Canary installs openVaim's NSIS setup silently when the release has no portable build (v1.6.2 ships only openVaim-Setup.exe).
 - Canary waits up to 25 min for openVaim's first-run game file download (~5 GB) and works on the runner's temp drive.
+- Contracts: `skin` feature, `setSkin` bridge message and `ui` config (skin on/off, motion full/reduced/off); adapter gets the `skin` hook shell.

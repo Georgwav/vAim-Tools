@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { RiotId } from "./common.js";
 import { MetricName, type MetricName as MetricNameT } from "./metrics.js";
+import { UiMotion } from "./bridge.js";
 
 const perMetric = <T extends z.ZodType>(v: T) =>
   z.object(Object.fromEntries(MetricName.options.map((m) => [m, v])) as Record<MetricNameT, T>);
@@ -78,6 +79,11 @@ export const CoachConfig = z.object({
   }),
   /** null = auto-detect (registry / default install dir), else ask once. */
   openVaimPath: z.string().nullable(),
+  ui: z.object({
+    /** Restyle openVaim's own screens at runtime (never touches its files). */
+    skin: z.boolean(),
+    motion: UiMotion,
+  }),
 });
 export type CoachConfig = z.infer<typeof CoachConfig>;
 
@@ -131,6 +137,7 @@ export const DEFAULT_CONFIG: CoachConfig = {
   viewer: { loopPreMs: 2000, loopPostMs: 1000, speeds: [0.25, 0.5, 1] },
   demos: { folder: null, autoConvert: true },
   openVaimPath: null,
+  ui: { skin: true, motion: "full" },
 };
 
 /** Parse a user config file, filling missing sections from defaults. */

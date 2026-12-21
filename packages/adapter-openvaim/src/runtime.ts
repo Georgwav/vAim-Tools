@@ -15,6 +15,7 @@ import { listPlaylists, writePlaylist, deletePlaylist, resumeStart, startPlaylis
 import { listDrills, writeDrill, deleteDrill } from "./hooks/drills.js";
 import { readLook } from "./hooks/game-look.js";
 import { triggerUpdate, updaterInfo } from "./hooks/updater.js";
+import { applySkin } from "./hooks/skin.js";
 import { createPanel, type PanelAction, type PanelView } from "./ui/panel-view.js";
 import { AdapterError } from "./errors.js";
 
@@ -112,6 +113,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     switch (msg.type) {
       case "panelState": setPanelState(msg.state); return null;
       case "setBadge": setBadge(msg.count); return null;
+      case "setSkin": need("skin"); applySkin(msg.enabled, msg.motion); return null;
       case "requestResults": need("roundHistory"); post({ type: "roundResults", results: listResults(msg.since) }); return null;
       case "requestDrills": need("drillsRead"); post({ type: "drills", drills: await listDrills() }); return null;
       case "requestPlaylists": need("playlistsRead"); post({ type: "playlists", playlists: listPlaylists() }); return null;
