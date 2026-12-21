@@ -115,6 +115,28 @@ describe("ingest", () => {
     }
   });
 
+  it("reads round winners and spike carriers when the parser pack has them", async () => {
+    const d = await mkdtemp(join(tmpdir(), "replay-ingest-rounds-"));
+    try {
+      await writeExport(d, original);
+      const db = await DuckDBInstance.create(":memory:");
+      const c = await db.connect();
+      await c.run(`COPY (SELECT * FROM (VALUES (0, 1000::BIGINT, 2000::BIGINT, 'Red', 'Blue', 201::BIGINT, NULL::BIGINT),
+          (1, 3000::BIGINT, 4000::BIGINT, 'Blue', 'Blue', NULL::BIGINT, NULL::BIGINT))
+        AS t(round_number, start_ms, post_round_ms, winning_team, attacker_team, planter_guid, defuser_guid))
+        TO ${sql(join(d, DERIVED.rounds))} (FORMAT parquet)`);
+      c.closeSync();
+      db.closeSync();
+      const m = await ingestExport({ exportDir: d });
+      expect(m.rounds).toEqual([
+        { round: 0, start_ms: 1000, end_ms: 2000, winning_team: "Red", attacker_team: "Blue", planter_guid: 201, defuser_guid: null },
+        { round: 1, start_ms: 3000, end_ms: 4000, winning_team: "Blue", attacker_team: "Blue", planter_guid: null, defuser_guid: null },
+      ]);
+    } finally {
+      await rm(d, { recursive: true, force: true });
+    }
+  });
+
   it("parses the map from level names", () => {
     expect(mapName(["/Game/Maps/Menu/MainMenuV2", "/Game/Maps/Bonsai/Bonsai"])).toBe("Bonsai");
     expect(mapName(null)).toBeNull();

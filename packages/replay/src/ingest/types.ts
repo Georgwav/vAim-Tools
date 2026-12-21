@@ -53,6 +53,12 @@ export const RoundInfo = z.object({
   round: z.number().int().nonnegative(),
   start_ms: z.number(),
   end_ms: z.number().nullable(),
+  /** vrfkit rounds.parquet: "Red" / "Blue" won, and which colour attacked. Missing on older parser packs. */
+  winning_team: z.string().nullish(),
+  attacker_team: z.string().nullish(),
+  /** Pawn GUIDs of who planted / defused the spike this round. */
+  planter_guid: z.number().int().nullish(),
+  defuser_guid: z.number().int().nullish(),
 });
 export type RoundInfo = z.infer<typeof RoundInfo>;
 

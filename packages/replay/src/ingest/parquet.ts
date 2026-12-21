@@ -121,15 +121,22 @@ export async function ingestExport(opts: IngestOptions): Promise<MatchData> {
       }),
     );
 
+    const roundsFile = sqlPath(join(dir, DERIVED.rounds));
+    // Result columns came with newer vrfkit packs; read them only when the file has them.
+    const roundCols = new Set((await rows(conn, `DESCRIBE SELECT * FROM read_parquet(${roundsFile})`)).map((r) => String(r.column_name)));
+    const opt = (col: string, cast: string) => (roundCols.has(col) ? `CAST(${col} AS ${cast})` : `NULL`) + ` ${col}`;
     const roundRows = await rows(
       conn,
-      `SELECT CAST(round_number AS INTEGER) n, CAST(start_ms AS DOUBLE) s, CAST(post_round_ms AS DOUBLE) e
-         FROM read_parquet(${sqlPath(join(dir, DERIVED.rounds))}) WHERE start_ms IS NOT NULL ORDER BY start_ms`,
+      `SELECT CAST(round_number AS INTEGER) n, CAST(start_ms AS DOUBLE) s, CAST(post_round_ms AS DOUBLE) e,
+              ${opt("winning_team", "VARCHAR")}, ${opt("attacker_team", "VARCHAR")}, ${opt("planter_guid", "BIGINT")}, ${opt("defuser_guid", "BIGINT")}
+         FROM read_parquet(${roundsFile}) WHERE start_ms IS NOT NULL ORDER BY start_ms`,
     );
     const rounds: RoundInfo[] = roundRows.map((r, i) => ({
       round: r.n == null ? i + 1 : Number(r.n),
       start_ms: Number(r.s),
       end_ms: num(r.e),
+      ...(roundCols.has("winning_team") ? { winning_team: str(r.winning_team), attacker_team: str(r.attacker_team) } : {}),
+      ...(roundCols.has("planter_guid") ? { planter_guid: num(r.planter_guid), defuser_guid: num(r.defuser_guid) } : {}),
     }));
 
     const shots: ShotEvent[] = gunfight.ammo

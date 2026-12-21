@@ -4,13 +4,15 @@
  * forever under <home>/replays/<sha16>/ so the viewer can rebuild tracks after Act end.
  */
 import { existsSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { CoachConfig, Player } from "@vaim-coach/contracts";
 import {
   analyzeInWorker,
   exportReplay,
   ingestExport,
+  matchScore,
+  resolveIdentity,
   DERIVED,
   type AnalyzeInput,
   type ExportStatus,
@@ -109,7 +111,9 @@ export function createAnalyzer(o: AnalyzerOptions): (file: ReplayFile, db: Coach
         return null;
       });
     }
-    const outcome = await run({ match, meSubject, history, config, now: at, meta: { playedAt: null }, ...(walls ? { walls } : {}) });
+    // VALORANT writes the .vrf when the match ends: its modified time is when it was played.
+    const playedAt = await stat(file.sourcePath).then((s) => Math.round(s.mtimeMs), () => null);
+    const outcome = await run({ match, meSubject, history, config, now: at, meta: { playedAt }, ...(walls ? { walls } : {}) });
     if (!outcome.ok) throw new Error(outcome.error);
     const res = outcome.result;
     if (res.status === "identity_unresolved") {
@@ -119,6 +123,9 @@ export function createAnalyzer(o: AnalyzerOptions): (file: ReplayFile, db: Coach
       throw new Error(detail);
     }
 
+    const id = resolveIdentity(match, meSubject);
+    const final = id.ok ? matchScore(match, id.teamOf, id.me) : null;
+    if (!final) o.log.info("match score unknown", { matchId: match.match_id });
     const players: Player[] = match.players.map((p) => ({
       matchId: match.match_id,
       characterNetGuid: String(p.character_net_guids[0] ?? ""),
@@ -138,10 +145,10 @@ export function createAnalyzer(o: AnalyzerOptions): (file: ReplayFile, db: Coach
         gameBuild: match.build,
         map: match.map,
         mode: null,
-        playedAt: null,
+        playedAt,
         addedAt: file.addedAt,
         analyzedAt: at,
-        score: null,
+        score: final?.score ?? null,
         rounds: match.rounds.length,
       },
       players,
