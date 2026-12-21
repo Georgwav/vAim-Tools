@@ -87,6 +87,8 @@ export const PanelState = z.object({
     openVaim: z.enum(["current", "available", "unknown"]),
     parser: z.enum(["current", "available", "waiting"]),
   }),
+  /** Replays being read right now and how many of this batch are ready ("2 of 5 ready"). Missing or null = none in work. */
+  progress: z.object({ ready: z.number().int().nonnegative(), total: z.number().int().positive() }).nullable().optional(),
   /** Trainer vs match, at most two metrics. Missing or empty = too little data; the panel shows nothing. */
   carryOver: z.array(CarryOver).max(2).optional(),
 });
@@ -134,8 +136,60 @@ export const MatchSummary = z.object({
   firstBullets: z.object({ shot: z.number().int().nonnegative(), head: z.number().int().nonnegative() }).nullable().optional(),
   /** The mistakes themselves, worst first. */
   clips: z.array(MatchClip).max(10).optional(),
+  /** Playing time, first round start to last round end. null or missing = unknown (matches analysed before Coach stored it). */
+  durationMs: z.number().int().positive().nullable().optional(),
+  /** Why it failed or waits, in plain words. */
+  reason: z.string().max(200).nullable().optional(),
 });
 export type MatchSummary = z.infer<typeof MatchSummary>;
+
+/** Where one replay file is in Coach's pipeline. Real steps, reported as they start; there is no percentage. */
+export const ReplayStage = z.enum([
+  /** In line: Coach reads one replay at a time. */
+  "waiting",
+  /** vrfkit unpacks the file and Coach loads the match. */
+  "reading",
+  /** The player's duels are found and measured. */
+  "analysing",
+  "done",
+  "failed",
+  /** Recorded on a VALORANT version the installed replay reader does not know yet. */
+  "needs_parser",
+]);
+export type ReplayStage = z.infer<typeof ReplayStage>;
+
+/** One replay file of the current batch. */
+export const ReplayJob = z.object({
+  /** Stable for this file while Coach runs. */
+  id: Id,
+  /** MatchSummary.matchId of the same match in matchList; null until the file is registered. */
+  matchId: z.string().min(1).max(128).nullable(),
+  /** File name, never a path. */
+  name: z.string().max(260).nullable(),
+  /** When the file was written, which is when the match ended. */
+  playedAt: EpochMs.nullable(),
+  stage: ReplayStage,
+  /** Plain reason for "failed" and "needs_parser"; null otherwise. */
+  reason: z.string().max(200).nullable(),
+});
+export type ReplayJob = z.infer<typeof ReplayJob>;
+
+/** Most jobs one replayProgress lists; total/ready/failed always count all of them. */
+export const REPLAY_JOBS_MAX = 100;
+
+/**
+ * Everything Coach is reading, whether imported or found in VALORANT's Demos folder. A batch starts with the first file
+ * after all earlier ones ended, and stays (all jobs ended) until the next one starts.
+ */
+export const ReplayProgress = z.object({
+  total: z.number().int().nonnegative(),
+  ready: z.number().int().nonnegative(),
+  /** failed + needs_parser. */
+  failed: z.number().int().nonnegative(),
+  /** Being read first, then waiting, then failed, then done. */
+  jobs: z.array(ReplayJob).max(REPLAY_JOBS_MAX),
+});
+export type ReplayProgress = z.infer<typeof ReplayProgress>;
 
 /** What the Import button asks Coach to pick: .vrf files, or a folder (its .vrf files, one level down too). */
 export const ImportPick = z.enum(["files", "folder"]);
@@ -207,6 +261,8 @@ export const CoachToPage = z.discriminatedUnion("type", [
   env("matchList", { matches: z.array(MatchSummary).max(MATCH_LIST_MAX) }),
   /** Answer(s) to importReplays: "picking" and "importing" while it runs, then exactly one of done / canceled / failed. */
   env("importStatus", { status: ImportStatus }),
+  /** Sent when a replay enters the pipeline or changes stage, on attach and on replaysOpened. */
+  env("replayProgress", { progress: ReplayProgress }),
   env("requestResults", { since: z.number().int().nonnegative() }),
   env("requestDrills", {}),
   env("requestPlaylists", {}),

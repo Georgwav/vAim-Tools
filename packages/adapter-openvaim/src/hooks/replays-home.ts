@@ -5,7 +5,7 @@
 // locked) puts the band back in the same mutation callback, before the next paint.
 // A vAim build draws Replays in its main menu itself (window.__aimReplays, a generic replay-source API): there Coach
 // adds no band or screen and only feeds the page's own one (nativeReplays below).
-import type { ImportPick, ImportStatus, MatchSummary } from "@vaim-coach/contracts";
+import type { ImportPick, ImportStatus, MatchSummary, ReplayProgress } from "@vaim-coach/contracts";
 import type { Hook } from "./types.js";
 import { guard, ok, fail } from "./types.js";
 import { watchPage } from "./page-watch.js";
@@ -127,6 +127,8 @@ export interface NativeReplays {
   connect(source: ReplaysSource): () => void;
   setMatches(matches: readonly MatchSummary[]): void;
   setImportStatus(status: ImportStatus): void;
+  /** Every replay Coach is reading, with its stage. A page from before it has no such method: nothing happens. */
+  setProgress(progress: ReplayProgress): void;
   close(): void;
 }
 
@@ -135,6 +137,7 @@ interface HostApi {
   connect(source: ReplaysSource): unknown;
   setMatches(list: unknown): void;
   setImportStatus(status: unknown): void;
+  setProgress?(progress: unknown): void;
   close(): void;
 }
 const isHost = (v: unknown): v is HostApi => {
@@ -159,6 +162,7 @@ export function nativeReplays(w: Window = window): NativeReplays | null {
     },
     setMatches(matches) { safe(() => host.setMatches(matches.map((m) => ({ ...m })))); },
     setImportStatus(status) { safe(() => host.setImportStatus({ ...status })); },
+    setProgress(progress) { safe(() => { if (typeof host.setProgress === "function") host.setProgress({ ...progress }); }); },
     close() { safe(() => host.close()); },
   };
   wrapped = { api: host, view };
