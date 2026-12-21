@@ -73,11 +73,15 @@ describe("bridge runtime", () => {
   it("panel: button toggles it, panelState renders clips and sets the badge, clicks go to Coach", async () => {
     document.querySelector<HTMLButtonElement>(".vc-coach-btn")!.click();
     expect(sent.some((m) => m.type === "panelOpened")).toBe(true);
+    const coachBtn = document.querySelector<HTMLButtonElement>(".vc-coach-btn")!;
+    expect(coachBtn.classList.contains("is-on")).toBe(true);
+    expect(coachBtn.dataset.state).toBe("connecting");
     const clip = (i: number) => ({ id: `clip${i}`, round: 7, t_round: "1:23", t_replay_ms: 812345, enemy_agent: "Jett", weapon: "Vandal", dominant: "xhair_yaw_err", value: 12, z: 2.4, outcome: "lost", line: `R7 1:23 · crosshair 12° left of Jett's peek · lost (${i})` });
     await rt.receive(msg("panelState", { state: { unreviewed: 3, lastReplay: { matchId: "m1", map: "Ascent", score: "13–11", status: "analysed" }, clips: [clip(1), clip(2), clip(3)], health: "degraded", update: { coach: "current", openVaim: "available", parser: "current" } } }));
     expect(document.querySelectorAll(".vc-panel .vc-clip")).toHaveLength(3);
     expect(document.querySelector(".vc-coach-btn .vc-badge")!.textContent).toBe("3");
     expect(document.querySelector(".vc-panel .vc-dot")!.getAttribute("data-health")).toBe("degraded");
+    expect(coachBtn.dataset.state).toBe("ready");
     document.querySelector<HTMLButtonElement>(".vc-clip button")!.click();
     expect(sent.some((m) => m.type === "watchClip" && m.clipId === "clip1")).toBe(true);
     [...document.querySelectorAll<HTMLButtonElement>(".vc-panel button")].find((b) => b.textContent === "Update all")!.click();

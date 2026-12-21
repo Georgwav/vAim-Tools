@@ -103,6 +103,24 @@ export const MatchSummary = z.object({
 });
 export type MatchSummary = z.infer<typeof MatchSummary>;
 
+/** What the Import button asks Coach to pick: .vrf files, or a folder (its .vrf files, one level down too). */
+export const ImportPick = z.enum(["files", "folder"]);
+export type ImportPick = z.infer<typeof ImportPick>;
+
+/** Progress of one importReplays: the picker is open, files are being copied, or it ended. Counts are files. */
+export const ImportStatus = z.object({
+  state: z.enum(["picking", "importing", "done", "canceled", "failed"]),
+  /** New replays registered for analysis (they show up in the next matchList as "analyzing"). */
+  added: z.number().int().nonnegative(),
+  /** Already known to Coach (same file content). */
+  duplicates: z.number().int().nonnegative(),
+  /** Not a readable .vrf, too big, or the copy failed. */
+  rejected: z.number().int().nonnegative(),
+  /** Plain reason when state is "failed"; null otherwise. */
+  error: z.string().max(200).nullable(),
+});
+export type ImportStatus = z.infer<typeof ImportStatus>;
+
 // ── page → Coach ───────────────────────────────────────────────────────────
 
 const env = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>
@@ -123,6 +141,11 @@ export const PageToCoach = z.discriminatedUnion("type", [
   env("watchMatch", { matchId: z.string().min(1).max(128), over: ScreenRect.optional() }),
   /** The Replays home was opened: Coach answers with a fresh matchList. */
   env("replaysOpened", {}),
+  /**
+   * Import button in the Replays home: Coach shows its own file (or folder) picker, copies the chosen .vrf files into
+   * its imports folder and analyses them. Paths and bytes never go through the page. Coach answers with importStatus.
+   */
+  env("importReplays", { pick: ImportPick }),
   env("runWarmup", { focus: WarmupFocus }),
   env("updateAll", {}),
   env("roundResults", { results: z.array(RoundResult) }),
@@ -148,6 +171,8 @@ export const CoachToPage = z.discriminatedUnion("type", [
   env("setBadge", { count: z.number().int().nonnegative() }),
   /** Newest first, at most 200. Sent on attach, after each analysis and on replaysOpened. */
   env("matchList", { matches: z.array(MatchSummary).max(200) }),
+  /** Answer(s) to importReplays: "picking" and "importing" while it runs, then exactly one of done / canceled / failed. */
+  env("importStatus", { status: ImportStatus }),
   env("requestResults", { since: z.number().int().nonnegative() }),
   env("requestDrills", {}),
   env("requestPlaylists", {}),

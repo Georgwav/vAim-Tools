@@ -19,6 +19,9 @@ const BAR_CLASS = "es-bar-btn";
 export const NATIVE_BUTTON_CSS = `:is(#vc-g,.${BUTTON_CLASS}){display:inline-flex!important}`;
 
 let count = 0;
+/** What Coach is doing (panel-view PanelMode) and whether its screen is open: drawn as the button's status dot and pressed look. */
+let status = "";
+let open = false;
 let onClick: (() => void) | null = null;
 let watching = false;
 
@@ -38,7 +41,11 @@ function render(button: HTMLButtonElement): void {
       b.classList.add("is-pop");
     }
   }
-  button.title = count > 0 ? `Coach: ${count} clip${count === 1 ? "" : "s"} to review` : "Coach";
+  if (status) button.dataset.state = status;
+  button.classList.toggle("is-on", open);
+  button.setAttribute("aria-expanded", String(open));
+  const doing = status === "offline" ? "not running" : status === "analyzing" ? "analyzing your last match" : "";
+  button.title = count > 0 ? `Coach: ${count} clip${count === 1 ? "" : "s"} to review` : doing ? `Coach: ${doing}` : "Coach";
   button.setAttribute("aria-label", button.title);
 }
 
@@ -68,7 +75,10 @@ function build(): HTMLButtonElement {
   const dot = document.createElement("b");
   dot.className = "vc-badge";
   dot.dataset.count = String(count); // a re-mount after the game re-renders its nav does not pop
-  button.append(bg, icon(), label, dot);
+  const st = document.createElement("i");
+  st.className = "vc-coach-st";
+  st.setAttribute("aria-hidden", "true");
+  button.append(bg, icon(), label, st, dot);
   button.addEventListener("click", (event) => { event.stopPropagation(); try { onClick?.(); } catch { /* never into the game */ } });
   render(button);
   return button;
@@ -100,6 +110,13 @@ export function mountLobbyButton(click: () => void): void {
 
 export function setBadge(n: number): void {
   count = Math.max(0, Math.floor(Number(n) || 0));
+  document.querySelectorAll<HTMLButtonElement>(`.${BUTTON_CLASS}`).forEach(render);
+}
+
+/** The button's status dot (connecting / offline / analyzing / …) and its pressed look while the screen is open. */
+export function setButtonState(mode: string | null, isOpen?: boolean): void {
+  if (mode !== null) status = mode;
+  if (isOpen !== undefined) open = isOpen;
   document.querySelectorAll<HTMLButtonElement>(`.${BUTTON_CLASS}`).forEach(render);
 }
 

@@ -5,7 +5,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { mapWalls } from "@vaim-coach/adapter-openvaim/map-walls";
-import type { ClaudeConnectResult, CoachConfig, PanelState } from "@vaim-coach/contracts";
+import type { ClaudeConnectResult, CoachConfig, ImportPick, PanelState } from "@vaim-coach/contracts";
 import type { ParserPack } from "@vaim-coach/replay";
 import { ingestExport } from "@vaim-coach/replay";
 import { startCoachData, type CoachData } from "../api/index.js";
@@ -49,6 +49,8 @@ export interface StartCoachOptions {
   parser?: ParserUpdater | null;
   demosSettleMs?: number;
   analyzeWaitMs?: number;
+  /** Replays home Import: Coach's own file/folder picker (Electron dialog). Omitted: Import answers "failed". */
+  pickReplays?: (pick: ImportPick) => Promise<readonly string[] | null>;
 }
 
 export interface Coach {
@@ -163,6 +165,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     viewer,
     log,
     ui: () => config.ui,
+    ...(o.pickReplays ? { pickReplays: o.pickReplays } : {}),
     matches: {
       ...(minimaps ? { map: (raw: string) => minimaps.info(raw) } : {}),
       agents: names,
