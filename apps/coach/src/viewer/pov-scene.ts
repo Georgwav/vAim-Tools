@@ -11,7 +11,8 @@ const ROW = 6;
 export function povMatch(o: {
   data: ViewerMatchData;
   clips: Clip[];
-  startClipId: string;
+  /** null: no mistake to start at, the player starts at round 1. */
+  startClipId: string | null;
   viewer: CoachConfig["viewer"];
   assets: { rig: AgentRig | null; files: Record<string, string> };
 }): { match: PovMatch; motion: Buffer } {
@@ -61,11 +62,11 @@ export function povMatch(o: {
       to: r.start + Math.max(e.firstSightMs, e.endMs),
     }];
   });
-  if (!marks.some((m) => m.id === o.startClipId)) throw new Error(`clip ${o.startClipId} has no fight in the replay`);
+  if (o.startClipId !== null && !marks.some((m) => m.id === o.startClipId)) throw new Error(`clip ${o.startClipId} has no fight in the replay`);
 
   return {
     match: {
-      startId: o.startClipId,
+      startId: o.startClipId ?? "",
       me: meSubject,
       players: match.players.filter((p) => rows.has(p.subject)).map((p) => ({ guid: p.subject, agent: p.agent, team: p.subject === meSubject || (me.team !== null && p.team === me.team) ? "ally" as const : "enemy" as const })),
       rounds,

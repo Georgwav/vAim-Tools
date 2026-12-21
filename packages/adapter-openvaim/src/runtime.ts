@@ -2,12 +2,12 @@
 // queues outgoing messages while the pointer is locked (CLAUDE.md rule 6). Knows nothing about openVaim:
 // everything it touches in the game goes through hooks/.
 import { BRIDGE_PROTOCOL } from "./constants.js";
-import type { CoachToPage, Feature, FeatureMatrix, PageToCoach, PanelState } from "@vaim-coach/contracts";
+import type { CoachToPage, Feature, FeatureMatrix, MatchSummary, PageToCoach, PanelState } from "@vaim-coach/contracts";
 import { checkCoachToPage } from "./validate.js";
 import { HOOKS } from "./hooks/index.js";
 import { probeAll } from "./features.js";
 import { isLocked, onRoundChange, onUnlock, watchPage } from "./hooks/page-watch.js";
-import { isStudioPage, screenRect } from "./hooks/page.js";
+import { inRound, isStudioPage, screenRect } from "./hooks/page.js";
 import { mountLobbyButton, setBadge } from "./hooks/lobby-button.js";
 import { panelHost, watchPanelVisibility } from "./hooks/panel.js";
 import { listResults, onRound } from "./hooks/round-history.js";
@@ -16,7 +16,9 @@ import { listDrills, writeDrill, deleteDrill } from "./hooks/drills.js";
 import { readLook } from "./hooks/game-look.js";
 import { triggerUpdate, updaterInfo } from "./hooks/updater.js";
 import { applySkin } from "./hooks/skin.js";
+import { mountReplaysTab, replaysTop, setReplaysActive, setReplaysCount } from "./hooks/replays-home.js";
 import { createPanel, type PanelAction, type PanelView } from "./ui/panel-view.js";
+import { createReplays, type ReplaysView } from "./ui/replays-view.js";
 import { AdapterError } from "./errors.js";
 
 export const ADAPTER_VERSION = "0.1.0";
@@ -46,6 +48,9 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   const outbox: string[] = [];
   let matrix: FeatureMatrix = {};
   let panel: PanelView | null = null;
+  let replays: ReplaysView | null = null;
+  /** The last matchList from Coach (null until the first one). */
+  let matches: MatchSummary[] | null = null;
   const disposers: (() => void)[] = [];
 
   function flush(): void {
@@ -104,6 +109,35 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     return panel;
   }
 
+  function ensureReplays(): ReplaysView | null {
+    if (replays?.element.isConnected) return replays;
+    const host = panelHost();
+    if (!host || isStudioPage()) return null;
+    replays = createReplays(host, {
+      onWatch(matchId) { sendLook(); post({ type: "watchMatch", matchId, over: screenRect() }); },
+      onClose() { setReplaysActive(false); },
+    });
+    if (matches) replays.setMatches(matches);
+    return replays;
+  }
+
+  /** Opens the Replays screen from its home tab: shows the last list at once and asks Coach for a fresh one. */
+  function openReplays(): void {
+    if (inRound()) return;
+    const view = ensureReplays();
+    if (!view || view.isOpen()) return;
+    panel?.hide();
+    view.show(replaysTop());
+    setReplaysActive(true);
+    post({ type: "replaysOpened" });
+  }
+
+  function setMatchList(list: MatchSummary[]): void {
+    matches = list;
+    setReplaysCount(list.filter((m) => m.status === "ready" && m.unreviewed > 0).length);
+    replays?.setMatches(list); // renders now only if the screen is open, else on the next open
+  }
+
   function setPanelState(state: PanelState): void {
     setBadge(state.unreviewed);
     ensurePanel()?.setState(state);
@@ -113,6 +147,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     switch (msg.type) {
       case "panelState": setPanelState(msg.state); return null;
       case "setBadge": setBadge(msg.count); return null;
+      case "matchList": setMatchList(msg.matches); return null;
       case "setSkin": need("skin"); applySkin(msg.enabled, msg.motion); return null;
       case "requestResults": need("roundHistory"); post({ type: "roundResults", results: listResults(msg.since) }); return null;
       case "requestDrills": need("drillsRead"); post({ type: "drills", drills: await listDrills() }); return null;
@@ -178,11 +213,13 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       const p = ensurePanel();
       if (p?.toggle()) { sendLook(); post({ type: "panelOpened" }); }
     });
-    watchPanelVisibility(() => panel?.hide());
+    mountReplaysTab(openReplays, () => replays?.hide());
+    watchPanelVisibility(() => { panel?.hide(); replays?.hide(); });
     resumeStart((e) => log("warn", `playlist not started after the reload: ${errText(e)}`));
   }
   disposers.push(onRound((result) => post({ type: "roundResults", results: [result] })));
   disposers.push(onRoundChange((locked) => {
+    if (locked) { panel?.hide(); replays?.hide(); } // a round started (the native engine only marks the body)
     post({ type: "pointerLock", locked });
     if (!locked) flush();
   }));
@@ -197,6 +234,10 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     receive,
     features: () => matrix,
     flush,
-    dispose() { alive = false; disposers.forEach((d) => d()); panel?.destroy(); panel = null; },
+    dispose() {
+      alive = false; disposers.forEach((d) => d());
+      panel?.destroy(); panel = null;
+      replays?.destroy(); replays = null; setReplaysActive(false);
+    },
   };
 }

@@ -15,6 +15,9 @@ const ApiMap = z.object({
   displayName: z.string(),
   mapUrl: z.string(),
   displayIcon: z.string().url().nullable(),
+  /** Wide banner and full splash, for the Replays home tiles. */
+  listViewIcon: z.string().url().nullable().optional(),
+  splash: z.string().url().nullable().optional(),
   xMultiplier: z.number(),
   yMultiplier: z.number(),
   xScalarToAdd: z.number(),
@@ -22,7 +25,13 @@ const ApiMap = z.object({
 });
 const ApiMaps = z.object({ status: z.number(), data: z.array(z.unknown()) });
 
-const CacheFile = z.object({ fetchedAt: z.number(), maps: z.array(MinimapTransform.extend({ displayName: z.string() })) });
+/** v2 added the tile images; an older cache is refreshed (and still used while offline). */
+const CACHE_V = 2;
+const CacheFile = z.object({
+  v: z.number().optional(),
+  fetchedAt: z.number(),
+  maps: z.array(MinimapTransform.extend({ displayName: z.string(), tileUrl: z.string().nullable().optional() })),
+});
 type CacheFile = z.infer<typeof CacheFile>;
 
 export type ViewerLog = (level: "info" | "warn" | "error", msg: string, data?: Record<string, unknown>) => void;
@@ -44,6 +53,9 @@ export class MinimapStore {
   private readonly fetchFn: typeof fetch;
   private readonly log: ViewerLog;
   private list: CacheFile | null = null;
+  private fetching: Promise<CacheFile | null> | null = null;
+  /** Last failed list fetch: offline, the Replays home must not wait on a timeout per map. */
+  private failedAt = Number.NEGATIVE_INFINITY;
 
   constructor(private readonly opts: MinimapStoreOptions) {
     this.fetchFn = opts.fetch ?? fetch;
@@ -60,11 +72,29 @@ export class MinimapStore {
       this.log("warn", "viewer: no minimap for map", { map });
       return null;
     }
-    const { displayName: _d, ...t } = hit;
+    const { displayName: _d, tileUrl: _t, ...t } = hit;
     return { ...t, mapId: map, imageUrl: await this.image(hit) };
   }
 
-  private async transforms(): Promise<CacheFile | null> {
+  /**
+   * Display name and an https tile image (listViewIcon, else splash) for a replay map name; nothing is
+   * downloaded beyond the cached list. null when the map is unknown or the list was never fetched (offline).
+   */
+  async info(map: string | null): Promise<{ displayName: string; image: string | null } | null> {
+    if (!map) return null;
+    const key = mapKey(map);
+    const hit = (await this.transforms())?.maps.find((m) => m.mapId === key || m.displayName.toLowerCase() === key);
+    if (!hit) return null;
+    const image = hit.tileUrl && hit.tileUrl.startsWith("https://") ? hit.tileUrl : null;
+    return { displayName: hit.displayName, image };
+  }
+
+  private transforms(): Promise<CacheFile | null> {
+    this.fetching ??= this.loadList().finally(() => (this.fetching = null));
+    return this.fetching;
+  }
+
+  private async loadList(): Promise<CacheFile | null> {
     const now = (this.opts.now ?? Date.now)();
     const file = join(this.opts.dir, "maps.json");
     if (!this.list) {
@@ -74,7 +104,8 @@ export class MinimapStore {
         this.list = null;
       }
     }
-    if (this.list && now - this.list.fetchedAt < (this.opts.maxAgeMs ?? 7 * 86_400_000)) return this.list;
+    if (this.list?.v === CACHE_V && now - this.list.fetchedAt < (this.opts.maxAgeMs ?? 7 * 86_400_000)) return this.list;
+    if (now - this.failedAt < RETRY_MS) return this.list;
     try {
       const res = await this.fetchFn(MAPS_API_URL, { signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -91,12 +122,14 @@ export class MinimapStore {
           xScalarToAdd: m.data.xScalarToAdd,
           yScalarToAdd: m.data.yScalarToAdd,
           imageUrl: m.data.displayIcon,
+          tileUrl: m.data.listViewIcon ?? m.data.splash ?? null,
         });
       }
-      this.list = { fetchedAt: now, maps };
+      this.list = { v: CACHE_V, fetchedAt: now, maps };
       await mkdir(this.opts.dir, { recursive: true });
       await writeFile(file, JSON.stringify(this.list));
     } catch (e) {
+      this.failedAt = now;
       this.log("warn", "viewer: minimap list fetch failed, using cache", { error: String(e), cached: !!this.list });
     }
     return this.list;
@@ -125,4 +158,5 @@ export class MinimapStore {
   }
 }
 
+const RETRY_MS = 5 * 60_000;
 const toDataUrl = (b: Buffer) => `data:image/png;base64,${b.toString("base64")}`;

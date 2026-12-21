@@ -43,6 +43,7 @@ const waitFor = async <T>(fn: () => T | Promise<T>, ms = 15_000, what = "conditi
 function pageChannel() {
   const listeners = new Set<(m: PageToCoach) => void>();
   const sent: PageToCoach[] = [];
+  const delivered: CoachToPage[] = [];
   const acks = new Map<string, (a: Ack) => void>();
   let features: FeatureMatrix = {};
   let n = 0;
@@ -57,6 +58,7 @@ function pageChannel() {
   let rt: Runtime | null = null;
   const deliver = (body: object) => {
     const msg = CoachToPage.parse({ ...body, v: BRIDGE_PROTOCOL, id: `c-${++n}` });
+    delivered.push(msg);
     void rt?.receive(msg);
     return msg.id;
   };
@@ -80,7 +82,7 @@ function pageChannel() {
       return () => listeners.delete(cb);
     },
   };
-  return { channel, sent, attach: () => (rt = createRuntime({ send })), detach: () => rt?.dispose() };
+  return { channel, sent, delivered, attach: () => (rt = createRuntime({ send })), detach: () => rt?.dispose() };
 }
 
 /** Minimal MCP client over stdio (newline-delimited JSON-RPC). */
@@ -193,6 +195,9 @@ describe("Phase 4 end to end", { timeout: 120_000 }, () => {
     expect(state.clips).toHaveLength(3);
     expect(state.health).toBe("ok");
     await waitFor(() => badge() === "3", 5_000, "badge 3");
+    // The Replays home gets the analysed match, through the same contract parse the bridge does.
+    const list = await waitFor(() => page.delivered.findLast((m) => m.type === "matchList" && m.matches.some((x) => x.matchId === file.matchId)), 5_000, "matchList");
+    expect(list.type === "matchList" && list.matches.find((x) => x.matchId === file.matchId)).toMatchObject({ status: "ready", mistakes: 3, unreviewed: 3 });
   });
 
   it("Watch opens the viewer at that clip", async () => {
