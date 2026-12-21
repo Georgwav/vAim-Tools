@@ -4,8 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRIDGE_PROTOCOL, CoachToPage, MatchSummary, PageToCoach } from "@vaim-coach/contracts";
 import { createRuntime, type Runtime } from "../src/runtime.js";
-import { ensureRow, mapArtUrl, mapCodename, REPLAYS_ACT, replaysArt, replaysHome } from "../src/hooks/replays-home.js";
-import { createReplays, EMPTY_TEXT, relTime, REPLAYS_INTRO_MS, STAGGER_CAP, type ReplaysView } from "../src/ui/replays-view.js";
+import { ensureRow, mapArtUrl, mapCodename, nativeReplays, REPLAYS_ACT, replaysArt, replaysHome, type ReplaysSource } from "../src/hooks/replays-home.js";
+import { createReplays, EMPTY_TEXT, importText, relTime, REPLAYS_INTRO_MS, STAGGER_CAP, type ReplaysView } from "../src/ui/replays-view.js";
 import { REPLAYS_STYLE_ID } from "../src/ui/replays-styles.js";
 import { THEME_STYLE_ID } from "../src/theme.js";
 import { installGame } from "./fixtures/game.js";
@@ -267,6 +267,7 @@ describe("Replays band and screen in the runtime", () => {
     rt = createRuntime({ send });
     await flushAsync();
   });
+  afterEach(() => { rt?.dispose(); rt = undefined; }); // one runtime per page, as in the game
 
   it("puts a native picker band above Playlists, once, and back after the picker rebuilds", async () => {
     const row = tab()!;
@@ -390,8 +391,119 @@ describe("Replays band and screen in the runtime", () => {
     expect(screen()!.querySelectorAll(".vc-rp-card")).toHaveLength(6);
   });
 
+  it("has an Import button that asks Coach for its picker and shows how the import went", async () => {
+    tab()!.click();
+    const files = screen()!.querySelector<HTMLButtonElement>(".vc-rp-import-files")!;
+    files.click();
+    expect(sent.filter((m) => m.type === "importReplays")).toMatchObject([{ pick: "files" }]);
+    expect(files.disabled).toBe(true); // one import at a time
+    const note = () => screen()!.querySelector(".vc-rp-import-note")!.textContent;
+    expect(note()).toBe("Pick replays in the Coach window");
+    await rt!.receive(msg("importStatus", { status: { state: "done", added: 2, duplicates: 1, rejected: 0, error: null } }));
+    expect(note()).toBe("2 replays added · 1 already here");
+    expect(files.disabled).toBe(false);
+    screen()!.querySelector<HTMLButtonElement>(".vc-rp-import-folder")!.click();
+    expect(sent.filter((m) => m.type === "importReplays").at(-1)).toMatchObject({ pick: "folder" });
+  });
+
   it("rejects a bad matchList", async () => {
     await rt!.receive({ v: BRIDGE_PROTOCOL, id: "c-bad", type: "matchList", matches: [{ matchId: "" }] });
     expect(sent.find((m) => m.type === "ack" && m.id === "c-bad")).toMatchObject({ ok: false, error: expect.stringContaining("matches") });
+  });
+});
+
+describe("import status text", () => {
+  const st = (state: "picking" | "importing" | "done" | "canceled" | "failed", added = 0, duplicates = 0, rejected = 0, error: string | null = null) => ({ state, added, duplicates, rejected, error });
+  it("says what happened in plain words", () => {
+    expect(importText(null)).toBe("");
+    expect(importText(st("canceled"))).toBe("");
+    expect(importText(st("importing"))).toBe("Importing…");
+    expect(importText(st("done", 1, 0, 2))).toBe("1 replay added · 2 skipped");
+    expect(importText(st("done"))).toBe("No replays found");
+    expect(importText(st("failed", 0, 0, 0, "nope"))).toBe("nope");
+  });
+});
+
+describe("a page that draws Replays itself (window.__aimReplays)", () => {
+  const sent: PageToCoach[] = [];
+  let rt: Runtime | undefined;
+  let connectedNow = true;
+  const send = (json: string) => { sent.push(PageToCoach.parse(JSON.parse(json))); return true; };
+  const flushAsync = () => new Promise((r) => setTimeout(r, 0));
+  const msg = (type: string, extra: Record<string, unknown> = {}, id = `c-${type}`) => CoachToPage.parse({ ...extra, v: BRIDGE_PROTOCOL, id, type });
+  const w = window as unknown as Record<string, unknown>;
+  function fakeHost() {
+    const h = {
+      version: 1, source: null as ReplaysSource | null, lists: [] as unknown[], statuses: [] as unknown[], offs: 0, closes: 0,
+      connect(s: ReplaysSource) { h.source = s; return () => { h.offs++; h.source = null; }; },
+      setMatches(l: unknown) { h.lists.push(l); },
+      setImportStatus(s: unknown) { h.statuses.push(s); },
+      close() { h.closes++; },
+    };
+    return h;
+  }
+  beforeEach(async () => {
+    rt?.dispose();
+    rt = undefined;
+    sent.length = 0;
+    connectedNow = true;
+    delete w.__aimReplays;
+    installGame();
+  });
+  afterEach(() => { rt?.dispose(); rt = undefined; delete w.__aimReplays; });
+  const start = async () => { rt = createRuntime({ send, connected: () => connectedNow }); await flushAsync(); };
+
+  it("adds no band of its own, connects as the page's replay source and feeds it", async () => {
+    const h = fakeHost();
+    w.__aimReplays = h;
+    await start();
+    expect(document.querySelector(`[data-act="${REPLAYS_ACT}"]`)).toBeNull();
+    expect(replaysHome.probe()).toMatchObject({ ok: true, detail: "the page's own Replays (main menu)" });
+    expect(h.source).not.toBeNull();
+    await rt!.receive(msg("matchList", { matches: LIST }));
+    expect(h.lists.at(-1)).toEqual(LIST);
+    h.source!.refresh();
+    h.source!.watch("m1");
+    h.source!.import("folder");
+    h.source!.import("C:/evil" as never);
+    expect(sent.filter((m) => ["replaysOpened", "watchMatch", "importReplays"].includes(m.type)).map((m) => m.type)).toEqual(["replaysOpened", "watchMatch", "importReplays"]);
+    expect(sent.find((m) => m.type === "watchMatch")).toMatchObject({ matchId: "m1", over: { width: expect.any(Number) } });
+    expect(sent.find((m) => m.type === "importReplays")).toMatchObject({ pick: "folder" });
+    const status = { state: "done", added: 1, duplicates: 0, rejected: 0, error: null };
+    await rt!.receive(msg("importStatus", { status }));
+    expect(h.statuses).toEqual([status]);
+    expect(h.source!.alive()).toBe(true);
+    connectedNow = false; // Coach went away: the page shows its "Start Coach" state
+    expect(h.source!.alive()).toBe(false);
+    rt!.dispose();
+    rt = undefined;
+    expect(h.offs).toBe(1);
+  });
+
+  it("connects to a host the page defines after the adapter started, with the last list", async () => {
+    await start();
+    await rt!.receive(msg("matchList", { matches: LIST }));
+    expect(document.querySelector(`[data-act="${REPLAYS_ACT}"]`)).not.toBeNull();
+    const h = fakeHost();
+    w.__aimReplays = h;
+    document.body.append(document.createElement("div")); // any page mutation
+    await flushAsync();
+    expect(h.source).not.toBeNull();
+    expect(h.lists).toEqual([LIST]);
+    ensureRow();
+    expect(document.querySelector(`[data-act="${REPLAYS_ACT}"]`)).toBeNull(); // ours steps aside
+  });
+
+  it("ignores a host of another version or shape, and never throws from a broken one", async () => {
+    w.__aimReplays = { version: 2, connect() {}, setMatches() {}, setImportStatus() {}, close() {} };
+    expect(nativeReplays()).toBeNull();
+    w.__aimReplays = { version: 1, connect: 1 };
+    expect(nativeReplays()).toBeNull();
+    const boom = () => { throw new Error("page bug"); };
+    w.__aimReplays = { version: 1, connect: boom, setMatches: boom, setImportStatus: boom, close: boom };
+    await start();
+    await rt!.receive(msg("matchList", { matches: LIST }));
+    expect(sent.find((m) => m.type === "ack" && m.id === "c-matchList")).toMatchObject({ ok: true });
+    nativeReplays()!.close();
   });
 });

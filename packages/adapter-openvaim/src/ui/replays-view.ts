@@ -5,7 +5,7 @@
 // lobby stage); container queries fit the layout to whatever size it gets.
 // Cost: cards are built once per matchList (and only while the screen is open), filters just toggle `hidden` and
 // CSS `order`, cards off screen skip rendering (content-visibility), and the intro plays once per open.
-import type { MatchSummary } from "@vaim-coach/contracts";
+import type { ImportPick, ImportStatus, MatchSummary } from "@vaim-coach/contracts";
 import { ensureReplaysStyles } from "./replays-styles.js";
 
 export type ReplaysSort = "recent" | "mistakes";
@@ -18,6 +18,8 @@ export interface ReplaysHandlers {
   onClose(): void;
   /** Map art to try for a map, best first, before the match's own mapImage. */
   art?(map: string): string[];
+  /** Import button (files or a folder): Coach opens its own picker. Without it the screen has no Import. */
+  onImport?(pick: ImportPick): void;
 }
 
 /** An embedded screen's place, in viewport pixels. */
@@ -27,6 +29,8 @@ export interface ReplaysView {
   readonly element: HTMLElement;
   /** Newest first, as Coach sends it. Rendered now if the screen is open, else on the next open. */
   setMatches(matches: readonly MatchSummary[]): void;
+  /** How the running Import goes (picking, importing, done, canceled, failed). */
+  setImportStatus(status: ImportStatus): void;
   /** Opens the screen: full width from `top` down, or embedded over a rect. */
   show(at?: number | ReplaysRect): void;
   /** Moves an embedded screen (its host resized). */
@@ -40,7 +44,17 @@ export interface ReplaysView {
 export const REPLAYS_INTRO_MS = 1500;
 /** Only this many cards stagger in; the rest come with the last of them. */
 export const STAGGER_CAP = 12;
-export const EMPTY_TEXT = "Play a VALORANT match and Coach picks it up.";
+export const EMPTY_TEXT = "Play a VALORANT match and Coach picks it up, or import .vrf files.";
+
+/** The line under Import for a status; "" when there is nothing to say. */
+export function importText(s: ImportStatus | null): string {
+  if (!s || s.state === "canceled") return "";
+  if (s.state === "picking") return "Pick replays in the Coach window";
+  if (s.state === "importing") return "Importing…";
+  if (s.state === "failed") return s.error ?? "Import failed";
+  const parts = [s.added ? plural(s.added, "replay") + " added" : "", s.duplicates ? `${s.duplicates} already here` : "", s.rejected ? `${s.rejected} skipped` : ""];
+  return parts.filter(Boolean).join(" · ") || "No replays found";
+}
 
 const STATUS_TEXT: Record<MatchSummary["status"], string> = {
   ready: "Ready", analyzing: "Analyzing", waiting_for_parser: "Waiting for the replay parser", failed: "Analysis failed",
@@ -187,8 +201,35 @@ export function createReplays(host: HTMLElement, handlers: ReplaysHandlers): Rep
   const sMatches = stat("matches", "Matches", 2), sRecord = stat("record", "Record", 3), sReview = stat("review", "To review", 4);
   const stats = el("div", "vc-rp-stats");
   stats.append(sMatches.box, sRecord.box, sReview.box);
+  // Import: Coach's own picker; the line under it says how it went
+  const imp = part(el("div", "vc-rp-import"), 5, "vc-fade");
+  const impNote = el("span", "vc-label vc-rp-import-note");
+  impNote.setAttribute("role", "status");
+  const impBtns: HTMLButtonElement[] = [];
+  let impStatus: ImportStatus | null = null;
+  let impTimer: ReturnType<typeof setTimeout> | null = null;
+  if (handlers.onImport) {
+    for (const [pick, label, cls] of [["files", "Import", "vc-btn vc-btn-sm"], ["folder", "Folder", "vc-btn-text"]] as const) {
+      const b = el("button", `${cls} vc-rp-import-${pick}`, label);
+      b.title = pick === "files" ? "Import .vrf replay files" : "Import every .vrf in a folder";
+      b.addEventListener("click", (e) => { e.stopPropagation(); if (impBusy()) return; setImport({ state: "picking", added: 0, duplicates: 0, rejected: 0, error: null }); safe(() => handlers.onImport?.(pick)); });
+      impBtns.push(b);
+    }
+    imp.append(...impBtns, impNote);
+  } else imp.hidden = true;
+  const impBusy = () => impStatus?.state === "picking" || impStatus?.state === "importing";
+  function setImport(s: ImportStatus | null): void {
+    if (impTimer !== null) clearTimeout(impTimer);
+    impTimer = null;
+    impStatus = s;
+    impNote.textContent = importText(s);
+    impNote.dataset.state = s?.state ?? "";
+    for (const b of impBtns) b.disabled = impBusy();
+    if (s && !impBusy()) impTimer = setTimeout(() => setImport(null), 7000);
+  }
+
   const head = el("header", "vc-rp-head");
-  head.append(headL, stats);
+  head.append(headL, stats, imp);
 
   // ── filter bar ──
   const filters = part(el("nav", "vc-rp-filters"), 5, "vc-fade");
@@ -439,8 +480,9 @@ export function createReplays(host: HTMLElement, handlers: ReplaysHandlers): Rep
       build();
       if (wasLoading && rows.length) intro(); // first data after the loading state: let the cards come in
     },
+    setImportStatus(status) { setImport(status); },
     show, hide, place,
     isOpen: () => !root.hidden,
-    destroy() { endIntro(); window.removeEventListener("keydown", onKey, true); root.remove(); },
+    destroy() { if (impTimer !== null) clearTimeout(impTimer); endIntro(); window.removeEventListener("keydown", onKey, true); root.remove(); },
   };
 }

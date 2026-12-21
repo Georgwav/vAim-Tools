@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { copyFile, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
   AiDrill,
@@ -49,6 +49,34 @@ export async function newestVrf(dir: string): Promise<string | null> {
     if (s?.isFile() && (!best || s.mtimeMs > best.mtime)) best = { path: p, mtime: s.mtimeMs };
   }
   return best?.path ?? null;
+}
+
+/** Most files one import takes (a whole Demos folder is a few dozen). */
+export const IMPORT_MAX_FILES = 500;
+/** A replay is tens of MB; anything this big is not one. */
+export const IMPORT_MAX_BYTES = 1024 * 1024 * 1024;
+
+export interface ImportCounts {
+  added: number;
+  duplicates: number;
+  rejected: number;
+}
+
+const isVrf = (name: string) => name.toLowerCase().endsWith(".vrf");
+
+/** The .vrf files in the picked folders, and one level of subfolders, sorted; at most IMPORT_MAX_FILES. */
+export async function vrfFilesIn(dirs: readonly string[]): Promise<string[]> {
+  const out: string[] = [];
+  const walk = async (dir: string, depth: number) => {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (out.length >= IMPORT_MAX_FILES) return;
+      if (e.isFile() && isVrf(e.name)) out.push(join(dir, e.name));
+      else if (e.isDirectory() && depth > 0) await walk(join(dir, e.name), depth - 1);
+    }
+  };
+  for (const d of dirs) await walk(resolve(d), 1);
+  return out;
 }
 
 const applied = (id: string | null): WriteAck => ({ status: "applied", id, inboxId: null });
@@ -135,6 +163,48 @@ export class Operations {
       this.startAnalysis(file);
     }
     return file;
+  }
+
+  /**
+   * The Replays home's Import: each .vrf is copied into <home>/imports (named by content, so the user may move or
+   * delete the original), registered and analysed in the background. A file Coach already has counts as a duplicate;
+   * one that is not a readable .vrf (or fails to copy) as rejected. Never throws for a single file.
+   */
+  async importReplays(files: readonly string[]): Promise<ImportCounts> {
+    const out: ImportCounts = { added: 0, duplicates: 0, rejected: Math.max(0, files.length - IMPORT_MAX_FILES) };
+    await mkdir(this.paths.imports, { recursive: true });
+    for (const raw of files.slice(0, IMPORT_MAX_FILES)) {
+      const src = resolve(raw);
+      try {
+        const s = await stat(src).catch(() => null);
+        if (!isVrf(src) || !s?.isFile() || s.size === 0 || s.size > IMPORT_MAX_BYTES) {
+          out.rejected++;
+          continue;
+        }
+        const sha256 = await sha256File(src);
+        if (await this.db.getFile(sha256)) {
+          out.duplicates++;
+          continue;
+        }
+        const dest = join(this.paths.imports, `${sha256.slice(0, 16)}.vrf`);
+        await copyFile(src, dest).catch(async (e: unknown) => {
+          await rm(dest, { force: true }).catch(() => undefined);
+          throw e;
+        });
+        const { file, created } = await this.db.registerFile({ sha256, sourcePath: dest, fileSize: s.size });
+        if (!created) {
+          out.duplicates++;
+          continue;
+        }
+        out.added++;
+        this.startAnalysis(file);
+      } catch (e) {
+        out.rejected++;
+        this.log.warn("import: file skipped", { path: src, error: String(e).slice(0, 300) });
+      }
+    }
+    this.log.info("replays imported", { ...out });
+    return out;
   }
 
   private startAnalysis(file: ReplayFile): void {

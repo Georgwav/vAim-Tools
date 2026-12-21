@@ -79,6 +79,11 @@ export const REPLAYS_CSS = TYPE + minifyCss(`
 /* stats: big condensed numbers in notched tiles with a gold tick, the review tile in coral */
 .vc-rp-stats{display:flex;gap:8px;flex:none}
 .vc-rp-stats[hidden]{display:none}
+.vc-rp-import{display:grid;grid-template-columns:auto auto;align-items:center;justify-items:end;gap:8px 14px;flex:none}
+.vc-rp-import[hidden]{display:none}
+.vc-rp-import-note{grid-column:1/-1;min-height:11px;letter-spacing:.14em}
+.vc-rp-import-note[data-state=done]{color:var(--vc-teal)}
+.vc-rp-import-note[data-state=failed]{color:var(--vc-coral)}
 .vc-rp-stat{position:relative;min-width:160px;padding:16px 22px 16px;background:linear-gradient(180deg,rgba(31,45,58,.82),rgba(16,25,35,.82));clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);box-shadow:inset 0 0 0 1px var(--vc-line)}
 .vc-rp-stat::before{content:"";position:absolute;left:22px;top:0;width:28px;height:3px;background:var(--vc-gold)}
 .vc-rp-stat::after{content:"";position:absolute;right:10px;top:10px;width:5px;height:5px;background:var(--vc-line-2);transform:rotate(45deg)}

@@ -60,6 +60,8 @@ export const APP_FILES = {
   api: "api.json",
   inboxDir: "inbox",
   replaysDir: "replays",
+  /** .vrf files the user imported from the Replays home (copies; VALORANT's Demos folder is watched in place). */
+  importsDir: "imports",
   logsDir: "logs",
   undoDir: "undo",
 } as const;

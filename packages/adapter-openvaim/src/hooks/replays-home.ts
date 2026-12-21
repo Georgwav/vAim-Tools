@@ -3,6 +3,9 @@
 // those places; the screen itself (ui/replays-view.ts) is generic.
 // openVaim rebuilds the picker list (replaceChildren) on every repaint, so a page watcher (asleep while the pointer is
 // locked) puts the band back in the same mutation callback, before the next paint.
+// A vAim build draws Replays in its main menu itself (window.__aimReplays, a generic replay-source API): there Coach
+// adds no band or screen and only feeds the page's own one (nativeReplays below).
+import type { ImportPick, ImportStatus, MatchSummary } from "@vaim-coach/contracts";
 import type { Hook } from "./types.js";
 import { guard, ok, fail } from "./types.js";
 import { watchPage } from "./page-watch.js";
@@ -15,7 +18,9 @@ const BAND = "es-ml-band";
 const ROW_CLASS = "is-replays";
 /** Not "map": openVaim's one delegated lobby listener acts on button[data-act]; ours is never one it knows. */
 export const REPLAYS_ACT = "vc-replays";
-const ROW = `${FAN} > .${BAND}.${ROW_CLASS}`;
+/** Ours only: a page with its own Replays strip may use the same class. */
+const OURS = `.${BAND}.${ROW_CLASS}[data-act="${REPLAYS_ACT}"]`;
+const ROW = `${FAN} > ${OURS}`;
 const STYLE_ID = "vc-replays-row-style";
 /** Set on <html> while the Replays screen is open, so the game's own selected band steps back. */
 const OPEN_ATTR = "data-vc-replays";
@@ -23,8 +28,8 @@ const SVG = "http://www.w3.org/2000/svg";
 
 const OPEN = `html[${OPEN_ATTR}]:not(#vc):not(#es) body`;
 const ROW_CSS = `
-html:not(#vc):not(#es) body .${BAND}.${ROW_CLASS} .ic.is-drawn svg{width:100%;height:100%;display:block}
-:is(html,html[data-vc-skin][data-aim-local]):not(#vc):not(#es) body .${BAND}.${ROW_CLASS} .n.is-new{color:var(--vc-coral,#ff4655)}
+html:not(#vc):not(#es) body ${OURS} .ic.is-drawn svg{width:100%;height:100%;display:block}
+:is(html,html[data-vc-skin][data-aim-local]):not(#vc):not(#es) body ${OURS} .n.is-new{color:var(--vc-coral,#ff4655)}
 ${OPEN} ${FAN} > .${BAND}.on:not(.${ROW_CLASS})::after{width:0!important}
 html[${OPEN_ATTR}][data-vc-skin][data-aim-local]:not(#vc):not(#es) body ${FAN} > .${BAND}.on:not(.${ROW_CLASS}) .ic:not(.is-face,.is-drawn){background-color:var(--vc-paper,#ece8e1)!important}
 `;
@@ -104,6 +109,62 @@ export function replaysArt(map: string): string[] {
   return shown ? [shown, ...all.filter((u) => u !== shown)] : all;
 }
 
+// ── a page that draws Replays itself ──
+const HOST = "__aimReplays";
+const HOST_VERSION = 1;
+
+/** What Coach gives the page's own Replays screen. */
+export interface ReplaysSource {
+  watch(matchId: string): void;
+  import(pick: ImportPick): void;
+  /** The screen opened: send a fresh list. */
+  refresh(): void;
+  /** Is Coach still there? (false: the page shows its "Start Coach" state). */
+  alive(): boolean;
+}
+/** The page's Replays screen, as Coach uses it. Every call is guarded: a broken host never throws into Coach or the game. */
+export interface NativeReplays {
+  connect(source: ReplaysSource): () => void;
+  setMatches(matches: readonly MatchSummary[]): void;
+  setImportStatus(status: ImportStatus): void;
+  close(): void;
+}
+
+interface HostApi {
+  version: number;
+  connect(source: ReplaysSource): unknown;
+  setMatches(list: unknown): void;
+  setImportStatus(status: unknown): void;
+  close(): void;
+}
+const isHost = (v: unknown): v is HostApi => {
+  if (!v || typeof v !== "object") return false;
+  const h = v as Record<string, unknown>;
+  return h.version === HOST_VERSION && ["connect", "setMatches", "setImportStatus", "close"].every((k) => typeof h[k] === "function");
+};
+let wrapped: { api: HostApi; view: NativeReplays } | null = null;
+
+/** The page's own Replays screen (vAim's main menu), or null on a page that has none (plain openVaim). */
+export function nativeReplays(w: Window = window): NativeReplays | null {
+  let api: unknown;
+  try { api = (w as unknown as Record<string, unknown>)[HOST]; } catch { return null; }
+  if (!isHost(api)) return null;
+  if (wrapped?.api === api) return wrapped.view;
+  const host = api;
+  const view: NativeReplays = {
+    connect(source) {
+      let off: unknown;
+      try { off = host.connect(source); } catch { return () => {}; }
+      return () => { try { if (typeof off === "function") off(); } catch { /* never into the game */ } };
+    },
+    setMatches(matches) { safe(() => host.setMatches(matches.map((m) => ({ ...m })))); },
+    setImportStatus(status) { safe(() => host.setImportStatus({ ...status })); },
+    close() { safe(() => host.close()); },
+  };
+  wrapped = { api: host, view };
+  return view;
+}
+
 // ── the band ──
 function ensureStyle(): void {
   if (document.getElementById(STYLE_ID)) return;
@@ -172,8 +233,12 @@ function build(): HTMLButtonElement {
 export function ensureRow(): boolean {
   const fan = document.querySelector(FAN);
   if (!fan) return false;
+  if (nativeReplays()) { // the page has its own Replays strip
+    if (rowEl?.isConnected) rowEl.remove();
+    return true;
+  }
   const before = fan.querySelector(`:scope > .${BAND}.is-playlists`) ?? fan.querySelector(`:scope > .${BAND}.is-create`);
-  const row = fan.querySelector<HTMLButtonElement>(`:scope > .${ROW_CLASS}`);
+  const row = fan.querySelector<HTMLButtonElement>(`:scope > ${OURS}`);
   if (row && (before ? row.nextElementSibling === before : row === fan.lastElementChild)) return true;
   ensureStyle();
   const next = row ?? rowEl ?? build();
@@ -238,6 +303,7 @@ export const replaysHome: Hook = {
   feature: "replaysHome",
   probe: () => guard(() => {
     if (!document.querySelector(LOBBY)) return fail(`training lobby (${LOBBY}) not on this page`);
+    if (nativeReplays()) return ok("the page's own Replays (main menu)");
     if (document.querySelector(ROW)) return ok("Replays band in the map picker");
     return ok(document.querySelector(FAN) ? "map picker found (Replays band mounts with it)" : "training lobby found (Replays band mounts when the map picker opens)");
   }),

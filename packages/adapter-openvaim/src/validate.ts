@@ -7,10 +7,13 @@ const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "o
 const str = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 128;
 const nat = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
 
+const IMPORT_STATES = new Set(["picking", "importing", "done", "canceled", "failed"]);
+
 const CHECKS: Record<CoachToPage["type"], (m: Record<string, unknown>) => string | null> = {
   panelState: (m) => (obj(m.state) && nat(m.state.unreviewed) && Array.isArray(m.state.clips) && obj(m.state.update) ? null : "state"),
   setBadge: (m) => (nat(m.count) ? null : "count"),
   matchList: (m) => (Array.isArray(m.matches) && m.matches.length <= 200 && m.matches.every((x) => obj(x) && str(x.matchId) && nat(x.mistakes)) ? null : "matches"),
+  importStatus: (m) => (obj(m.status) && IMPORT_STATES.has(m.status.state as string) && nat(m.status.added) && nat(m.status.duplicates) && nat(m.status.rejected) ? null : "status"),
   requestResults: (m) => (nat(m.since) ? null : "since"),
   requestDrills: () => null,
   requestPlaylists: () => null,

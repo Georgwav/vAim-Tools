@@ -21,7 +21,7 @@ describe("in-page bundle", () => {
     const { FONTS_CSS } = await import("@vaim-coach/ui-theme/fonts");
     // Bundled fonts (OFL, base64 woff2) have their own budget; the rest is ~50 KB of code plus static CSS parsed once per page.
     expect(FONTS_CSS.length).toBeLessThan(120 * 1024);
-    expect(bytes - FONTS_CSS.length).toBeLessThan(300 * 1024); // v3 kit: every button family has its own furniture; + aim telemetry, Settings AI section
+    expect(bytes - FONTS_CSS.length).toBeLessThan(304 * 1024); // v3 kit furniture + full-screen Coach panel + replay import + aim telemetry + Settings AI section
     expect(Object.keys(out.metafile.inputs).some((f) => f.includes("zod"))).toBe(false);
   });
 });

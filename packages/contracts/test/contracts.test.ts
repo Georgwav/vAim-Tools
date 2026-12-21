@@ -124,6 +124,14 @@ describe("replays home", () => {
     expect(CoachToPage.safeParse({ v: 1, id: "l2", type: "matchList", matches: [{ ...m, mapImage: "not a url" }] }).success).toBe(false);
     expect(CoachToPage.safeParse({ v: 1, id: "l3", type: "matchList", matches: [{ ...m, result: "won" }] }).success).toBe(false);
   });
+  it("imports replays through Coach's own picker", () => {
+    expect(PageToCoach.parse({ v: 1, id: "i1", type: "importReplays", pick: "files" }).type).toBe("importReplays");
+    expect(PageToCoach.safeParse({ v: 1, id: "i2", type: "importReplays", pick: "C:/x.vrf" }).success).toBe(false);
+    const status = { state: "done", added: 2, duplicates: 1, rejected: 0, error: null };
+    expect(CoachToPage.parse({ v: 1, id: "s1", type: "importStatus", status }).type).toBe("importStatus");
+    expect(CoachToPage.safeParse({ v: 1, id: "s2", type: "importStatus", status: { ...status, added: -1 } }).success).toBe(false);
+    expect(CoachToPage.safeParse({ v: 1, id: "s3", type: "importStatus", status: { ...status, state: "half" } }).success).toBe(false);
+  });
 });
 
 describe("report", () => {
