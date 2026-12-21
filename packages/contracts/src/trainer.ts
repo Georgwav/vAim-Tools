@@ -193,6 +193,27 @@ export const AimTarget = z.object({
   missErrDeg: z.number().nonnegative().nullable(),
   /** Tracking: share of the target's time the crosshair was on it. */
   onTarget: z.number().min(0).max(1).nullable(),
+  // aim-detail-v2: optional, so v1 rounds still parse.
+  /** Flick direction on screen: 0 = right, 90 = up, 180 = left, 270 = down. */
+  flickDirDeg: z.number().min(0).max(360).nullable().optional(),
+  /** Distance to the target when seen, metres. */
+  distanceM: z.number().nonnegative().nullable().optional(),
+  /** Whether the target was moving when seen. */
+  movingWhenSeen: z.boolean().nullable().optional(),
+  /** Peak view speed of the first flick, deg/s. */
+  peakSpeedDps: z.number().nonnegative().nullable().optional(),
+  /** Seen → crosshair first on the target. */
+  onTargetMs: z.number().nonnegative().nullable().optional(),
+  /** Seen → crosshair on the target and steady (settled). */
+  settleMs: z.number().nonnegative().nullable().optional(),
+  /** Small corrections (direction reversals) after the first flick, before the kill. */
+  corrections: z.number().int().nonnegative().nullable().optional(),
+  /** Mean signed miss offset, degrees: + = crosshair right of / above the head. */
+  missYawDeg: z.number().nullable().optional(),
+  missPitchDeg: z.number().nullable().optional(),
+  headHits: z.number().int().nonnegative().nullable().optional(),
+  /** Shots fired while the crosshair was still swinging fast (not settled). */
+  rushedShots: z.number().int().nonnegative().nullable().optional(),
 });
 export type AimTarget = z.infer<typeof AimTarget>;
 
@@ -221,6 +242,13 @@ export const AimRound = z.object({
   /** Tracking drills: share of time on target, and on the head. */
   trackingOnTarget: z.number().min(0).max(1).nullable(),
   trackingHead: z.number().min(0).max(1).nullable(),
+  /** Tracking: how far behind (+) or ahead (−) of the target the crosshair runs, ms of target motion. */
+  trackingLagMs: z.number().nullable().optional(),
+  /** Tracking: time back on target after the target changes direction. */
+  trackingReacquireMs: z.number().nonnegative().nullable().optional(),
+  /** Accuracy in the first and second half of the round (fatigue / warm-up). */
+  accuracyHalves: z.tuple([z.number().min(0).max(1).nullable(), z.number().min(0).max(1).nullable()]).nullable().optional(),
+  /** Empty for old rounds Coach rolled up to save space (their round-level fields stay). */
   targets: z.array(AimTarget).max(300),
 });
 export type AimRound = z.infer<typeof AimRound>;
@@ -238,6 +266,14 @@ export const AimMetricName = z.enum([
   "miss_err_deg",
   "tracking_on_target",
   "moving_shot_share",
+  "on_target_ms",
+  "settle_ms",
+  "corrections",
+  "flick_speed",
+  "rushed_shot_share",
+  "tracking_lag_ms",
+  "tracking_reacquire_ms",
+  "fatigue_drop",
 ]);
 export type AimMetricName = z.infer<typeof AimMetricName>;
 
@@ -264,5 +300,16 @@ export const AimProfile = z.object({
   drills: z.array(z.object({ code: z.string(), name: z.string().nullable(), rounds: z.number().int().positive() })).max(10),
   metrics: z.array(AimMetric).max(AimMetricName.options.length),
   weaknesses: z.array(z.object({ metric: AimMetricName, line: z.string().max(200), template: DrillTemplate })).max(3),
+  /** Where misses land and which flick direction overshoots most. null without enough detailed rounds. */
+  bias: z
+    .object({
+      missYawDeg: z.number().nullable(),
+      missPitchDeg: z.number().nullable(),
+      /** Overshoot share per flick direction. */
+      overshootByDir: z.object({ left: z.number().nullable(), right: z.number().nullable(), up: z.number().nullable(), down: z.number().nullable() }),
+      line: z.string().max(200),
+    })
+    .nullable()
+    .optional(),
 });
 export type AimProfile = z.infer<typeof AimProfile>;
