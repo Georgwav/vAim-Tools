@@ -22,7 +22,10 @@ export interface Ready {
 }
 
 export interface SupervisorOptions {
-  exePath: string;
+  /** null = openVaim was not found: Coach can only link to a game that opened a port itself. */
+  exePath: string | null;
+  /** The running game's own debug port (contracts GameInfo), or null. */
+  findGame?: () => Promise<{ pid: number; port: number } | null>;
   /** Extra args placed before ours. Used by tests to run a Node script as the "exe". */
   prefixArgs?: string[];
   /** Env for openVaim. Tests must set AIM_PROFILE to a temp dir here. */
@@ -31,6 +34,8 @@ export interface SupervisorOptions {
   vanilla?: boolean;
   /** If openVaim is already running without our port at start: close it gracefully and relaunch hooked. */
   takeoverOnStart?: boolean;
+  /** Asked before that close; false leaves the game alone. Default: yes. */
+  confirmTakeover?: () => Promise<boolean>;
   processOps: ProcessOps;
   log?: Logger;
   /** How long to wait for openVaim to come back after it exits with no updater seen. */
@@ -69,6 +74,9 @@ export class OpenVaimSupervisor extends EventEmitter<{
   private watchedPid: number | null = null;
   private stopped = false;
   private relaunchTimes: number[] = [];
+  private linking: Promise<boolean> | null = null;
+  /** The game runs on its own port, not started by Coach: Coach never closes it, not even after a restart. */
+  private guest = false;
   private readonly log: Logger;
   private readonly o: Required<
     Pick<
@@ -120,6 +128,8 @@ export class OpenVaimSupervisor extends EventEmitter<{
       return;
     }
 
+    if (await this.adoptOwnPort()) return;
+    if (this.opts.exePath === null) return this.setState({ kind: "idle" });
     const running = await ops.listOpenVaim();
     const hooked = running.find((p) => p.hooked && p.port);
     if (hooked) {
@@ -127,13 +137,40 @@ export class OpenVaimSupervisor extends EventEmitter<{
     }
     const unhooked = running.find((p) => !p.hooked);
     if (unhooked) {
-      if (!this.opts.takeoverOnStart) {
+      if (!this.opts.takeoverOnStart || (await this.opts.confirmTakeover?.()) === false) {
         this.setState({ kind: "unhooked-running", pid: unhooked.pid });
         return;
       }
       if (!(await this.closeGracefully(unhooked.pid))) return;
     }
     await this.launch("spawned");
+  }
+
+  /**
+   * Links to a game that is already running, started by us or with a debug port of its own. Never starts, closes or
+   * restarts one (contracts ATTACH_FLAG). True when linked.
+   */
+  link(): Promise<boolean> {
+    this.linking ??= this.tryLink().finally(() => (this.linking = null));
+    return this.linking;
+  }
+
+  private async tryLink(): Promise<boolean> {
+    if (this._state.kind === "attached") return true;
+    // Launching or looking for the game after it closed: that already ends linked, or stopped.
+    if (this.opts.vanilla || this._state.kind === "launching" || this._state.kind === "waiting-relaunch") return false;
+    this.stopped = false;
+    if (await this.adoptOwnPort()) return true;
+    const hooked = (await this.opts.processOps.listOpenVaim()).find((p) => p.hooked && p.port);
+    if (hooked && (await this.tryAdopt(hooked))) return true;
+    this.setState({ kind: "stopped", reason: "no openVaim to link to" });
+    return false;
+  }
+
+  /** A game that opened a debug port itself (game.json). */
+  private async adoptOwnPort(): Promise<boolean> {
+    const own = await this.opts.findGame?.().catch(() => null);
+    return !!own && this.opts.processOps.isAlive(own.pid) && (await this.tryAdopt(own, true));
   }
 
   /** Close an unhooked openVaim (if any) and start it again with the hook. For the tray's "Restart with Coach". */
@@ -155,6 +192,7 @@ export class OpenVaimSupervisor extends EventEmitter<{
   }
 
   private spawnGame(ourArgs: string[]): ChildProcess {
+    if (this.opts.exePath === null) throw new Error("openVaim was not found");
     const spawn = this.opts.spawnImpl ?? nodeSpawn;
     const args = [...(this.opts.prefixArgs ?? []), ...ourArgs];
     // detached: a Coach crash must never take openVaim down with it.
@@ -168,7 +206,7 @@ export class OpenVaimSupervisor extends EventEmitter<{
     return child;
   }
 
-  private async tryAdopt(p: OpenVaimProcess): Promise<boolean> {
+  private async tryAdopt(p: Pick<OpenVaimProcess, "pid" | "port">, guest = false): Promise<boolean> {
     const port = p.port;
     if (port === undefined) return false;
     try {
@@ -176,6 +214,8 @@ export class OpenVaimSupervisor extends EventEmitter<{
     } catch {
       return false;
     }
+    if (this.stopped) return false;
+    this.guest = guest;
     this.watch(p.pid, null);
     this.setState({ kind: "attached", pid: p.pid, port });
     this.emit("ready", { pid: p.pid, port, how: "adopted" });
@@ -184,6 +224,8 @@ export class OpenVaimSupervisor extends EventEmitter<{
 
   private async launch(how: Ready["how"]): Promise<void> {
     if (this.stopped) return;
+    if (this.opts.exePath === null) return this.setState({ kind: "failed", reason: "openVaim was not found" });
+    this.guest = false;
     this.setState({ kind: "launching" });
     const port = await (this.opts.portImpl ?? freeLocalPort)();
     const child = this.spawnGame([`--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1"]);
@@ -247,20 +289,22 @@ export class OpenVaimSupervisor extends EventEmitter<{
     this.setState({ kind: "waiting-relaunch", since });
     let deadline = since + this.o.relaunchWindowMs;
     while (!this.stopped && Date.now() < deadline) {
+      if (await this.adoptOwnPort()) return;
       if (await ops.updaterRunning()) deadline = Math.max(deadline, Date.now() + this.o.updaterWindowMs);
       const procs = await ops.listOpenVaim();
       const hooked = procs.find((p) => p.hooked && p.port);
       if (hooked && (await this.tryAdopt(hooked))) return;
       const unhooked = procs.find((p) => !p.hooked);
-      if (unhooked) {
+      if (unhooked && !this.guest) {
+        // It may be a build that opens its own port and says so once it is up: look for that before closing anything.
+        await sleep(this.o.settleMs);
+        if (this.stopped || (await this.adoptOwnPort())) return;
         if (!this.takeRelaunchBudget()) {
           this.setState({ kind: "unhooked-running", pid: unhooked.pid });
           this.log.warn("launcher.relaunch_budget_exhausted", {});
           return;
         }
         this.log.info("launcher.unhooked_relaunch_seen", { pid: unhooked.pid });
-        await sleep(this.o.settleMs);
-        if (this.stopped) return;
         if (!(await this.closeGracefully(unhooked.pid))) return;
         await this.launch("relaunched");
         return;

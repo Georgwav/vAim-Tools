@@ -4,6 +4,7 @@ import { PovMatch } from "@vaim-coach/viewer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoachController, type ControllerOptions } from "../src/app/controller.js";
 import type { PageChannel } from "../src/app/services.js";
+import { ProgressTracker } from "../src/api/progress.js";
 import { CoachDb } from "../src/db/database.js";
 import { buildMatchList, matchList, scoreOf } from "../src/db/match-list.js";
 import { ViewerError, ViewerService, type ViewerDb, type ViewerWindow } from "../src/viewer/index.js";
@@ -86,7 +87,7 @@ describe("match list from the database", () => {
 
   it("drops a row that breaks the contract instead of the whole list", async () => {
     const warn = vi.fn();
-    const row = { matchId: "ok", map: null, mode: null, playedAt: null, addedAt: 1, score: null, rounds: null, status: "done" as const, agent: null, team: null, clips: 0, unreviewed: 0, duels: null, firstBullets: null, topClips: [] };
+    const row = { matchId: "ok", map: null, mode: null, playedAt: null, addedAt: 1, score: null, rounds: null, status: "done" as const, agent: null, team: null, clips: 0, unreviewed: 0, duels: null, firstBullets: null, topClips: [], statusDetail: null, durationMs: null };
     const list = await buildMatchList([row, { ...row, matchId: "x".repeat(300) }], { warn });
     expect(list.map((m) => m.matchId)).toEqual(["ok"]);
     expect(warn).toHaveBeenCalledWith("match list: row dropped", expect.anything());
@@ -125,7 +126,7 @@ describe("controller: Replays home", () => {
     };
     const warns: string[] = [];
     const log = { info() {}, warn: (m: string) => void warns.push(m), error: (m: string) => void warns.push(m) };
-    const data = { db, inbox: { process: async () => {} } };
+    const data = { db, paths: t.paths, inbox: { process: async () => {} }, ops: { progress: new ProgressTracker(), onSettled: () => () => {} } };
     const c = new CoachController({
       channel, log, data, viewer: { watchMatch, close() {} }, services: {}, refreshMs: 60_000, ui: () => ({ skin: false, motion: "off" }),
     } as unknown as ControllerOptions);

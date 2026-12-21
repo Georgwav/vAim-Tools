@@ -148,4 +148,5 @@ export const MIGRATIONS: readonly string[] = [
     error      VARCHAR
   );
   `,
+  /* v2 */ `ALTER TABLE replays ADD COLUMN duration_ms BIGINT;`,
 ];

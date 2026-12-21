@@ -5,8 +5,8 @@
  */
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { copyFile, mkdir, readdir, rm, stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { copyFile, mkdir, readdir, rm, stat, utimes } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   AiDrill,
   AiPlaylist,
@@ -20,6 +20,7 @@ import type { z } from "zod";
 import { pendingMatchId, type CoachDb, type ReplayFile } from "../db/database.js";
 import type { CoachPaths } from "../db/paths.js";
 import type { Logger } from "./log.js";
+import { ProgressTracker } from "./progress.js";
 import { UnavailableError, type CoachServices } from "./services.js";
 
 export class NotFoundError extends Error {
@@ -60,6 +61,9 @@ export interface ImportCounts {
   duplicates: number;
   rejected: number;
 }
+
+/** Statuses of a known file that are worth another try. */
+const RETRY: readonly ReplayFile["status"][] = ["queued", "failed", "waiting_for_parser"];
 
 const isVrf = (name: string) => name.toLowerCase().endsWith(".vrf");
 
@@ -104,6 +108,13 @@ export interface OperationsOptions {
 
 export class Operations {
   private readonly running = new Map<string, Promise<void>>();
+  /** Analyses not started yet. One replay is read at a time: each one takes a CPU core and up to a few GB of memory. */
+  private line: { file: ReplayFile; run: () => Promise<void>; skip: () => void }[] = [];
+  private working = false;
+  private stopped = false;
+  private readonly settled = new Set<() => void>();
+  /** Every replay in the pipeline with its stage. */
+  readonly progress = new ProgressTracker();
   private trainer: Trainer | null = null;
   readonly handlers: Handlers;
 
@@ -115,6 +126,13 @@ export class Operations {
     private readonly opts: OperationsOptions = {},
   ) {
     this.handlers = this.makeHandlers();
+    db.onFileStatus = (sha256, status, detail, matchId) => this.progress.status(sha256, status, detail, matchId);
+  }
+
+  /** Called whenever a replay's analysis ended, well or not (its final status is stored). Returns how to stop. */
+  onSettled(cb: () => void): () => void {
+    this.settled.add(cb);
+    return () => void this.settled.delete(cb);
   }
 
   /** Runs one tool: parses input, calls the handler, parses output. */
@@ -158,47 +176,89 @@ export class Operations {
     const sha256 = await sha256File(path);
     const { file, created } = await this.db.registerFile({ sha256, sourcePath: path, fileSize: s.size });
     // Retry files that never finished or failed; a parser pack update may have landed since.
-    if (created || file.status === "queued" || file.status === "failed" || file.status === "waiting_for_parser") {
+    if (created || RETRY.includes(file.status)) {
+      this.track(file, s.mtimeMs, file.status === "failed" || file.status === "waiting_for_parser");
       this.startAnalysis(file);
     }
     return file;
   }
 
+  /** Reads what an earlier run of Coach left unfinished (it was closed or crashed meanwhile). */
+  async resume(): Promise<void> {
+    await this.restart(await this.db.listFiles(["queued", "converting", "ingesting", "analyzing"]), false);
+  }
+
+  /** Tries the replays again that wait for a newer replay reader (one was just installed). */
+  async retryWaiting(): Promise<void> {
+    await this.restart(await this.db.listFiles(["waiting_for_parser"]), true);
+  }
+
+  private async restart(files: ReplayFile[], quiet: boolean): Promise<void> {
+    for (const f of files) {
+      if (this.running.has(f.sha256)) continue;
+      const s = await stat(f.sourcePath).catch(() => null);
+      if (this.running.has(f.sha256)) continue;
+      if (!s?.isFile()) {
+        await this.db.setFileStatus(f.sha256, "failed", "the replay file is gone");
+        continue;
+      }
+      this.track(f, s.mtimeMs, quiet);
+      this.startAnalysis(f);
+    }
+  }
+
+  /** Lists a file in the progress (unless it is being read already). Copies in imports/ are named by hash: no name. */
+  private track(file: ReplayFile, mtimeMs: number, quiet: boolean): void {
+    if (this.progress.has(file.sha256)) return;
+    const name = dirname(file.sourcePath) === this.paths.imports ? null : basename(file.sourcePath);
+    const playedAt = Math.round(mtimeMs);
+    this.progress.link(this.progress.add({ name, playedAt, quiet }), file.sha256, file.matchId ?? pendingMatchId(file.sha256), playedAt);
+  }
+
   /**
    * The Replays home's Import: each .vrf is copied into <home>/imports (named by content, so the user may move or
    * delete the original), registered and analysed in the background. A file Coach already has counts as a duplicate;
-   * one that is not a readable .vrf (or fails to copy) as rejected. Never throws for a single file.
+   * one that is not a readable .vrf (or fails to copy) as rejected. Never throws for a single file. A known file that
+   * failed or waits for a newer replay reader is tried again. All files are in `progress` before the first is copied.
    */
   async importReplays(files: readonly string[]): Promise<ImportCounts> {
     const out: ImportCounts = { added: 0, duplicates: 0, rejected: Math.max(0, files.length - IMPORT_MAX_FILES) };
+    const picked = files.slice(0, IMPORT_MAX_FILES).map((raw) => ({ src: resolve(raw), job: this.progress.add({ name: basename(raw) }) }));
     await mkdir(this.paths.imports, { recursive: true });
-    for (const raw of files.slice(0, IMPORT_MAX_FILES)) {
-      const src = resolve(raw);
+    for (const { src, job } of picked) {
       try {
         const s = await stat(src).catch(() => null);
         if (!isVrf(src) || !s?.isFile() || s.size === 0 || s.size > IMPORT_MAX_BYTES) {
           out.rejected++;
+          this.progress.fail(job, s ? "not a .vrf replay" : "file is gone");
           continue;
         }
+        const playedAt = Math.round(s.mtimeMs);
         const sha256 = await sha256File(src);
-        if (await this.db.getFile(sha256)) {
+        const known = await this.db.getFile(sha256);
+        if (known && (!RETRY.includes(known.status) || this.running.has(sha256) || (await stat(known.sourcePath).catch(() => null)))) {
           out.duplicates++;
+          if (RETRY.includes(known.status) || this.running.has(sha256)) {
+            this.progress.link(job, sha256, known.matchId ?? pendingMatchId(sha256), playedAt);
+            this.startAnalysis(known);
+          } else this.progress.drop(job);
           continue;
         }
         const dest = join(this.paths.imports, `${sha256.slice(0, 16)}.vrf`);
         await copyFile(src, dest).catch(async (e: unknown) => {
           await rm(dest, { force: true }).catch(() => undefined);
-          throw e;
+          throw new Error(`copy failed: ${String(e)}`);
         });
+        await utimes(dest, s.atime, s.mtime).catch(() => undefined); // the modified time is when it was played
+        if (known) await this.db.setFileSource(sha256, dest);
         const { file, created } = await this.db.registerFile({ sha256, sourcePath: dest, fileSize: s.size });
-        if (!created) {
-          out.duplicates++;
-          continue;
-        }
-        out.added++;
+        if (created) out.added++;
+        else out.duplicates++;
+        this.progress.link(job, sha256, file.matchId ?? pendingMatchId(sha256), playedAt);
         this.startAnalysis(file);
       } catch (e) {
         out.rejected++;
+        this.progress.fail(job, e instanceof Error ? e.message : String(e));
         this.log.warn("import: file skipped", { path: src, error: String(e).slice(0, 300) });
       }
     }
@@ -207,8 +267,12 @@ export class Operations {
   }
 
   private startAnalysis(file: ReplayFile): void {
-    if (this.running.has(file.sha256)) return;
-    const job = (async () => {
+    if (this.stopped || this.running.has(file.sha256)) return;
+    let skip = () => {};
+    const skipped = new Promise<void>((r) => (skip = r));
+    let started = () => {};
+    const turn = new Promise<void>((r) => (started = r));
+    const run = async () => {
       try {
         this.log.info("analysis start", { sha256: file.sha256, path: file.sourcePath });
         await this.services.analyzeReplay(file, this.db);
@@ -216,14 +280,36 @@ export class Operations {
       } catch (e) {
         if (e instanceof UnavailableError) {
           this.log.warn("analysis unavailable, left queued", { sha256: file.sha256, error: e.message });
+          this.progress.dropFile(file.sha256);
           return;
         }
         const msg = e instanceof Error ? e.message : String(e);
         this.log.error("analysis failed", { sha256: file.sha256, error: msg });
         await this.db.setFileStatus(file.sha256, "failed", msg.slice(0, 500)).catch(() => undefined);
       }
-    })().finally(() => this.running.delete(file.sha256));
+    };
+    const job = Promise.race([turn, skipped]).finally(() => this.running.delete(file.sha256));
     this.running.set(file.sha256, job);
+    this.line.push({ file, skip, run: () => run().finally(started) });
+    void this.work();
+  }
+
+  private async work(): Promise<void> {
+    if (this.working) return;
+    this.working = true;
+    for (let next = this.line.shift(); next; next = this.line.shift()) {
+      await next.run();
+      await this.running.get(next.file.sha256);
+      for (const cb of this.settled) cb();
+    }
+    this.working = false;
+  }
+
+  /** Shutdown: finishes the replay being read, leaves the others queued for the next start (resume). */
+  async stop(): Promise<void> {
+    this.stopped = true;
+    for (const w of this.line.splice(0)) w.skip();
+    await this.idle();
   }
 
   private async waitFor(sha256: string, ms: number): Promise<void> {
