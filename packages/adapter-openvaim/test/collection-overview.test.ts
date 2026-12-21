@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { CATEGORIES, buildView, mountCollectionOverview, probe, scan } from "../src/hooks/collection-overview.js";
+import { CATEGORIES, bezier, buildView, drawn, fly, mountCollectionOverview, probe, scan } from "../src/hooks/collection-overview.js";
+import { mountBackNav } from "../src/hooks/back-nav.js";
 
 // A made-up openVaim Collection: one weapon at a time in body > section.es-col, re-rendered by open(id).
 const GUNS: Record<string, { label: string; skins: string[]; equipped: string }> = {
@@ -36,10 +37,19 @@ function fakeOpenVaim(withBuddies = true): { open: Mock<(id?: string) => void>; 
       if (id === current) t.className = "is-on";
       tabs.append(t);
     }
-    page.append(head, stage, info, tabs);
+    const strip = document.createElement("div"); strip.className = "es-col-strip";
+    const row = document.createElement("div"); row.className = "es-col-row";
+    for (const name of g.skins) {
+      const t = document.createElement("button"); t.className = "es-col-tile"; t.dataset.skin = name.toLowerCase().replace(/ /g, "-");
+      const sp = document.createElement("span"); sp.textContent = name; t.append(sp); row.append(t);
+    }
+    strip.append(tabs, row);
+    page.append(head, stage, info, strip);
   };
   const open = vi.fn<(id?: string) => void>((id?: string) => {
     if (id && GUNS[id]) current = id;
+    if (page) delete page.dataset.view;
+    if (id === "buddies") { if (!page) { page = document.createElement("section"); page.className = "es-col"; document.body.append(page); } page.dataset.view = "buddies"; page.replaceChildren(); return; }
     if (!page) { page = document.createElement("section"); page.className = "es-col"; document.body.append(page); }
     render();
   });
@@ -93,14 +103,21 @@ describe("collection overview: the grid", () => {
 
   it("lays every VALORANT weapon out by buy-menu category; guns openVaim lacks are locked, unknown new guns still show", () => {
     const view = buildView(document, data(), () => {});
-    expect([...view.querySelectorAll(".vc-cov-h")].map((h) => h.textContent)).toEqual([...CATEGORIES.map((c) => c.label), "More", "Buddies", "Arsenal"]);
+    expect([...view.querySelectorAll(".vc-cov-h")].map((h) => h.textContent)).toEqual([...CATEGORIES.map((c) => c.label), "More", "Buddies", "Loadout"]);
     const all = CATEGORIES.reduce((n, c) => n + c.weapons.length, 0);
-    expect(view.querySelectorAll(".vc-cov-tile[data-weapon]:not(.vc-cov-buddies)").length).toBe(all + 1);
-    expect(view.querySelectorAll("button.vc-cov-tile:not(.vc-cov-buddies)").length).toBe(4);
+    expect(all).toBe(21); // VALORANT's arsenal, Bandit and Warden included
+    expect(view.querySelectorAll(".vc-cov-tile[data-weapon]").length).toBe(all + 1);
+    expect(view.querySelectorAll("button.vc-cov-tile").length).toBe(4);
     const locked = view.querySelector<HTMLElement>('.vc-cov-tile[data-weapon="odin"]')!;
     expect(locked.tagName).toBe("DIV");
     expect(locked.getAttribute("aria-disabled")).toBe("true");
-    expect(locked.textContent).toContain("Not in openVaim yet");
+    expect(locked.title).toContain("not in openVaim yet");
+    // columns fill top to bottom: each group grows by its tile count
+    expect(view.querySelector<HTMLElement>(".vc-cov-group")!.style.getPropertyValue("--vc-n")).toBe("6");
+    // right column: the buddies card (a button into openVaim's Buddies) and the loadout wheel (have / all)
+    expect(view.querySelector(".vc-cov-card")?.getAttribute("data-weapon")).toBe("buddies");
+    expect(view.querySelector(".vc-cov-wheel-mid")?.textContent).toBe("4/ 22");
+    expect(view.querySelector<HTMLElement>(".vc-cov-wheel")!.style.getPropertyValue("--vc-wheel")).toMatch(/^conic-gradient\(/);
     expect(view.querySelector('.vc-cov-tile[data-weapon="raygun"] .vc-cov-name')?.textContent).toBe("Ray Gun");
   });
 
@@ -204,5 +221,125 @@ describe("collection overview: mounted", () => {
     expect(html.style.getPropertyValue("--vc-col-pick")).toBe("#f2c200");
     page()!.querySelector<HTMLElement>(".es-col-tabs button")!.click();
     expect(html.getAttribute("data-vc-col-pick")).toBe("weapon");
+  });
+});
+
+describe("collection overview: detail chrome", () => {
+  const detail = (weapon = "vandal") => {
+    const f = fakeOpenVaim();
+    f.open();
+    stop = mountCollectionOverview(() => true);
+    document.querySelector<HTMLElement>(`#vc-cov .vc-cov-tile[data-weapon="${weapon}"]`)!.click();
+    return { ...f, root: document.getElementById("vc-cov")! };
+  };
+
+  it("shows VALORANT's bar: back arrow, the weapon, SKINS / BUDDIES; BUDDIES opens openVaim's buddies, SKINS the gun again", () => {
+    const { open, root } = detail("ghost");
+    expect(root.querySelector(".vc-cov-where")?.textContent).toBe("Ghost");
+    const tabs = [...root.querySelectorAll<HTMLElement>(".vc-cov-tab")];
+    expect(tabs.map((t) => [t.textContent, t.classList.contains("is-on")])).toEqual([["Skins", true], ["Buddies", false]]);
+    tabs[1]!.click();
+    expect(open).toHaveBeenLastCalledWith("buddies");
+    expect(root.querySelector(".vc-cov-where")?.textContent).toBe("Buddies");
+    expect(tabs[1]!.classList.contains("is-on")).toBe(true);
+    tabs[0]!.click();
+    expect(open).toHaveBeenLastCalledWith("ghost");
+    expect(tabs[0]!.classList.contains("is-on")).toBe(true);
+  });
+
+  it("searches the skin grid from a style of its own (openVaim's tiles are never touched), and clears per weapon", () => {
+    const { page, root } = detail("vandal");
+    const input = root.querySelector<HTMLInputElement>(".vc-cov-q")!;
+    input.value = "prime";
+    input.dispatchEvent(new Event("input"));
+    const css = document.getElementById("vc-cov-filter")?.textContent ?? "";
+    expect(css).toContain('.es-col-tile:not([data-skin="prime-vandal"],[data-buddy="prime-vandal"]){display:none!important}');
+    expect(page()!.querySelector<HTMLElement>(".es-col-tile")!.getAttribute("style")).toBeNull();
+    input.value = "zzz";
+    input.dispatchEvent(new Event("input"));
+    expect(root.hasAttribute("data-empty")).toBe(true);
+    // Esc in a field with text clears it and goes no further
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    input.dispatchEvent(esc);
+    expect(input.value).toBe("");
+    expect(document.getElementById("vc-cov-filter")).toBeNull();
+    expect(document.documentElement.getAttribute("data-vc-cov")).toBe("detail");
+  });
+
+  it("Esc in the detail returns to the overview (openVaim's own Esc would close Collection); on the overview Esc is openVaim's", () => {
+    const stopNav = mountBackNav();
+    try {
+      const { root } = detail("ghost");
+      const html = document.documentElement;
+      const closed = vi.fn();
+      window.addEventListener("keydown", closed); // stands in for openVaim's Collection close (bubble phase on window)
+      const press = (repeat = false) => { const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, repeat }); document.body.dispatchEvent(e); return e; };
+      const first = press();
+      expect(first.defaultPrevented).toBe(true);
+      expect(html.getAttribute("data-vc-cov")).toBe("overview");
+      expect(root.dataset.mode).toBe("overview");
+      expect(closed).not.toHaveBeenCalled();
+      // holding Esc doesn't run on through openVaim's close
+      expect(press(true).defaultPrevented).toBe(true);
+      expect(closed).not.toHaveBeenCalled();
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape" }));
+      // overview: Esc belongs to openVaim (it closes Collection and restores the tab you came from)
+      expect(press().defaultPrevented).toBe(false);
+      expect(closed).toHaveBeenCalledTimes(1);
+      window.removeEventListener("keydown", closed);
+    } finally { stopNav(); }
+  });
+});
+
+describe("collection overview: the shared-element flight", () => {
+  const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+
+  it("finds where an <img> draws its picture (object-fit: contain), before and after it has loaded", () => {
+    const img = document.createElement("img");
+    document.body.append(img);
+    img.getBoundingClientRect = () => box(100, 50, 400, 300);
+    expect(drawn(img, 2)).toEqual({ left: 100, top: 100, width: 400, height: 200 });
+    Object.defineProperty(img, "naturalWidth", { value: 300 });
+    Object.defineProperty(img, "naturalHeight", { value: 300 });
+    expect(drawn(img, 2)).toEqual({ left: 150, top: 50, width: 300, height: 300 });
+    img.getBoundingClientRect = () => box(0, 0, 0, 0);
+    expect(drawn(img)).toBeNull();
+  });
+
+  it("eases like CSS cubic-bezier", () => {
+    const e = bezier(0.65, 0, 0.2, 1);
+    expect(e(0)).toBe(0);
+    expect(e(1)).toBe(1);
+    expect(e(0.5)).toBeGreaterThan(0.5);
+    const lin = bezier(0.25, 0.25, 0.75, 0.75);
+    expect(lin(0.3)).toBeCloseTo(0.3, 3);
+  });
+
+  it("tracks a moving destination every frame and lands exactly on it; the real picture shows in the frame the flyer goes", () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { frames.push(cb); return frames.length; });
+    let now = 0;
+    const perf = vi.spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      let target = { left: 600, top: 400, width: 200, height: 80 };
+      const landed: (string | null)[] = [];
+      fly(document, {
+        src: "/a.webp", toSrc: "/b.webp", from: { left: 100, top: 100, width: 800, height: 320 }, ms: 500, shadow: "out",
+        to: () => target,
+        land: () => landed.push(document.querySelector(".vc-cov-ghost") ? "ghost still there" : null),
+      });
+      const g = document.querySelector<HTMLElement>(".vc-cov-ghost")!;
+      expect(g.style.width).toBe("800px"); // laid out at the bigger box: sharp all the way
+      expect(g.querySelectorAll("img").length).toBe(3); // shadow layer, picture, the destination's picture fading in
+      const run = (t: number) => { now = t; const cb = frames.shift(); cb?.(t); };
+      run(250);
+      target = { left: 610, top: 420, width: 210, height: 84 }; // the tile moved (layout, hover, scroll)
+      run(400);
+      expect(g.style.transform).toMatch(/^translate\(/);
+      run(500);
+      expect(landed).toEqual(["ghost still there"]); // land() runs first, then the flyer goes, same frame
+      expect(g.isConnected).toBe(false);
+      expect(g.style.transform).toBe("translate(610px,420px) scale(0.2625)"); // exactly the destination box
+    } finally { raf.mockRestore(); perf.mockRestore(); }
   });
 });

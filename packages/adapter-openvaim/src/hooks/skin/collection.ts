@@ -61,133 +61,255 @@ const IDX = [2, 3, 4, 5, 6, 7, 8, 9].map((n) => `&:nth-child(${n}){--vc-k:${n - 
 const CATEGORY: Record<string, string> = { ghost: "Sidearms", vandal: "Rifles", operator: "Sniper", melee: "Melee" };
 
 
-/** Overview (hooks/collection-overview.ts): the weapon grid in front of the page, and the detail's back control. */
+/** Overview (hooks/collection-overview.ts): VALORANT's Collection screen in front of the page, and the detail chrome. */
 const OV = "html[data-vc-skin]:not(#vc):not(#es) body > #vc-cov";
 const OVM = `html[data-vc-skin][data-vc-motion=full]:not(#vc):not(#es) body:not(.al-training-active) > #vc-cov`;
 const OVR = `html[data-vc-skin][data-vc-motion=reduced]:not(#vc):not(#es) body:not(.al-training-active) > #vc-cov`;
-/** Overview delays: column, then row inside it; a return from the detail runs at half the delay. */
+/** openVaim's page while the overview's detail chrome sits on it (back arrow, SKINS / BUDDIES, search). */
+const CD = `html[data-vc-skin][data-aim-local][data-vc-cov=detail]:not(#vc):not(#es) body > ${COL}`;
+const CDM = CD.replace("[data-vc-cov=detail]", "[data-vc-cov=detail][data-vc-motion=full]").replace("body >", "body:not(.al-training-active) >");
+/** Overview delays: column, then row inside it; a return from the detail runs at under half the delay. */
 const OD = (base: number, row = 48) => `calc((${base}ms + var(--vc-c,0) * 70ms${row ? ` + var(--vc-r,0) * ${row}ms` : ""}) * var(--vc-s,1))`;
+/**
+ * Detail geometry shared by the page (grid rows/columns) and the chrome laid over it (search box, bar), so the two
+ * line up: --hd header band, --sh search row, --cx left margin, --cs left pane width, --gx stage inset.
+ */
+const GEOM = "--hd:clamp(64px,11.5vh,128px);--sh:clamp(36px,4.6vh,50px);--cx:clamp(22px,4.6vw,110px);--cs:calc(var(--cx) + clamp(240px,19.6vw,520px) + 16px);--gx:clamp(16px,1.8vw,44px)";
+/** VALORANT's tier mark: a hollow down-pointing triangle. */
+const TIER = "polygon(evenodd,0 0,100% 0,50% 92%,0 0,22% 13%,50% 66%,78% 13%,22% 13%)";
+/** The lobby clip's slot shape: flat top, chevron bottom. */
+const CHEV = "polygon(0 0,100% 0,100% calc(100% - var(--ch)),50% 100%,0 calc(100% - var(--ch)))";
+const DISPLAY = "var(--vc-font-display,var(--vc-font))";
+
+/** Navy backdrop with VALORANT's faint diagonal lines (overview and detail share it). */
+const BACKDROP = `
+  linear-gradient(128deg,transparent 0 38%,rgba(120,170,220,.05) 38% 38.07%,transparent 38.07% 71%,rgba(120,170,220,.04) 71% 71.06%,transparent 71.06%),
+  linear-gradient(52deg,transparent 0 56%,rgba(120,170,220,.035) 56% 56.06%,transparent 56.06%),
+  radial-gradient(ellipse 60% 60% at 60% 52%,rgba(70,120,170,.2),transparent 72%),
+  radial-gradient(ellipse 100% 90% at 55% 35%,#172636,#101b26 58%,#0b131b)`;
+
 const OVERVIEW_CSS = `
+html[data-vc-skin][data-vc-cov]:not(#vc):not(#es){${GEOM};--vc-cov-bg:${BACKDROP}}
 html[data-vc-skin][data-vc-cov=overview]:not(#vc):not(#es) body > ${COL}{display:none!important}
-html[data-vc-skin][data-vc-cov=detail]:not(#vc):not(#es) body > ${COL}{
- .es-col-head{padding-left:calc(var(--cx) + 48px)}
- .es-col-kicker{cursor:pointer;transition:color var(--vc-t-fast) linear}
- .es-col-kicker:hover{color:var(--vc-paper)}
+
+/* ---------- openVaim's detail under the chrome: VALORANT's skin screen ---------- */
+${CD}{--cx:inherit;--cs:inherit;
+ grid-template-columns:var(--cs) minmax(0,1fr) var(--ca);
+ grid-template-rows:var(--hd) var(--sh) minmax(0,1fr) auto auto clamp(20px,4.4vh,60px);
+ background:
+linear-gradient(90deg,transparent calc(var(--cs) - 1px),rgba(236,232,225,.07) calc(var(--cs) - 1px) var(--cs),transparent var(--cs)),var(--vc-cov-bg);
+ /* the overview's chrome replaces openVaim's head and weapon tabs (same navigation: back to the overview, pick a gun) */
+ .es-col-head,.es-col-strip > .es-col-tabs:not(.es-buddy-guns){display:none}
+ .es-col-stage{grid-row:1 / 7;background:none;padding:calc(var(--hd) + var(--sh)) 5% clamp(110px,16vh,170px) 3%}
+ .es-col-rail{grid-row:3 / 7}
+ .es-col-rail::after{background:linear-gradient(0deg,#0c1620,rgba(12,22,32,0))}
+ .es-col-strip > .es-col-row,.es-col-rail > .es-col-row{grid-row:3 / 7;gap:6px;padding:12px 16px 48px var(--cx);scrollbar-gutter:stable}
+ .es-col-tile{aspect-ratio:1;background:linear-gradient(160deg,#1b2a38,#111c27 75%);box-shadow:inset 0 0 0 1px rgba(236,232,225,.09)}
+ .es-col-tile img{top:0;height:100%;object-fit:cover;object-position:46% 50%}
+ .es-col-tile span{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+ .es-col-tile i{left:5px;top:5px;padding:2px 4px 1px;font-size:8.5px}
+ .es-col-tile.is-on{background:linear-gradient(160deg,#243445,#16222e 75%);box-shadow:inset 0 0 0 2px #fff,inset 0 0 0 3px rgba(15,25,35,.6)}
+ .es-col-tile.is-on::before{inset:-1px;border-color:var(--vc-paper);opacity:0}
+ .es-buddy-tile img{object-fit:contain;top:12%;height:64%}
+ .es-buddy-guns{grid-column:2 / 4;grid-row:1;align-self:end;padding:0 var(--cx) 8px var(--gx)}
+ /* title: tier mark + heavy name, level with the search box */
+ .es-col-info > b{grid-row:2;align-self:center;margin:0 var(--cx) 0 var(--gx);gap:.32em;font-family:${DISPLAY};font-size:clamp(22px,1.9vw,52px);font-weight:800!important;letter-spacing:.01em!important}
+ .es-col-info > b::before{width:.72em;height:.62em;background:linear-gradient(160deg,#ff6b8b,var(--vc-coral) 45%,var(--vc-violet));clip-path:${TIER}}
+ .es-col-info > b::after{bottom:-10px;left:1.05em}
+ /* LEVELS: openVaim skins have one level, shown as VALORANT shows a base level (English: see EN) */
+ .es-col-info:has(> .es-col-equip)::before,.es-col-info:has(> .es-col-equip)::after{grid-column:2;grid-row:3;align-self:end;justify-self:start;margin-left:var(--gx);position:relative;z-index:1}
+ .es-col-info:has(> .es-col-equip)::after{content:"";width:clamp(16px,1.15vw,26px);aspect-ratio:1;margin-bottom:clamp(14px,2vh,24px);margin-left:calc(var(--gx) + 3px);clip-path:${DIAMOND};
+  background:linear-gradient(135deg,rgba(61,213,176,.95),rgba(61,213,176,.55));box-shadow:inset 0 0 0 2px rgba(15,25,35,.55)}
+ .es-col-info > small{grid-row:4;margin:0 var(--cx) 8px var(--gx);gap:8px;color:var(--vc-paper)}
+ .es-col-info > small::before{width:10px;background:var(--vc-teal)}
+ .es-col-swatches{margin:0 var(--cx) 0 var(--gx);gap:6px}
+ .es-col-swatches button{width:clamp(34px,2.3vw,58px);height:clamp(34px,2.3vw,58px);clip-path:none!important}
+ .es-col-swatches button.is-on{outline:2px solid var(--vc-teal);outline-offset:2px}
+ .es-col-info > :is(.es-col-equip,.es-skin-download){width:clamp(170px,11.5vw,300px);height:clamp(38px,4.4vh,54px)}
+ &::after{left:var(--cs);bottom:clamp(60px,11vh,170px)}
 }
+html[data-vc-skin][data-aim-local][data-vc-cov=detail]:not([data-aim-lang]:not([data-aim-lang^=en])):not(#vc):not(#es) body > ${COL} .es-col-info:has(> .es-col-equip)::before{
+ content:"Levels";margin-bottom:calc(clamp(14px,2vh,24px) + clamp(16px,1.15vw,26px) + 10px);${SPACED("clamp(11px,.62vw,15px)", .14)};color:var(--vc-paper)}
+
+/* ---------- the overview's own nodes ---------- */
 ${OV}{position:fixed;left:0;right:0;z-index:41;pointer-events:none;font-family:var(--vc-font);color:var(--vc-paper);
- --px:clamp(24px,4.2vw,110px);--gx:clamp(12px,1.25vw,30px);--gg:clamp(8px,1.6vh,22px);--tg:clamp(6px,1vh,12px);--hh:clamp(26px,4.2vh,52px);
- .vc-cov-back{position:absolute;z-index:2;left:clamp(14px,1.6vw,40px);top:clamp(14px,2vh,22px);width:38px;min-height:34px;height:34px;padding:0;pointer-events:auto;display:none;clip-path:var(--vc-chamfer-sm)}
- .vc-cov-back > span:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
- .vc-cov-arrow{position:relative;width:14px;height:2px;background:currentColor}
- .vc-cov-arrow::before{content:"";position:absolute;left:0;top:-4px;width:8px;height:8px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg);transform-origin:0 100%;translate:0 -1px}
- &[data-mode=detail] .vc-cov-back{display:inline-flex}
+ --px:clamp(22px,5vw,120px);--gx2:clamp(14px,2.1vw,52px);--gg:clamp(6px,1.3vh,18px);--tg:clamp(6px,1.15vh,14px);--hh:clamp(30px,5.6vh,64px);
+ /* detail chrome */
+ .vc-cov-bar,.vc-cov-search{display:none}
+ &[data-mode=detail] .vc-cov-bar{display:flex}
+ &[data-mode=detail] .vc-cov-search{display:flex}
  &[data-mode=detail] .vc-cov-view{pointer-events:none}
+ .vc-cov-bar{position:absolute;z-index:2;left:calc(var(--cx) - 8px);top:clamp(4px,1vh,12px);height:clamp(36px,5vh,52px);align-items:center;gap:10px;pointer-events:auto}
+ .vc-cov-back{position:relative;display:grid;place-items:center;width:34px;height:34px;margin:0;padding:0;border:0;background:transparent;color:var(--vc-paper);cursor:pointer;transition:color var(--vc-t-fast) linear,translate var(--vc-t) ${E}}
+ .vc-cov-back:hover,.vc-cov-back:focus-visible{color:var(--vc-coral);translate:-3px 0;outline:0}
+ .vc-cov-arrow{position:relative;width:16px;height:2px;background:currentColor}
+ .vc-cov-arrow::before{content:"";position:absolute;left:0;top:-4px;width:8px;height:8px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg);transform-origin:0 100%;translate:0 -1px}
+ .vc-cov-where{display:inline-flex;align-items:center;gap:10px;${SPACED("clamp(11px,.66vw,16px)", .12)};color:var(--vc-paper-dim);white-space:nowrap}
+ .vc-cov-where::before{content:"";width:1px;height:14px;background:var(--vc-line-2)}
+ .vc-cov-tabs{display:flex;gap:4px;margin-left:clamp(28px,5.4vw,140px)}
+ .vc-cov-tabs[data-buddies="0"] .vc-cov-tab[data-tab=buddies]{display:none}
+ .vc-cov-tab{position:relative;margin:0;padding:9px clamp(12px,1.2vw,26px) 10px;border:0;background:transparent;cursor:pointer;color:var(--vc-paper-dim);${SPACED("clamp(11px,.66vw,16px)", .12)};font-family:inherit;
+  transition:color var(--vc-t-fast) linear}
+ .vc-cov-tab::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:3px;background:var(--vc-paper);clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%);scale:0 1;transition:scale var(--vc-t) ${E}}
+ .vc-cov-tab:hover,.vc-cov-tab:focus-visible{color:var(--vc-paper);outline:0}
+ .vc-cov-tab.is-on{color:var(--vc-paper)}
+ .vc-cov-tab.is-on::after{scale:none}
+ .vc-cov-search{position:absolute;z-index:2;left:var(--cx);top:var(--hd);width:calc(var(--cs) - var(--cx) - 16px);height:var(--sh);box-sizing:border-box;align-items:center;gap:10px;padding:0 12px;pointer-events:auto;cursor:text;
+  background:rgba(11,19,27,.72);box-shadow:inset 0 0 0 1px var(--vc-line-2);transition:box-shadow var(--vc-t-fast) linear}
+ .vc-cov-search:focus-within{box-shadow:inset 0 0 0 1px var(--vc-paper-dim),inset 0 -2px 0 var(--vc-coral)}
+ .vc-cov-q-ico{position:relative;flex:none;width:11px;height:11px;margin:-3px 3px 0 0;border:2px solid var(--vc-paper-dim);border-radius:50%}
+ .vc-cov-q-ico::after{content:"";position:absolute;right:-5px;bottom:-4px;width:6px;height:2px;background:var(--vc-paper-dim);rotate:45deg}
+ .vc-cov-q{flex:1;min-width:0;height:100%;margin:0;padding:0;border:0;outline:0;background:transparent;color:var(--vc-paper);font:500 clamp(13px,.72vw,17px) var(--vc-font);letter-spacing:.02em}
+ .vc-cov-q::placeholder{color:var(--vc-paper-faint)}
+ .vc-cov-q::-webkit-search-cancel-button{display:none}
+ &[data-empty] .vc-cov-search::after{content:"No skins match";position:absolute;left:0;top:calc(100% + 16px);${SPACED(11, .16)};color:var(--vc-paper-faint);pointer-events:none}
 }
 ${OV}{
 & .vc-cov-view{position:absolute;inset:0;pointer-events:auto;display:flex;flex-direction:column;overflow:hidden;
- background:
-  linear-gradient(135deg,transparent 0 22%,rgba(120,170,220,.05) 22% 22.08%,transparent 22.08% 61%,rgba(120,170,220,.04) 61% 61.06%,transparent 61.06%),
-  linear-gradient(45deg,transparent 0 48%,rgba(120,170,220,.035) 48% 48.05%,transparent 48.05%),
-  radial-gradient(ellipse 70% 40% at 50% 108%,rgba(70,120,170,.22),transparent 70%),
-  radial-gradient(ellipse 80% 80% at 50% 30%,#172533,#0f1923 60%,#0b131b);
+ background:var(--vc-cov-bg);
  &.is-leaving{pointer-events:none}
 }
-& .vc-cov-head{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:clamp(14px,2.4vh,32px) var(--px) clamp(6px,1.4vh,18px)}
-& .vc-cov-crumb{display:inline-flex;align-items:center;gap:12px;${SPACED("clamp(12px,.66vw,17px)", .24)};color:var(--vc-paper)}
-& .vc-cov-crumb::before{content:"";width:3px;height:14px;background:var(--vc-coral);transform:skewX(-16deg)}
-& .vc-cov-meta{display:inline-flex;align-items:center;gap:8px;${SPACED("clamp(11px,.56vw,14px)", .16)};color:var(--vc-paper-faint);
+& .vc-cov-head{display:flex;align-items:center;justify-content:space-between;gap:20px;height:clamp(30px,4.6vh,52px);padding:0 var(--px)}
+& .vc-cov-crumb{display:inline-flex;align-items:center;gap:11px;${SPACED("clamp(11px,.66vw,16px)", .14)};color:var(--vc-paper-dim)}
+& .vc-cov-crumb::before{content:"";width:6px;height:8px;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
+& .vc-cov-meta{display:inline-flex;align-items:center;gap:8px;${SPACED("clamp(10px,.56vw,14px)", .16)};color:var(--vc-paper-faint);
  b{color:var(--vc-paper);font-weight:700!important;letter-spacing:.04em!important}
  i{width:5px;height:5px;margin:0 6px;background:var(--vc-gold);clip-path:${DIAMOND}}
 }
-& .vc-cov-grid{flex:1;min-height:0;box-sizing:border-box;width:min(100%,2300px);margin:0 auto;padding:0 var(--px) clamp(14px,2.6vh,40px);
- display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,.82fr);column-gap:var(--gx);container-type:size;
- --th:max(56px,calc((100cqh - 3 * var(--hh) - 2 * var(--gg) - 2 * var(--tg) - 12px) / 5))}
-& .vc-cov-col{display:flex;flex-direction:column;gap:var(--gg);min-width:0}
-& .vc-cov-group{display:flex;flex-direction:column;gap:var(--tg);min-width:0}
-& .vc-cov-h{position:relative;display:flex;align-items:flex-end;height:var(--hh);margin:0 0 calc(var(--tg) * -.4);padding:0 0 8px;box-sizing:border-box;
- font-size:clamp(14px,.95vw,24px);font-weight:700!important;letter-spacing:.14em!important;text-transform:uppercase!important;line-height:1;color:var(--vc-paper);white-space:nowrap}
-& .vc-cov-h::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:linear-gradient(90deg,var(--vc-gold),rgba(200,170,110,.18) 30%,rgba(236,232,225,.06));transform-origin:left}
+& .vc-cov-grid{flex:1;min-height:0;box-sizing:border-box;width:min(100% - 2 * var(--px),2400px);margin:0 auto;padding:0 0 clamp(16px,3.6vh,52px);counter-reset:vc-h;
+ display:grid;grid-template-columns:repeat(5,minmax(0,1fr));column-gap:var(--gx2)}
+& .vc-cov-col{display:flex;flex-direction:column;gap:var(--gg);min-width:0;min-height:0}
+& .vc-cov-group{display:flex;flex-direction:column;gap:var(--tg);min-width:0;min-height:0;flex:var(--vc-n,1) 1 calc(var(--hh) + var(--vc-n,1) * var(--tg))}
+& .vc-cov-h{position:relative;flex:none;display:flex;align-items:center;justify-content:center;height:var(--hh);margin:0;padding:0 0 4px;box-sizing:border-box;counter-increment:vc-h;
+ font-family:${DISPLAY};font-size:clamp(16px,1.45vw,36px);font-weight:800!important;letter-spacing:.03em!important;text-transform:uppercase!important;line-height:1;color:var(--vc-paper);white-space:nowrap}
+/* index number at the left edge, gold tick under the name */
+& .vc-cov-h::before{content:counter(vc-h,decimal-leading-zero);position:absolute;left:0;bottom:8px;font:700 clamp(9px,.46vw,12px)/1 var(--vc-font);letter-spacing:.14em;color:var(--vc-paper-faint)}
+& .vc-cov-side .vc-cov-h::before{content:none}
+& .vc-cov-h::after{content:"";position:absolute;left:50%;bottom:0;width:22px;height:2px;margin-left:-11px;background:var(--vc-gold)}
 
 /* tiles */
-& .vc-cov-tile{position:relative;display:block;flex:none;width:100%;height:var(--th);margin:0;padding:0;border:0;overflow:hidden;cursor:pointer;text-align:left;color:var(--vc-paper-dim);font-family:inherit;
- background:linear-gradient(165deg,rgba(236,232,225,.085),rgba(236,232,225,.025) 55%,rgba(236,232,225,.04)),rgba(15,25,35,.72);
- box-shadow:inset 0 0 0 1px rgba(236,232,225,.11);
- transition:transform var(--vc-t) ${E},color var(--vc-t-fast) linear}
-& .vc-cov-tile::before{content:"";position:absolute;inset:3px;z-index:3;pointer-events:none;${CORNERS("var(--vc-gold)", 1.5)};opacity:0;transform:scale(1.05);transition:opacity var(--vc-t-fast) linear,transform var(--vc-t) ${E}}
+& .vc-cov-tile{position:relative;display:block;flex:1 1 0;min-height:clamp(44px,6.4vh,64px);width:100%;margin:0;padding:0;border:0;overflow:hidden;cursor:pointer;text-align:left;color:var(--vc-paper-dim);font-family:inherit;
+ background:linear-gradient(180deg,rgba(236,232,225,.055),rgba(236,232,225,.02) 70%),rgba(19,31,43,.7);
+ box-shadow:inset 0 0 0 1px rgba(236,232,225,.1);
+ transition:translate var(--vc-t) ${E},color var(--vc-t-fast) linear,box-shadow var(--vc-t-fast) linear}
+& .vc-cov-tile::before{content:"";position:absolute;inset:3px;z-index:3;pointer-events:none;${CORNERS("var(--vc-gold)", 1.5)};opacity:0;scale:1.05;transition:opacity var(--vc-t-fast) linear,scale var(--vc-t) ${E}}
 & .vc-cov-tile::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(100deg,rgba(61,213,176,.5),rgba(61,213,176,.16) 70%,rgba(61,213,176,.08));clip-path:inset(0 100% 0 0)}
-& .vc-cov-img{position:absolute;z-index:1;left:5%;top:7%;width:90%;height:72%;object-fit:contain;pointer-events:none;transition:transform var(--vc-t-slow) ${E}}
-& .vc-cov-name{position:absolute;z-index:2;left:12px;bottom:9px;max-width:calc(100% - 64px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
- ${SPACED("clamp(10px,.6vw,15px)", .16)};color:inherit;transition:color var(--vc-t-fast) linear}
-& .vc-cov-skin{position:absolute;z-index:2;left:12px;top:8px;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
- ${SPACED("clamp(9px,.48vw,12px)", .14)};color:var(--vc-gold);opacity:.8}
-& .vc-cov-count{position:absolute;z-index:2;right:11px;bottom:9px;display:flex;align-items:center;gap:6px;font-size:clamp(10px,.6vw,15px);font-weight:700!important;letter-spacing:.06em!important;color:var(--vc-paper-faint);font-variant-numeric:tabular-nums}
-& .vc-cov-count::before{content:"";width:6px;height:6px;background:currentColor;clip-path:${DIAMOND}}
-& .vc-cov-edge{position:absolute;z-index:2;left:0;right:0;bottom:0;height:2px;background:var(--vc-coral);transform:scaleX(0);transform-origin:left;transition:transform var(--vc-t) ${E}}
-& .vc-cov-sweep{position:absolute;z-index:2;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.13) 48%,rgba(255,255,255,.04) 56%,transparent 70%);transform:translateX(-100%)}
-& button.vc-cov-tile:hover,& button.vc-cov-tile:focus-visible{transform:translateY(-3px);color:var(--vc-paper);box-shadow:inset 0 0 0 1px rgba(200,170,110,.45);outline:0;
- &::before{opacity:1;transform:none}
- .vc-cov-img{transform:scale(1.07) translateX(-1.5%)}
- .vc-cov-edge{transform:none}
+& .vc-cov-img{position:absolute;z-index:1;left:7%;top:9%;width:86%;height:66%;object-fit:contain;pointer-events:none;transition:scale var(--vc-t-slow) ${E},translate var(--vc-t-slow) ${E}}
+& .vc-cov-img.is-hold{opacity:0!important}
+& .vc-cov-name{position:absolute;z-index:2;left:clamp(8px,.7vw,16px);bottom:clamp(7px,1vh,13px);max-width:calc(100% - 56px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ ${SPACED("clamp(9px,.52vw,13px)", .12)};color:inherit;transition:color var(--vc-t-fast) linear}
+& .vc-cov-skin{position:absolute;z-index:2;left:clamp(8px,.7vw,16px);top:7px;max-width:calc(100% - 20px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ ${SPACED("clamp(8px,.46vw,12px)", .14)};color:var(--vc-gold);opacity:0;translate:0 -4px;transition:opacity var(--vc-t-fast) linear,translate var(--vc-t) ${E}}
+& .vc-cov-count{position:absolute;z-index:2;right:clamp(8px,.7vw,14px);bottom:clamp(7px,1vh,13px);display:flex;align-items:center;gap:5px;font-size:clamp(9px,.52vw,13px);font-weight:700!important;letter-spacing:.06em!important;color:var(--vc-paper-faint);font-variant-numeric:tabular-nums}
+& .vc-cov-count::before{content:"";width:5px;height:5px;background:currentColor;clip-path:${DIAMOND}}
+/* VALORANT's tile foot: a brighter segment on the bottom edge */
+& .vc-cov-rule{position:absolute;z-index:2;left:26%;right:26%;bottom:0;height:2px;background:rgba(236,232,225,.24);transform-origin:center}
+& .vc-cov-edge{position:absolute;z-index:2;left:0;right:0;bottom:0;height:2px;background:var(--vc-coral);scale:0 1;transform-origin:left;transition:scale var(--vc-t) ${E}}
+& .vc-cov-sweep{position:absolute;z-index:2;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.13) 48%,rgba(255,255,255,.04) 56%,transparent 70%);translate:-100% 0}
+& button.vc-cov-tile:hover,& button.vc-cov-tile:focus-visible{translate:0 -3px;color:var(--vc-paper);box-shadow:inset 0 0 0 1px rgba(200,170,110,.45);outline:0;
+ &::before{opacity:1;scale:none}
+ .vc-cov-img{scale:1.07;translate:-1.5% 0}
+ .vc-cov-edge{scale:none}
+ .vc-cov-skin{opacity:.9;translate:none}
  .vc-cov-count{color:var(--vc-paper)}
- .vc-cov-sweep{transform:translateX(100%);transition:transform 760ms ${E}}
+ .vc-cov-sweep{translate:100% 0;transition:translate 760ms ${E}}
 }
-& button.vc-cov-tile:active{transform:translateY(-1px) scale(.985)}
-& .vc-cov-tile.is-launch{color:#fff;&::after{clip-path:inset(0)}&::before{opacity:1;transform:none;border:2px solid #fff}}
+& button.vc-cov-tile:active{translate:0 -1px;scale:.985}
+& .vc-cov-tile.is-launch{color:#fff;&::after{clip-path:inset(0)}&::before{opacity:1;scale:none;border:2px solid #fff}}
 & .vc-cov-tile.is-locked{cursor:default;color:var(--vc-paper-faint);
- background:repeating-linear-gradient(135deg,rgba(236,232,225,.022) 0 1px,transparent 1px 10px),rgba(11,19,27,.5);box-shadow:inset 0 0 0 1px rgba(236,232,225,.05)}
-& .vc-cov-tile.is-locked .vc-cov-name{color:rgba(236,232,225,.42)}
-& .vc-cov-soon{position:absolute;left:50%;top:42%;translate:-50% -50%;display:flex;align-items:center;gap:8px;white-space:nowrap;${SPACED("clamp(9px,.48vw,12px)", .2)};color:rgba(236,232,225,.3)}
-& .vc-cov-soon::before{content:"";width:9px;height:7px;border:1.5px solid currentColor;border-radius:1px;box-shadow:0 -3px 0 -1.5px currentColor}
-& .vc-cov-buddies{height:calc(var(--th) * 1.55)}
-& .vc-cov-charm{position:absolute;z-index:1;left:50%;top:44%;width:clamp(34px,3.2vw,76px);aspect-ratio:1;translate:-50% -50%;clip-path:${DIAMOND};
- background:linear-gradient(135deg,var(--vc-coral) 10%,var(--vc-violet) 60%,var(--vc-indigo));transition:transform var(--vc-t-slow) ${E}}
-& .vc-cov-charm::after{content:"";position:absolute;inset:28%;clip-path:${DIAMOND};background:rgba(15,25,35,.75)}
-& button.vc-cov-buddies:hover .vc-cov-charm{transform:rotate(45deg) scale(1.08)}
+ background:repeating-linear-gradient(135deg,rgba(236,232,225,.02) 0 1px,transparent 1px 9px),rgba(11,19,27,.42);box-shadow:inset 0 0 0 1px rgba(236,232,225,.05)}
+& .vc-cov-tile.is-locked .vc-cov-name{color:rgba(236,232,225,.34)}
+& .vc-cov-tile.is-locked .vc-cov-rule{background:rgba(236,232,225,.08)}
+& .vc-cov-lock{position:absolute;left:50%;top:42%;width:10px;height:8px;translate:-50% -50%;border:1.5px solid rgba(236,232,225,.22);border-radius:1px;box-shadow:0 -3.5px 0 -1.5px rgba(236,232,225,.22)}
 
-/* arsenal summary */
-& .vc-cov-stats{gap:10px}
-& .vc-cov-big{display:flex;align-items:baseline;gap:10px;margin-top:6px;
- b{font-size:clamp(34px,3.4vw,84px);font-weight:700!important;line-height:.9;letter-spacing:-.01em!important;color:var(--vc-paper)}
- span{${SPACED("clamp(10px,.55vw,14px)", .16)};color:var(--vc-paper-dim)}
+/* right column: the buddies card (the lobby clip's chevron slot) and the loadout wheel (VALORANT's expressions wheel) */
+& .vc-cov-card{--ch:clamp(18px,3.4vh,44px);position:relative;flex:1 1 0;min-height:120px;width:min(100%,clamp(150px,11.6vw,300px));align-self:center;margin:0;padding:0;border:0;cursor:pointer;overflow:hidden;color:#fff;font-family:inherit;
+ clip-path:${CHEV};
+ background:
+  linear-gradient(180deg,rgba(255,255,255,.18) 0 2px,transparent 2px),
+  radial-gradient(ellipse 80% 46% at 50% 40%,rgba(180,108,255,.5),transparent 70%),
+  linear-gradient(170deg,#2c2156,#4a2780 52%,#2a1a4f);
+ transition:translate var(--vc-t) ${E}}
+& .vc-cov-card::before{content:"";position:absolute;inset:6px 6px calc(var(--ch) * .5 + 6px);border:1px solid rgba(255,255,255,.16);pointer-events:none}
+& .vc-cov-card-art{position:absolute;left:0;right:0;top:12%;height:44%;display:grid;place-items:center}
+& .vc-cov-charm{position:relative;width:clamp(40px,3.6vw,90px);aspect-ratio:1;clip-path:${DIAMOND};background:linear-gradient(135deg,var(--vc-coral) 10%,var(--vc-violet) 60%,var(--vc-indigo));transition:scale var(--vc-t-slow) ${E}}
+& .vc-cov-charm::after{content:"";position:absolute;inset:28%;clip-path:${DIAMOND};background:rgba(20,14,40,.8)}
+& .vc-cov-card-name{position:absolute;left:8px;right:8px;top:60%;text-align:center;font-family:${DISPLAY};font-size:clamp(15px,1.1vw,28px);font-weight:800!important;letter-spacing:.03em!important;text-transform:uppercase!important;line-height:1}
+& .vc-cov-card-sub{position:absolute;left:8px;right:8px;top:calc(60% + clamp(20px,1.6vw,38px));text-align:center;${SPACED("clamp(8px,.46vw,11px)", .16)};color:rgba(255,255,255,.6)}
+& .vc-cov-card-chev{position:absolute;left:50%;bottom:calc(var(--ch) * .5);width:44%;height:clamp(12px,2vh,24px);translate:-50% 0;background:var(--vc-gold);clip-path:polygon(0 0,16% 0,50% 62%,84% 0,100% 0,50% 100%)}
+& .vc-cov-card:hover,& .vc-cov-card:focus-visible{translate:0 -4px;outline:0;.vc-cov-charm{scale:1.1}.vc-cov-sweep{translate:100% 0;transition:translate 760ms ${E}}}
+& .vc-cov-card.is-launch{translate:0 -4px}
+& .vc-cov-stats{align-items:center;container-type:size}
+& .vc-cov-wheel{--wd:max(60px,min(92cqw,100cqh - var(--hh) - var(--tg) * 2 - 34px));position:relative;flex:none;width:var(--wd);height:var(--wd);border-radius:50%;box-shadow:inset 0 0 0 1px rgba(236,232,225,.14)}
+& .vc-cov-wheel::before{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--vc-wheel);
+ -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 9px),#000 calc(100% - 8px));mask:radial-gradient(farthest-side,transparent calc(100% - 9px),#000 calc(100% - 8px))}
+& .vc-cov-wheel::after{content:"";position:absolute;inset:33%;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(236,232,225,.16)}
+& .vc-cov-wheel-mid{position:absolute;inset:33%;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;
+ b{font-family:${DISPLAY};font-size:clamp(20px,1.9vw,46px);font-weight:800!important;color:var(--vc-paper)}
+ span{margin-top:2px;${SPACED("clamp(8px,.44vw,11px)", .14)};color:var(--vc-paper-faint)}
 }
-& .vc-cov-ticks{display:flex;gap:3px;
- i{flex:1;max-width:14px;height:clamp(14px,2vh,26px);background:rgba(236,232,225,.1);transform:skewX(-16deg)}
- i.is-on{background:var(--vc-coral)}
- i.is-first{margin-left:7px}
- i:first-child{margin-left:0}
+& .vc-cov-note{flex:none;max-width:100%;margin:0;text-align:center;font-size:clamp(10px,.52vw,13px);letter-spacing:.02em!important;line-height:1.35;color:var(--vc-paper-faint)}
 }
-& .vc-cov-note{margin:2px 0 0;font-size:clamp(11px,.56vw,14px);letter-spacing:.02em!important;line-height:1.4;color:var(--vc-paper-faint)}
+html[data-vc-skin]:not(#vc):not(#es) body > .vc-cov-ghost{position:fixed;z-index:42;margin:0;pointer-events:none;transform-origin:0 0;will-change:transform;contain:layout style;
+ img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;margin:0}
+ .vc-cov-ghost-sh{filter:drop-shadow(0 26px 30px rgba(0,0,0,.55))}
 }
-html[data-vc-skin]:not(#vc):not(#es) body > .vc-cov-ghost{position:fixed;z-index:42;margin:0;object-fit:contain;pointer-events:none;transform-origin:0 0;will-change:transform;filter:drop-shadow(0 24px 28px rgba(0,0,0,.5))}
 html[data-vc-skin]:not(#vc):not(#es) body > .vc-cov-streak{position:fixed;z-index:43;height:2px;margin-top:-1px;pointer-events:none;transform-origin:left center;
  background:linear-gradient(90deg,transparent,rgba(255,255,255,.9) 40%,var(--vc-coral) 60%,transparent)}
 
-/* overview motion: columns, headings, then tiles cascade; each render slides into its slot behind a light sweep */
+/* overview motion, in layers like the lobby clip: headings wipe in and their ticks grow; each tile's frame wipes open,
+   its render slides into the slot behind a light sweep, then the label fades and the foot segment grows; the buddies
+   card (the slot shape) rises last, then the wheel */
 ${OVM}{
- .vc-cov-back{${a("vc-col-fade", 300, 260, "linear")}}
- .vc-cov-view.is-return{--vc-s:.45}
+ .vc-cov-view.is-return{--vc-s:.4}
  .vc-cov-crumb{${a("vc-col-left", 460, 60)}}
  .vc-cov-meta{${a("vc-col-fade", 500, 360, "linear")}}
  .vc-cov-h{${a("vc-col-wipe", 480, OD(80, 0), SNAP)}}
- .vc-cov-h::after{${a("vc-col-grow", 700, OD(240, 0))}}
- .vc-cov-tile{${a("vc-cov-in", 560, OD(150))}}
+ .vc-cov-h::before{${a("vc-col-fade", 400, OD(360, 0), "linear")}}
+ .vc-cov-h::after{${a("vc-col-grow", 520, OD(300, 0), SNAP)}}
+ .vc-cov-tile{${a("vc-cov-frame", 520, OD(150), SNAP)}}
  .vc-cov-img{animation:vc-cov-slot 700ms ${E} ${OD(260)} both}
  .vc-cov-sweep{animation:vc-cov-sweep 900ms ${E} ${OD(330)} backwards}
- .vc-cov-name,.vc-cov-count,.vc-cov-skin,.vc-cov-soon{${a("vc-col-fade", 400, OD(380), "linear")}}
- .vc-cov-stats > :not(.vc-cov-h){${a("vc-col-rise", 520, OD(620, 0))}}
- .vc-cov-ticks i{${a("vc-cov-tick", 260, "calc(var(--vc-s,1) * 760ms)", SNAP)}}
+ :is(.vc-cov-name,.vc-cov-count,.vc-cov-lock){${a("vc-col-fade", 360, OD(400), "linear")}}
+ .vc-cov-rule{${a("vc-col-grow", 460, OD(420), SNAP)}}
+ .vc-cov-card{${a("vc-cov-rise", 620, "calc(var(--vc-s,1) * 620ms)", SNAP)}}
+ .vc-cov-charm{${a("vc-col-pop", 480, "calc(var(--vc-s,1) * 900ms)", SNAP)}}
+ :is(.vc-cov-card-name,.vc-cov-card-sub){${a("vc-col-rise", 420, "calc(var(--vc-s,1) * 980ms)")}}
+ .vc-cov-card-chev{${a("vc-col-grow", 420, "calc(var(--vc-s,1) * 1080ms)", SNAP)}}
+ .vc-cov-wheel{${a("vc-cov-wheel", 640, "calc(var(--vc-s,1) * 760ms)")}}
+ .vc-cov-wheel-mid{${a("vc-col-fade", 400, "calc(var(--vc-s,1) * 1100ms)", "linear")}}
+ .vc-cov-note{${a("vc-col-fade", 400, "calc(var(--vc-s,1) * 1200ms)", "linear")}}
+ /* the tile the render flies home to is already there: it doesn't play its entrance */
+ .is-dock,.is-dock :is(.vc-cov-img,.vc-cov-sweep,.vc-cov-name,.vc-cov-count,.vc-cov-rule){animation:none}
  .is-leaving .vc-cov-tile:not(.is-launch){scale:.97;transition:scale 300ms ${E}}
  .vc-cov-tile.is-launch::after{animation:vc-cov-wash 240ms ${SNAP} both}
+ /* detail chrome: arrow slides in, crumb fades, tabs drop, the search box wipes open */
+ &[data-mode=detail]{
+  .vc-cov-back{${a("vc-col-left", 420, 120)}}
+  .vc-cov-where{${a("vc-col-fade", 360, 220, "linear")}}
+  .vc-cov-tab{${a("vc-col-drop", 380, "calc(200ms + var(--vc-k,0) * 60ms)")}}
+  .vc-cov-tab + .vc-cov-tab{--vc-k:1}
+  .vc-cov-tab.is-on::after{${a("vc-col-grow", 420, 420, SNAP)}}
+  .vc-cov-search{${a("vc-cov-frame", 480, 160, SNAP)}}
+ }
 }
-${OVR} :is(.vc-cov-head,.vc-cov-grid){animation:vc-col-fade 180ms linear both}
+${OVR} :is(.vc-cov-head,.vc-cov-grid,.vc-cov-bar,.vc-cov-search){animation:vc-col-fade 180ms linear both}
+/* the detail's tiles, title and controls when opened from the overview: the page's own open choreography, re-timed
+   so it follows the render's flight onto the stage */
+${CDM}{
+ .es-col-info > b{animation-delay:300ms}
+ .es-col-info:has(> .es-col-equip)::before{${a("vc-col-fade", 360, 420, "linear")}}
+ .es-col-info:has(> .es-col-equip)::after{${a("vc-col-pop", 420, 480, SNAP)}}
+}
 html[data-vc-skin][data-vc-motion=off] body > #vc-cov *{transition:none!important}
 @media (prefers-reduced-motion:reduce){
  html[data-vc-skin] body > #vc-cov,html[data-vc-skin] body > #vc-cov *,html[data-vc-skin] body > #vc-cov ::before,html[data-vc-skin] body > #vc-cov ::after{animation:none!important;transition:none!important}
 }
-@keyframes vc-cov-in{from{opacity:0;translate:0 22px;scale:.95}55%{opacity:1}to{opacity:1;translate:none;scale:none}}
-@keyframes vc-cov-slot{from{opacity:0;translate:-16% 0}40%{opacity:1}to{opacity:1;translate:none}}
+@keyframes vc-cov-frame{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@keyframes vc-cov-slot{from{opacity:0;translate:-18% 0}40%{opacity:1}to{opacity:1;translate:none}}
 @keyframes vc-cov-sweep{from{translate:0 0}to{translate:200% 0}}
-@keyframes vc-cov-tick{from{opacity:0;scale:1 0}to{opacity:1;scale:none}}
+@keyframes vc-cov-rise{from{opacity:0;translate:0 26px;scale:.86}50%{opacity:1}to{opacity:1;translate:none;scale:none}}
+@keyframes vc-cov-wheel{from{opacity:0;scale:.82}to{opacity:1;scale:none}}
 @keyframes vc-cov-wash{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 `;
 

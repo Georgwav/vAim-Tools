@@ -52,8 +52,20 @@ describe("collection skin css", () => {
     expect(sels.length).toBeGreaterThan(3);
     for (const s of sels) {
       expect(s, s).toMatch(/^html\[data-vc-skin\]/);
+      if (s === "html[data-vc-skin][data-vc-cov]:not(#vc):not(#es)") continue; // the shared detail geometry (custom properties only)
       expect(s, s).toMatch(/\.es-col:not\(\.es-lb\)|#vc-cov|\.vc-cov-(ghost|streak)$/);
     }
+  });
+
+  it("lays the detail out like VALORANT's skin screen under the overview's chrome, on the chrome's geometry", () => {
+    expect(CSS).toContain("html[data-vc-skin][data-vc-cov]:not(#vc):not(#es){--hd:");
+    expect(CSS).toMatch(/data-vc-cov=detail\]:not\(#vc\):not\(#es\) body>\.es-col:not\(\.es-lb\)\{--cx:inherit;--cs:inherit;grid-template-columns:var\(--cs\)/);
+    expect(CSS).toContain("grid-template-rows:var(--hd) var(--sh) minmax(0,1fr)");
+    expect(CSS).toContain('content:"Levels"');
+    // the flyer's shadow layer matches the stage render's own drop shadow, so the hand-over is seamless
+    expect(CSS).toContain(".vc-cov-ghost-sh{filter:drop-shadow(0 26px 30px rgba(0,0,0,.55))}");
+    expect(CSS).toContain("filter:drop-shadow(0 26px 30px rgba(0,0,0,.55))}"); // .es-col-hero
+    expect(CSS).toContain(".vc-cov-img.is-hold{opacity:0!important}");
   });
 
   it("has no rotating ring: nothing on the stage rotates, and the ring keyframes are gone", () => {
@@ -104,8 +116,15 @@ describe("collection skin css", () => {
   });
 
   it("re-lays the page out without hiding any of openVaim's controls", () => {
+    // Under the overview's detail chrome only, openVaim's head and weapon tabs give way to the chrome's back arrow and
+    // SKINS / BUDDIES (the overview is the weapon picker); everywhere else (no overview, the pause dialog) they stay.
+    const detail = "html[data-vc-skin][data-aim-local][data-vc-cov=detail]:not(#vc):not(#es) body>.es-col:not(.es-lb){";
+    const at = CSS.indexOf(detail);
+    expect(at).toBeGreaterThan(0);
+    expect(CSS.slice(at, at + 1600)).toContain(".es-col-head,.es-col-strip>.es-col-tabs:not(.es-buddy-guns){display:none}");
+    const rest = CSS.replace(".es-col-head,.es-col-strip>.es-col-tabs:not(.es-buddy-guns){display:none}", "");
     for (const cls of ["es-col-tile", "es-col-equip", "es-skin-download", "es-skin-delete", "es-col-swatches", "es-col-tabs", "es-buddy-guns", "es-col-hero"]) {
-      expect(CSS, cls).not.toMatch(new RegExp(`\\.${cls}[^{]*\\{[^}]*(display:none|visibility:hidden)`));
+      expect(rest, cls).not.toMatch(new RegExp(`\\.${cls}[^{]*\\{[^}]*(display:none|visibility:hidden)`));
     }
     expect(CSS).toContain(".es-col-strip,.es-col-info{display:contents}");
   });
