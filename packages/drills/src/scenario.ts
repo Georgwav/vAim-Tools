@@ -67,6 +67,8 @@ export interface Rules {
   fireMode: "hold" | "single";
   playerDeath?: "endRound";
   perfectAccuracy?: boolean;
+  /** Only head hits damage (openVaim headshot-only-v1). */
+  headshotOnly?: boolean;
   // Tracking drills (as openVaim's own bot-tracking.json): targets don't die, head/body zones,
   // no gun (hold the mouse to track), score in ms on target.
   targetsInvincible?: boolean;
