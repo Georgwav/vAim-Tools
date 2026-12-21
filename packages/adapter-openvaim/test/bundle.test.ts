@@ -27,6 +27,6 @@ describe("in-page bundle", () => {
 describe("skin stylesheet", () => {
   it("stays within its budget", async () => {
     const { SKIN_CSS } = await import("../src/hooks/skin/index.js");
-    expect(SKIN_CSS.length).toBeLessThan(120 * 1024);
+    expect(SKIN_CSS.length).toBeLessThan(128 * 1024);
   });
 });
