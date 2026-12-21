@@ -39,7 +39,7 @@ export function toResult(raw: unknown, run: PlaylistRun | null = null): RoundRes
   };
 }
 
-function readRaw(): unknown[] | null {
+export function readRaw(): unknown[] | null {
   const text = localStorage.getItem(RUNS_KEY);
   if (text == null) return [];
   const parsed: unknown = JSON.parse(text);

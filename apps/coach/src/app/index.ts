@@ -4,7 +4,7 @@
  */
 import { join } from "node:path";
 import { mapWalls } from "@vaim-coach/adapter-openvaim/map-walls";
-import type { ClaudeConnectResult, CoachConfig, ImportPick, PanelState } from "@vaim-coach/contracts";
+import type { AiConnectResult, AiConnectState, AiConnectTarget, ClaudeConnectResult, CoachConfig, ImportPick, PanelState } from "@vaim-coach/contracts";
 import type { ParserPack } from "@vaim-coach/replay";
 import { ingestExport } from "@vaim-coach/replay";
 import { startCoachData, type CoachData } from "../api/index.js";
@@ -15,7 +15,7 @@ import type { CoachSession } from "../launcher/session.js";
 import { MinimapStore } from "../viewer/minimaps.js";
 import { ViewerService, type PovOptions, type ViewerWindow } from "../viewer/service.js";
 import { agentNames } from "./agents.js";
-import { connectClaude, disconnectClaude } from "./claude-connect.js";
+import { ASK_AI, aiConnectState, connectAi, connectClaude, disconnectClaude } from "./claude-connect.js";
 import { createAnalyzer, type MatchLoader } from "./analyzer.js";
 import { CoachController } from "./controller.js";
 import { createServices, type PageChannel } from "./services.js";
@@ -68,6 +68,9 @@ export interface Coach {
   /** "Connect to Claude" (tray, 3D player): registers the MCP server with Claude Desktop / Claude Code. */
   connectClaude(): Promise<ClaudeConnectResult>;
   disconnectClaude(): Promise<ClaudeConnectResult>;
+  /** Settings "AI coach" in openVaim: Claude or ChatGPT (desktop, via the Codex config). */
+  connectAi(target: AiConnectTarget): Promise<AiConnectResult>;
+  aiState(): Promise<AiConnectState>;
   /** From now on Coach may install a newer replay reader by itself (no effect when it already may). */
   allowDownloads(): void;
   stop(): Promise<void>;
@@ -142,6 +145,12 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     }
     return (connect ? connectClaude : disconnectClaude)({ ...o.claude, log });
   };
+  const ai = {
+    connect: async (target: AiConnectTarget): Promise<AiConnectResult> =>
+      o.claude ? connectAi({ ...o.claude, log }, target) : { target, ...(await claude(true)()) },
+    state: async (): Promise<AiConnectState> =>
+      o.claude ? aiConnectState({ ...o.claude, log }) : { clients: [], command: null, ask: ASK_AI },
+  };
 
   const viewerLog = (level: "info" | "warn" | "error", msg: string, d?: Record<string, unknown>) => log[level](msg, d);
   const minimaps = o.minimaps === undefined ? new MinimapStore({ dir: `${paths.home}/maps`, log: viewerLog }) : o.minimaps;
@@ -169,6 +178,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     viewer,
     log,
     ui: () => config.ui,
+    ai,
     ...(o.pickReplays ? { pickReplays: o.pickReplays } : {}),
     onImport: () => allowDownloads(),
     matches: {
@@ -232,6 +242,8 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     paths,
     connectClaude: claude(true),
     disconnectClaude: claude(false),
+    connectAi: ai.connect,
+    aiState: ai.state,
     allowDownloads,
     async stop() {
       clearInterval(parserTimer);
@@ -283,5 +295,5 @@ const PARSER_RETRY_MS = 6 * 3_600_000;
 
 export { ParserUpdater, ParserPackManifest } from "./parser-updater.js";
 export { detectMe } from "./identity-detect.js";
-export { connectClaude, disconnectClaude, claudeDesktopDirs, mcpLaunch, ASK_CLAUDE, type ClaudeConnectOptions } from "./claude-connect.js";
+export { connectClaude, disconnectClaude, connectAi, aiConnectState, claudeDesktopDirs, mcpLaunch, ASK_CLAUDE, ASK_AI, type ClaudeConnectOptions } from "./claude-connect.js";
 export { loadConfig, loadIdentity, saveIdentity, loadParserPack, identityPath, parserPackPath } from "./settings.js";

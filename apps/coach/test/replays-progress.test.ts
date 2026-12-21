@@ -1,5 +1,5 @@
 /** Progress of every replay in the pipeline (imports and Demos alike), the import queue, and what the page is told. */
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRIDGE_PROTOCOL, CoachToPage, ImportRequest, PageToCoach, type ReplayProgress } from "@vaim-coach/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -193,12 +193,24 @@ describe("controller: progress and queued imports", () => {
   });
 
   it("panelState names the newest match even while it is read or after it failed", async () => {
-    const { d, ops, file } = await start("slow");
+    const { d, ops, services, file } = await start();
+    // Held open until the state was seen: a timed analysis can end before a slow machine looks.
+    let finish = () => {};
+    const seen = new Promise<void>((r) => (finish = r)), analyze = services.analyzeReplay;
+    services.analyzeReplay = async (f, db) => {
+      await db.setFileStatus(f.sha256, "converting");
+      await seen;
+      return analyze(f, db);
+    };
     await d.db.saveAnalysis(analysis("m-1"));
     const { c } = setup(d);
     expect(await c.panelState()).toMatchObject({ lastReplay: { matchId: "m-1", status: "done" }, progress: null });
-    await ops.importReplays([file("new.vrf"), file("new2.vrf")]);
-    await vi.waitFor(async () => expect(await c.panelState()).toMatchObject({ lastReplay: { status: "converting" }, progress: { ready: 0, total: 2 }, clips: [] }));
+    // The first in line is also the newest by file time; equal or later times would name the one still queued.
+    const files = [file("new.vrf"), file("new2.vrf")];
+    files.forEach((f, i) => utimesSync(f, new Date(Date.now() - i * 60_000), new Date(Date.now() - i * 60_000)));
+    await ops.importReplays(files);
+    await vi.waitFor(async () => expect(await c.panelState()).toMatchObject({ lastReplay: { status: "converting" }, progress: { ready: 0, total: 2 }, clips: [] }), 4000);
+    finish();
     await ops.idle();
     expect((await c.panelState()).lastReplay?.status).toBe("done");
     c.stop();

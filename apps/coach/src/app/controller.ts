@@ -13,9 +13,12 @@
  *   runWarmup     → create_warmup + start it
  *   updateAll     → openVaim's own updater (adapter) + Coach's updater
  *   roundResults  → trainer_rounds
+ *   aimRound      → aim_rounds (get_aim_profile); on each page load Coach asks once for the rounds it lacks
+ *   settingsOpened → connectState (Settings "AI coach")
+ *   connectAi     → registers Coach's MCP server with Claude or ChatGPT, then a fresh connectState
  * Nothing is pushed into the page while the pointer is locked in a round (rule 6); it is sent on unlock.
  */
-import type { Clip, ClipSummary, CoachConfig, DrillTemplate, GameLook, ImportPick, ImportStatus, PageToCoach, PanelState } from "@vaim-coach/contracts";
+import type { AiConnectResult, AiConnectState, AiConnectTarget, Clip, ClipSummary, CoachConfig, DrillTemplate, GameLook, ImportPick, ImportStatus, PageToCoach, PanelState } from "@vaim-coach/contracts";
 import { drillForClip, mapIdOf, mapNameOf, paramsFor } from "@vaim-coach/drills";
 import type { CoachData } from "../api/index.js";
 import { buildCarryOver } from "../db/carry-over.js";
@@ -49,6 +52,8 @@ export interface ControllerOptions {
   ui?: () => CoachConfig["ui"];
   /** Map names/tiles and agent names for the Replays home (valorant-api caches). */
   matches?: MatchListLookups;
+  /** Settings "AI coach": assistant status and one-click connect (claude-connect.ts). */
+  ai?: { state(): Promise<AiConnectState>; connect(target: AiConnectTarget): Promise<AiConnectResult> };
   /**
    * The Replays home's Import: Coach's own picker (Electron dialog), never the page's. Picked paths (files, or folders
    * for "folder"); null or [] when the user cancels. Omitted (tests without a picker, headless): imports fail politely.
@@ -81,6 +86,8 @@ export class CoachController {
   private dirty = false;
   private matchesDirty = false;
   private attachedOnce = false;
+  /** Stored rounds asked for since the last page load (hello). */
+  private resultsAsked = false;
   private timer: NodeJS.Timeout | null = null;
   private off: (() => void) | null = null;
   private busy = Promise.resolve();
@@ -188,9 +195,11 @@ export class CoachController {
       case "hello":
         log.info("adapter hello", { adapter: m.adapterVersion, openVaim: m.openVaimVersion });
         this.skinSent = "";
+        this.resultsAsked = false;
         return;
       case "features":
         if (m.features.skin?.ok) await this.sendSkin();
+        if (m.features.roundHistory?.ok && !this.resultsAsked) await this.askResults();
         if (!this.attachedOnce) {
           this.attachedOnce = true;
           await data.inbox.process().catch((e: unknown) => log.error("inbox pass failed", { error: String(e) }));
@@ -238,6 +247,22 @@ export class CoachController {
       case "roundResults":
         if (m.results.length) await data.db.insertRoundResults(m.results);
         return;
+      case "aimRound":
+        await data.db.insertAimRounds([m.round]);
+        return;
+      case "settingsOpened":
+        return this.sendConnectState();
+      case "connectAi": {
+        const r = await this.o.ai?.connect(m.target);
+        if (r) {
+          log.info("settings: connect ai", { target: r.target, ok: r.ok, clients: r.clients.map((c) => `${c.client}:${c.status}`) });
+          // Coach's exact message, for this request; then the fresh status. Not while a round runs (rule 6).
+          if (this.o.channel.attached() && !this.locked) {
+            await this.o.channel.post({ type: "connectResult", requestId: m.id, result: r }).catch((e: unknown) => log.warn("connect result failed", { error: String(e).slice(0, 500) }));
+          }
+        }
+        return this.sendConnectState();
+      }
       default:
         return;
     }
@@ -415,6 +440,32 @@ export class CoachController {
       await this.o.channel.post({ type: "matchList", matches });
     } catch (e) {
       this.o.log.warn("match list refresh failed", { error: String(e).slice(0, 500) });
+    }
+  }
+
+  /** Settings "AI coach" status. Only on request (the section is shown only outside a round); never throws. */
+  async sendConnectState(): Promise<void> {
+    if (!this.o.ai || !this.o.channel.attached() || this.locked) return;
+    try {
+      await this.o.channel.post({ type: "connectState", state: await this.o.ai.state() });
+    } catch (e) {
+      this.o.log.warn("connect state failed", { error: String(e).slice(0, 500) });
+    }
+  }
+
+  /** Asks the page for stored rounds newer than the last aim round Coach has (backfill; duplicates are ignored). Never throws. */
+  private async askResults(): Promise<void> {
+    this.resultsAsked = true;
+    try {
+      const since = await this.o.data.db.lastAimRoundAt();
+      // not awaited: the page answers with roundResults/aimRound messages that queue behind this one
+      this.o.channel.post({ type: "requestResults", since }).catch((e: unknown) => {
+        this.resultsAsked = false;
+        this.o.log.warn("round backfill not sent", { error: String(e).slice(0, 500) });
+      });
+    } catch (e) {
+      this.resultsAsked = false;
+      this.o.log.warn("round backfill failed", { error: String(e).slice(0, 500) });
     }
   }
 

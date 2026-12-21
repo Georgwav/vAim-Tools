@@ -113,6 +113,14 @@ describe("bridge", () => {
     expect(CoachToPage.safeParse({ v: 2, id: "x", type: "reprobe" }).success).toBe(false);
     expect(CoachToPage.safeParse({ v: 1, id: "x", type: "writeDrill", drill: drill("Mine") }).success).toBe(false);
   });
+  it("connectResult answers one connectAi with an AiConnectResult", () => {
+    const result = { target: "chatgpt", ok: true, message: "ChatGPT connected.", clients: [{ client: "codex", status: "added" }] };
+    const m = { v: 1, id: "c1", type: "connectResult", requestId: "p-42", result };
+    expect(CoachToPage.parse(JSON.parse(JSON.stringify(m)))).toEqual(m);
+    expect(CoachToPage.safeParse({ ...m, requestId: "" }).success).toBe(false);
+    expect(CoachToPage.safeParse({ ...m, result: { ...result, message: "x".repeat(401) } }).success).toBe(false);
+    expect(CoachToPage.safeParse({ ...m, result: { ...result, target: "gemini" } }).success).toBe(false);
+  });
 });
 
 describe("replays home", () => {
@@ -185,6 +193,7 @@ describe("mcp + api", () => {
         "create_warmup",
         "start_playlist",
         "get_training_results",
+        "get_aim_profile",
         "train_fight",
         "train_deaths",
       ].sort(),
@@ -235,6 +244,20 @@ describe("ui skin", () => {
     expect(CoachToPage.parse({ v: 1, id: "c1", type: "setSkin", enabled: false, motion: "reduced" }).type).toBe("setSkin");
   });
 });
+
+describe("aim profile weakness params", () => {
+  const base = { rounds: 0, detailed: 0, firstAt: null, lastAt: null, drills: [], metrics: [] };
+  it("accepts weaknesses with and without create_drill params", () => {
+    const w = { metric: "overshoot_share", line: "x", template: "micro_flick" };
+    expect(MCP_TOOLS.get_aim_profile.output.parse({ ...base, weaknesses: [w] }).weaknesses[0]?.params).toBeUndefined();
+    const params = { severity: 0.5, flickDir: "left", headOnly: false };
+    expect(MCP_TOOLS.get_aim_profile.output.parse({ ...base, weaknesses: [{ ...w, params }] }).weaknesses[0]?.params).toEqual(params);
+    expect(MCP_TOOLS.get_aim_profile.output.safeParse({ ...base, weaknesses: [{ ...w, params: { a: [1] } }] }).success).toBe(false);
+    // The same params are valid create_drill input.
+    expect(MCP_TOOLS.create_drill.input.parse({ template: "micro_flick", params }).params).toEqual(params);
+  });
+});
+
 describe("replay progress and background start", () => {
   const job = { id: "j1", matchId: null, name: "a.vrf", playedAt: null, stage: "waiting", reason: null };
   it("carries real stages, and states from before it still parse", async () => {

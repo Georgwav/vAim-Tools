@@ -28,6 +28,7 @@ const NOUN: Record<DrillTemplate, string> = {
   hold_swing: "hold",
   calibration_flicks: "calibration",
   anti_flash: "anti-flash",
+  tracking: "tracking",
 };
 
 /** Drill type of a trainer round: what Coach wrote (drills_created), else the lobby's own naming (as plan.ts picks them). */
@@ -37,6 +38,7 @@ export function templateOfRound(r: { name: string | null; template: string | nul
   const name = r.name ?? "";
   if (/pre[- ]?aim/i.test(name)) return "pre_aim_map";
   if (/flash/i.test(name)) return "anti_flash";
+  if (/tracking/i.test(name)) return "tracking";
   return null;
 }
 

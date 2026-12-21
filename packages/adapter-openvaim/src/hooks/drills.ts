@@ -4,8 +4,10 @@
 // shows after the lobby reloads. save({ drill, doc, type }) needs doc.schemaVersion === 2 and doc.meta; the lobby
 // entry is named after drill.name; drill.code = an existing code keeps that drill (update), else a new random
 // 16-hex code is made (the scenario's own shareCode is not kept). list() -> [{ code, name, note, mapId, type, updated, drill }].
+// Reading covers every source: window.__aimDrillCatalog.list() (vAim: training, community, target tasks, own), else
+// window.__aimLobby.drills() (the VALORANT Training list) next to the Creator list.
 // CLAUDE.md rule 7: we only create, change or delete drills whose name starts with "AI · ".
-import type { AiDrill, DrillRef } from "@vaim-coach/contracts";
+import type { AiDrill, DrillRef, DrillSource } from "@vaim-coach/contracts";
 import type { Hook } from "./types.js";
 import { guard, ok, fail, win, isFn } from "./types.js";
 import { adapterError } from "../errors.js";
@@ -15,7 +17,13 @@ const NAME_MAX = 60; // studio-store.js cuts names at 60
 const DESC_MAX = 300; // and descriptions at 300
 const CODE_RE = /^[0-9a-f]{16}$/;
 const MAX_DOC_BYTES = 4 * 1024 * 1024;
-const REF_TYPES = new Set(["basic", "flash", "hold"]);
+const REF_TYPES = new Set(["basic", "flash", "hold", "aim", "moment"]);
+// The catalog names types the way the lobby shows them.
+const TYPE_LABELS: Record<string, DrillRef["type"]> = { "Pre-aim": "aim", "Angle holding": "hold", "Anti-flash": "flash", Scenarios: "moment", Fundamentals: "basic" };
+const CATALOG_WAIT_MS = 6000;
+const SOURCES = new Set(["training", "community", "target", "yours", "ai"]);
+const CODE = /^[\w-]{4,40}$/;
+const LIST_MAX = 1000; // keeps the message under the bridge's 256 KB limit (about 200 bytes a drill)
 
 let stale = false;
 /** true once a drill was written: the lobby keeps its old list until the page loads again. */
@@ -43,12 +51,45 @@ async function entries(api: StudioApi): Promise<Entry[]> {
   return Array.isArray(list) ? list.filter(isEntry) : [];
 }
 
+function toRef(raw: unknown, source?: DrillSource): DrillRef | null {
+  if (!isEntry(raw) || !CODE.test(raw.code)) return null;
+  const e = raw as Entry & { source?: unknown; installed?: unknown; level?: string };
+  const label = typeof e.type === "string" ? e.type : "", type = TYPE_LABELS[label] ?? label, known = REF_TYPES.has(type);
+  const name = e.level && !e.name.includes(e.level) ? `${e.name} (${e.level})` : e.name; // the catalog cuts "Easy-" / "Hard-" off
+  // The name prefix is ours only on the player's own list: a community drill may be called "AI · …" too.
+  const said = source ?? (typeof e.source === "string" && SOURCES.has(e.source) ? (e.source as DrillSource) : undefined);
+  const own = said === undefined || said === "yours" || said === "ai", ai = own && isOurs(e.name);
+  return {
+    code: e.code, name: name.slice(0, 80),
+    type: known ? (type as DrillRef["type"]) : null,
+    mapId: typeof e.mapId === "string" && e.mapId !== "range" ? e.mapId : null, ai,
+    ...(said ? { source: own ? (ai ? "ai" : "yours") : said } : {}),
+    ...(type && !known ? { skill: type.slice(0, 40) } : {}),
+    ...(e.installed === false ? { installed: false } : {}),
+  };
+}
+
+async function readList(from: () => unknown): Promise<unknown[]> {
+  try { const l = await from(); return Array.isArray(l) ? l : []; } catch { return []; }
+}
+
+/** Every drill openVaim can put in a playlist, the player's own and ours first. */
 export async function listDrills(): Promise<DrillRef[]> {
-  return (await entries(studio())).filter((e) => /^[\w-]{4,40}$/.test(e.code)).map((e) => ({
-    code: e.code, name: e.name,
-    type: e.type && REF_TYPES.has(e.type) ? (e.type as DrillRef["type"]) : null,
-    mapId: e.mapId ?? null, ai: isOurs(e.name),
-  }));
+  const out = new Map<string, DrillRef>();
+  const add = (list: unknown[], source?: DrillSource) => {
+    for (const raw of list) {
+      const ref = out.size < LIST_MAX ? toRef(raw, source) : null;
+      if (ref && !out.has(ref.code)) out.set(ref.code, ref);
+    }
+  };
+  add(await entries(studio()), "yours");
+  // Its first read goes over the network; past the wait we take what it knows so far.
+  const cat = win().__aimDrillCatalog;
+  const wait = new Promise<unknown>((done) => setTimeout(() => done(cat?.peek?.()), CATALOG_WAIT_MS));
+  const catalog = cat ? await readList(() => Promise.race([cat.list?.(), wait])) : [];
+  if (catalog.length) add(catalog);
+  else add(await readList(() => win().__aimLobby?.drills?.()), "training");
+  return [...out.values()];
 }
 
 function sceneDoc(drill: AiDrill): Record<string, unknown> {

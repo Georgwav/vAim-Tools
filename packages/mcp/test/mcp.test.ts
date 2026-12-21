@@ -68,11 +68,12 @@ describe("MCP server", () => {
     t = tempPaths();
     const c = await connect();
     const instructions = c.getInstructions() ?? "";
-    for (const step of ["get_profile_summary", "analyze_replay", "list_clips", "train_fight", "create_warmup", "start_playlist"]) expect(instructions).toContain(step);
+    for (const step of ["get_profile_summary", "analyze_replay", "list_clips", "train_fight", "create_warmup", "start_playlist", "get_aim_profile", "create_drill", "create_playlist"]) expect(instructions).toContain(step);
     const { prompts } = await c.listPrompts();
     expect(prompts.map((p) => p.name)).toEqual(["fix_my_aim"]);
     const p = await c.getPrompt({ name: "fix_my_aim" });
     expect(p.messages[0]?.content).toMatchObject({ type: "text", text: expect.stringContaining("drill for what I have to fix in my aim") });
+    expect(p.messages[0]?.content).toMatchObject({ text: expect.stringContaining("get_aim_profile") });
   });
 
   it("exposes every MCP_TOOLS entry with its input schema", async () => {
@@ -176,6 +177,7 @@ describe("MCP server", () => {
     // openVaim is unreachable too, so only Coach's own drills are listed.
     expect((await call("list_drills")).body).toMatchObject({ drills: [{ ai: true }] });
     expect((await call("get_training_results", { since: 0 })).body).toMatchObject({ results: [] });
+    expect((await call("get_aim_profile")).body).toMatchObject({ rounds: 0, weaknesses: [] });
 
     const steps = [{ code: "abcd1234", rounds: 2 }];
     const w = await call("create_playlist", { name: "Evening", steps });

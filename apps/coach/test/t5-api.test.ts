@@ -114,6 +114,24 @@ describe("Local API", () => {
     expect(await live().db.listUndoSnapshots()).toHaveLength(3);
   });
 
+  it("searches drills by source and words, and refuses playlist codes openVaim doesn't have", async () => {
+    const fake = await start();
+    fake.services.listDrills = async () => [
+      { code: "aaaa000000000001", name: "A long hold", type: "hold", mapId: "triad", ai: false, source: "training" },
+      { code: "bbbb000000000001", name: "Small targets", type: null, mapId: null, ai: false, source: "target", skill: "Precision" },
+      { code: "cccc000000000001", name: "Haven rush", type: "basic", mapId: "triad", ai: false, source: "community", installed: false },
+    ];
+    expect((await rpc("list_drills", { query: "haven" })).json).toMatchObject({ total: 2 });
+    expect((await rpc("list_drills", { query: "Haven HOLD" })).json).toMatchObject({ total: 1, drills: [{ code: "aaaa000000000001" }] });
+    expect((await rpc("list_drills", { source: "target", query: "precision" })).json).toMatchObject({ total: 1 });
+    const page = (await rpc("list_drills", { limit: 1 })).json as { drills: unknown[]; total: number };
+    expect([page.drills.length, page.total]).toEqual([1, 3]);
+    const mix = ["bbbb000000000001", "aaaa000000000001", "cccc000000000001"].map((code) => ({ code, rounds: 2 }));
+    expect(await rpc("create_playlist", { name: "Warm-up", steps: mix })).toMatchObject({ json: { status: "applied" } });
+    const bad = await rpc("create_playlist", { name: "Typo", steps: [...mix, { code: "dddd000000000001", rounds: 1 }] });
+    expect(bad).toMatchObject({ status: 400, json: { error: { message: expect.stringContaining("dddd000000000001") as string } } });
+  });
+
   it("returns feature_unavailable for writes while openVaim is detached, but still lists AI drills", async () => {
     const fake = await start();
     await rpc("create_drill", { template: "micro_flick" });

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { EpochMs, Id } from "./common.js";
 import { MetricComparison, Clip, ClipStatus, ReplayStatus, WeaknessReport, DirectionalBias } from "./replay.js";
-import { DrillRef, DrillTemplate, Playlist, PlaylistStep, RoundResult, WarmupFocus } from "./trainer.js";
+import { AimProfile, DrillRef, DrillSource, DrillTemplate, Playlist, PlaylistStep, RoundResult, WarmupFocus } from "./trainer.js";
 
 /**
  * MCP tools (ARCHITECTURE §10). The Local API exposes the same operations, so
@@ -70,8 +70,15 @@ export const MCP_TOOLS = {
   get_clip: tool(z.object({ id: Id }), z.object({ clip: Clip }), false),
   mark_clip_reviewed: tool(z.object({ id: Id, note: z.string().max(2000).default("") }), WriteAck, true),
   list_drills: tool(
-    z.object({ aiOnly: z.boolean().default(false) }),
-    z.object({ drills: z.array(DrillRef) }),
+    z.object({
+      aiOnly: z.boolean().default(false),
+      source: DrillSource.optional(),
+      /** Every word must be in the name, map, type or skill. */
+      query: z.string().max(80).optional(),
+      limit: z.number().int().min(1).max(100).default(40),
+    }),
+    /** total = matches before `limit`. */
+    z.object({ drills: z.array(DrillRef), total: z.number().int().nonnegative() }),
     false,
   ),
   create_drill: tool(
@@ -96,6 +103,8 @@ export const MCP_TOOLS = {
     z.object({ results: z.array(RoundResult).max(500), truncated: z.boolean() }),
     false,
   ),
+  /** The player's recent trainer aim (reaction, flicks, overshoot, tracking…) with the worst weaknesses first. */
+  get_aim_profile: tool(z.object({ rounds: z.number().int().min(5).max(300).default(50) }), AimProfile, false),
 } as const;
 
 export type McpToolName = keyof typeof MCP_TOOLS;

@@ -16,8 +16,10 @@ import {
   type McpToolName,
   type WriteAck,
 } from "@vaim-coach/contracts";
+import { mapNameOf } from "@vaim-coach/drills";
 import type { z } from "zod";
 import { pendingMatchId, type CoachDb, type ReplayFile } from "../db/database.js";
+import { buildAimProfile } from "../db/aim-profile.js";
 import type { CoachPaths } from "../db/paths.js";
 import type { Logger } from "./log.js";
 import { ProgressTracker } from "./progress.js";
@@ -329,6 +331,16 @@ export class Operations {
     return snapshot.targetId;
   }
 
+  /** Refuses codes openVaim doesn't have, so a made-up or mistyped one never ends as "Missing drill". */
+  private async checkSteps(steps: readonly { code: string }[]): Promise<void> {
+    const known = await this.services.listDrills();
+    // Without openVaim's own lists (older version, lobby not loaded) we can't tell.
+    if (!known.some((d) => d.source === "training" || d.source === "community" || d.source === "target")) return;
+    const codes = new Set(known.map((d) => d.code));
+    const bad = [...new Set(steps.map((s) => s.code))].filter((c) => !codes.has(c));
+    if (bad.length) throw new BadRequestError(`unknown drill codes: ${bad.slice(0, 10).join(", ")} (use codes from list_drills or create_drill)`);
+  }
+
   private async writePlaylist(pl: AiPlaylist, kind: "playlist" | "warmup"): Promise<AiPlaylist> {
     const valid = AiPlaylist.parse(pl);
     const snapshot = await this.services.writePlaylist(valid);
@@ -389,7 +401,7 @@ export class Operations {
         return applied(id);
       },
 
-      list_drills: async ({ aiOnly }) => {
+      list_drills: async ({ aiOnly, source, query, limit }) => {
         let drills: DrillRef[];
         try {
           drills = await services.listDrills();
@@ -402,9 +414,16 @@ export class Operations {
             type: d.drill.item.type,
             mapId: d.drill.item.mapId,
             ai: true,
+            source: "ai" as const,
           }));
         }
-        return { drills: aiOnly ? drills.filter((d) => d.ai) : drills };
+        const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+        const hits = drills.filter((d) => {
+          if ((aiOnly && !d.ai) || (source && d.source !== source)) return false;
+          const hay = [d.name, d.mapId, d.mapId && mapNameOf(d.mapId), d.type, d.skill].filter(Boolean).join(" ").toLowerCase();
+          return words.every((w) => hay.includes(w));
+        });
+        return { drills: hits.slice(0, limit), total: hits.length };
       },
 
       create_drill: async ({ template, params }) => {
@@ -413,6 +432,7 @@ export class Operations {
       },
 
       create_playlist: async ({ name, steps }) => {
+        await this.checkSteps(steps);
         const pl = await this.writePlaylist(await services.buildPlaylist(name, steps), "playlist");
         return applied(pl.id);
       },
@@ -447,6 +467,8 @@ export class Operations {
       train_deaths: async ({ matchId }) => this.trained(await this.readyTrainer().deaths(matchId)),
 
       get_training_results: async ({ since }) => db.listRoundResults(since, 500),
+
+      get_aim_profile: async ({ rounds }) => buildAimProfile(await db.listAimProfileRounds(rounds), rounds),
     };
   }
 }

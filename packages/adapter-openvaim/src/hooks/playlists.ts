@@ -140,7 +140,9 @@ export function resumeStart(onError: (e: unknown) => void, waitMs = 30_000): voi
 function makeRoom(): void {
   const api = win().__aimPlaylist;
   if (!api.live) return;
-  const done = api.live.phase === "summary" || isOurs(api.live.name);
+  // Newer versions show the live name without our prefix, so the stored playlist decides.
+  const stored = readAll().find((p) => isRaw(p) && p.id === api.live.pid) as Raw | undefined;
+  const done = api.live.phase === "summary" || isOurs(stored ? stored.name : api.live.name);
   if (done && !inRound() && isFn(api.stop)) api.stop();
   if (api.live) throw adapterError("a playlist is already running");
 }

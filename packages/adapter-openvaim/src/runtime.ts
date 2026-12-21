@@ -11,6 +11,7 @@ import { inRound, isStudioPage, screenRect } from "./hooks/page.js";
 import { ensureButton, mountLobbyButton, setBadge, setButtonState } from "./hooks/lobby-button.js";
 import { panelHost, panelTop, watchPanelVisibility } from "./hooks/panel.js";
 import { listResults, onRound } from "./hooks/round-history.js";
+import { listAimRounds, onAimRound } from "./hooks/aim-telemetry.js";
 import { listPlaylists, writePlaylist, deletePlaylist, resumeStart, startPlaylist } from "./hooks/playlists.js";
 import { listDrills, writeDrill, deleteDrill } from "./hooks/drills.js";
 import { readLook } from "./hooks/game-look.js";
@@ -20,6 +21,7 @@ import { mountCollectionOverview } from "./hooks/collection-overview.js";
 import { mountBackNav } from "./hooks/back-nav.js";
 import { coachShown, nativeUi, watchCoachShown, watchNative } from "./hooks/native.js";
 import { dropTheme } from "./theme.js";
+import { mountSettingsSection, setConnectResult, setConnectState } from "./hooks/settings-section.js";
 import { mountReplaysEntry, nativeReplays, replaysArt, replaysStage, setReplaysActive, setReplaysSummary, type NativeReplays } from "./hooks/replays-home.js";
 import { ensureStyles } from "./ui/styles.js";
 import { createPanel, type PanelAction, type PanelView } from "./ui/panel-view.js";
@@ -76,11 +78,14 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   }
 
   let alive = true;
-  function post(message: Out): void {
-    if (!alive) return;
-    outbox.push(JSON.stringify({ v: BRIDGE_PROTOCOL, id: newId(), ...message }));
+  /** Queues a message for Coach; returns its envelope id (null once disposed). */
+  function post(message: Out): string | null {
+    if (!alive) return null;
+    const id = newId();
+    outbox.push(JSON.stringify({ v: BRIDGE_PROTOCOL, id, ...message }));
     if (outbox.length > OUTBOX_MAX) outbox.splice(0, outbox.length - OUTBOX_MAX);
     flush();
+    return id;
   }
 
   const log = (level: "debug" | "info" | "warn" | "error", msg: string) => post({ type: "log", level, msg: msg.slice(0, 2000) });
@@ -195,7 +200,12 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       case "replayProgress": progress = msg.progress; host?.setProgress(progress); return null;
       case "importStatus": host?.setImportStatus(msg.status); replays?.setImportStatus(msg.status); return null;
       case "setSkin": need("skin"); applySkin(msg.enabled, msg.motion); return null;
-      case "requestResults": need("roundHistory"); post({ type: "roundResults", results: listResults(msg.since) }); return null;
+      case "requestResults":
+        need("roundHistory");
+        post({ type: "roundResults", results: listResults(msg.since) });
+        // backfill: the stored rounds as "record" AimRounds, so history from before Coach counts too
+        if (probeAll(HOOKS.filter((h) => h.feature === "aimTelemetry")).aimTelemetry?.ok) for (const round of listAimRounds(msg.since)) post({ type: "aimRound", round });
+        return null;
       case "requestDrills": need("drillsRead"); post({ type: "drills", drills: await listDrills() }); return null;
       case "requestPlaylists": need("playlistsRead"); post({ type: "playlists", playlists: listPlaylists() }); return null;
       case "writeDrill": {
@@ -219,6 +229,8 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       case "startPlaylist": need("playlistStart"); return startPlaylist(msg.playlistId);
       case "triggerUpdater": need("updaterTrigger"); return triggerUpdate();
       case "reprobe": return reprobe(true);
+      case "connectState": setConnectState(msg.state); return null;
+      case "connectResult": setConnectResult(msg.requestId, msg.result); return null;
     }
   }
 
@@ -265,6 +277,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     attachHost();
     mountReplaysEntry({ open: openReplays, leave: () => replays?.hide(), place: (rect) => replays?.place(rect) });
     watchPanelVisibility(() => { panel?.hide(); replays?.hide(); });
+    disposers.push(mountSettingsSection({ shown: () => void post({ type: "settingsOpened" }), connect: (target) => post({ type: "connectAi", target }) }));
     if (!nativeUi()) { // a native v2 page draws its own Collection and owns Esc (both also re-check at the moment of use)
       disposers.push(mountBackNav()); // Esc steps back through Coach's own screen levels first
       disposers.push(mountCollectionOverview(() => !!matrix.skin?.ok));
@@ -274,6 +287,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     resumeStart((e) => log("warn", `playlist not started after the reload: ${errText(e)}`));
   }
   disposers.push(onRound((result) => post({ type: "roundResults", results: [result] })));
+  disposers.push(onAimRound((round) => post({ type: "aimRound", round })));
   disposers.push(onRoundChange((locked) => {
     if (locked) { panel?.hide(); replays?.hide(); } // a round started (the native engine only marks the body)
     post({ type: "pointerLock", locked });

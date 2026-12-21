@@ -8,6 +8,10 @@
  *   Other servers and keys are kept, a one-time .bak is made before the first change, writes are atomic, and an
  *   unparseable file is reported, never overwritten.
  * - Claude Code: `claude mcp add --scope user` when the CLI is on PATH (status read from ~/.claude.json).
+ * - ChatGPT (Settings → AI coach): the ChatGPT desktop app and the Codex CLI share `$CODEX_HOME/config.toml`
+ *   (default ~/.codex); Coach writes its own `[mcp_servers.vaim-coach]` table there (codex-config.ts). ChatGPT in
+ *   the browser can't start a local server: it needs OpenAI's Secure MCP Tunnel, which the user sets up from the
+ *   command the Settings section shows (no install, no token from Coach).
  *
  * Electron-free and idempotent. Never throws: every failure is a client status plus a log line.
  */
@@ -16,10 +20,22 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { MCP_SERVER_NAME, type ClaudeClient, type ClaudeClientStatus, type ClaudeConnectResult } from "@vaim-coach/contracts";
+import {
+  MCP_SERVER_NAME,
+  type AiClient,
+  type AiConnectResult,
+  type AiConnectState,
+  type AiConnectTarget,
+  type ClaudeClient,
+  type ClaudeClientStatus,
+  type ClaudeConnectResult,
+} from "@vaim-coach/contracts";
 import type { Logger } from "../api/log.js";
+import { codexConfigFile, codexConnected, codexHome, editCodexConfig } from "./codex-config.js";
 
 export const ASK_CLAUDE = "build me a drill for what I have to fix in my aim";
+/** The example prompt the Settings section copies. */
+export const ASK_AI = "Analyze my last aim training in vAim and build me a drill for what I miss";
 const CLI_TIMEOUT_MS = 20_000;
 const BACKUP_SUFFIX = ".vaim-coach.bak";
 
@@ -45,6 +61,8 @@ export interface ClaudeConnectOptions {
   home?: string;
   /** The `claude` CLI, null when not installed. Default: searched on PATH. */
   findClaude?: () => string | null;
+  /** The `codex` CLI, null when not installed. Default: searched on PATH. */
+  findCodex?: () => string | null;
   runCli?: RunCli;
 }
 
@@ -293,4 +311,101 @@ export function connectClaude(o: ClaudeConnectOptions): Promise<ClaudeConnectRes
 /** Removes Coach's MCP server from every Claude app found. Leaves everything else as it was. */
 export function disconnectClaude(o: ClaudeConnectOptions): Promise<ClaudeConnectResult> {
   return apply(o, null);
+}
+
+// ── ChatGPT (Codex config) and the Settings "AI coach" section ─────────────
+
+type AiClientResult = AiConnectResult["clients"][number];
+
+/** Store/MSIX package folders of the ChatGPT desktop app: the current app ships as `OpenAI.Codex` (it bundles Codex),
+ *  older builds as `OpenAI.ChatGPT-Desktop`. Publisher hash after the underscore. */
+const CHATGPT_PACKAGE = /^OpenAI\.(Codex|ChatGPT-Desktop|ChatGPT)_[a-z0-9]+$/i;
+
+/**
+ * The ChatGPT desktop app's install folders, read-only (no side effects): the MSIX package's data folder under
+ * %LOCALAPPDATA%\Packages, the installer's %LOCALAPPDATA%\Programs\ChatGPT, and the runtime folders the app keeps in
+ * %LOCALAPPDATA%\OpenAI\Codex / %LOCALAPPDATA%\Programs\OpenAI\Codex. macOS: ChatGPT.app or Codex.app.
+ */
+export function chatgptDesktopInstalled(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home = homedir()): boolean {
+  if (platform === "win32") {
+    const local = env["LOCALAPPDATA"] ?? join(home, "AppData", "Local");
+    if ([join(local, "Programs", "ChatGPT"), join(local, "OpenAI", "Codex"), join(local, "Programs", "OpenAI", "Codex")].some(isDir)) return true;
+    const packages = join(local, "Packages");
+    return safeList(packages).some((name) => CHATGPT_PACKAGE.test(name) && isDir(join(packages, name)));
+  }
+  if (platform === "darwin") return ["ChatGPT.app", "Codex.app"].some((a) => isDir(join("/Applications", a)) || isDir(join(home, "Applications", a)));
+  return false;
+}
+
+/**
+ * ChatGPT desktop / Codex: there when Codex's home folder exists, `codex` is on PATH, or the ChatGPT desktop app is
+ * installed. The desktop app, Codex CLI and IDE extension all read MCP servers from $CODEX_HOME/config.toml
+ * (learn.chatgpt.com/docs/extend/mcp), so Connect creates that file with just our table when it is missing.
+ */
+function codexInstalled(o: ClaudeConnectOptions): boolean {
+  const env = o.env ?? process.env;
+  const home = o.home ?? homedir();
+  const platform = o.platform ?? process.platform;
+  return isDir(codexHome(env, home)) || chatgptDesktopInstalled(env, platform, home) || !!(o.findCodex ?? (() => findOnPath("codex", env, platform)))();
+}
+
+async function codex(o: ClaudeConnectOptions, want: McpLaunch | null): Promise<AiClientResult> {
+  if (!codexInstalled(o)) return { client: "codex", status: "not_installed" };
+  const file = codexConfigFile(o.env ?? process.env, o.home ?? homedir());
+  try {
+    const status = await editCodexConfig(file, want);
+    o.log.info("codex config", { file, status });
+    return { client: "codex", status };
+  } catch (e) {
+    const detail = (e instanceof Error ? e.message : String(e)).slice(0, 400);
+    o.log.warn("codex config failed", { file, error: detail });
+    return { client: "codex", status: "failed", detail };
+  }
+}
+
+/** Settings "Connect Claude" / "Connect ChatGPT". Idempotent, never throws. */
+export async function connectAi(o: ClaudeConnectOptions, target: AiConnectTarget): Promise<AiConnectResult> {
+  if (target === "claude") return { target, ...(await connectClaude(o)) };
+  if (!existsSync(o.script)) {
+    o.log.error("connect to chatgpt: MCP server missing", { script: o.script });
+    return { target, ok: false, message: "Coach's connector is missing from this install. Reinstall Coach, then try again.", clients: [] };
+  }
+  const c = await codex(o, mcpLaunch(o.exe, o.script));
+  const ok = c.status === "added" || c.status === "updated" || c.status === "already";
+  const message = ok
+    ? `ChatGPT connected. Restart the ChatGPT app, then ask: "${ASK_AI}".`
+    : c.status === "failed"
+      ? `Couldn't set up ChatGPT: ${c.detail ?? "see logs"}.`
+      : "The ChatGPT desktop app isn't installed on this PC. Install it (or the Codex CLI), then try again. ChatGPT in the browser: use the tunnel setup below.";
+  o.log.info("connect to chatgpt", { ok, status: c.status });
+  return { target, ok, message: message.slice(0, 400), clients: [c] };
+}
+
+/** What the Settings section shows: which assistants are installed and connected. Reads only, never writes. */
+export async function aiConnectState(o: ClaudeConnectOptions): Promise<AiConnectState> {
+  const env = o.env ?? process.env;
+  const home = o.home ?? homedir();
+  const want = existsSync(o.script) ? mcpLaunch(o.exe, o.script) : null;
+  const matches = (entry: unknown) => (want ? sameLaunch(entry, want) : isObject(entry));
+  const row = async (client: AiClient, installed: () => boolean, connected: () => Promise<boolean>) => {
+    try {
+      const inst = installed();
+      return { client, installed: inst, connected: inst && (await connected()) };
+    } catch {
+      return { client, installed: false, connected: false };
+    }
+  };
+  const dirs = claudeDesktopDirs(env, o.platform ?? process.platform, home);
+  const clients = [
+    await row("claude-desktop", () => dirs.length > 0, async () => {
+      for (const dir of dirs) {
+        const entry = await readJsonObject(join(dir, "claude_desktop_config.json")).then((r) => (isObject(r.data["mcpServers"]) ? r.data["mcpServers"][MCP_SERVER_NAME] : undefined), () => undefined);
+        if (matches(entry)) return true;
+      }
+      return false;
+    }),
+    await row("claude-code", () => !!(o.findClaude ?? (() => findOnPath("claude", env, o.platform ?? process.platform)))(), async () => matches(await claudeCodeEntry(env, home))),
+    await row("codex", () => codexInstalled(o), () => codexConnected(codexConfigFile(env, home), want)),
+  ];
+  return { clients, command: want, ask: ASK_AI };
 }

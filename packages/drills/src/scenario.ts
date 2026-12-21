@@ -61,12 +61,20 @@ export interface Dispatcher {
 
 export interface Rules {
   duration: number;
-  scoring: "clicking";
+  scoring: "clicking" | "tracking";
   weapon: string;
   playerMovable: boolean;
   fireMode: "hold" | "single";
   playerDeath?: "endRound";
   perfectAccuracy?: boolean;
+  /** Only head hits damage (openVaim headshot-only-v1). */
+  headshotOnly?: boolean;
+  // Tracking drills (as openVaim's own bot-tracking.json): targets don't die, head/body zones,
+  // no gun (hold the mouse to track), score in ms on target.
+  targetsInvincible?: boolean;
+  trackingZones?: boolean;
+  trackNoFire?: boolean;
+  trackMs?: boolean;
 }
 
 export interface SceneDoc {

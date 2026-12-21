@@ -18,22 +18,37 @@ export type DrillChoice =
 export const codeOf = (c: DrillChoice): string => (c.kind === "existing" ? c.ref.code : c.drill.item.shareCode);
 
 const byName = (a: DrillRef, b: DrillRef) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-const notOurs = (catalog: readonly DrillRef[]) => catalog.filter((d) => !d.ai);
+/** openVaim's own drills first, then the player's, then community ones. */
+const RANK: Record<string, number> = { training: 0, target: 0, yours: 1, community: 2 };
+const rank = (d: DrillRef) => RANK[d.source ?? "training"] ?? 3;
+const bySource = (a: DrillRef, b: DrillRef) => rank(a) - rank(b) || byName(a, b);
+/** Drills Coach may pick on its own: not its own, and nothing that still has to be downloaded. */
+const notOurs = (catalog: readonly DrillRef[]) => catalog.filter((d) => !d.ai && d.installed !== false);
 
 /**
  * A pre-aim drill on `mapId` from the lobby. Prefers "easy" for mild weaknesses and
  * "hard" for severe ones; otherwise the first by name.
  */
 export function pickPreAim(catalog: readonly DrillRef[], mapId: string, severity: number): DrillRef | null {
-  const hits = notOurs(catalog).filter((d) => d.mapId === mapId && /pre-?aim/i.test(d.name)).sort(byName);
+  const hits = notOurs(catalog).filter((d) => d.mapId === mapId && (d.type === "aim" || /pre-?aim/i.test(d.name))).sort(bySource);
   const want = severity >= 0.5 ? /hard/i : /easy/i;
   return hits.find((d) => want.test(d.name)) ?? hits[0] ?? null;
 }
 
 /** An anti-flash drill on `mapId` (type flash, or "flash" in the name). */
 export function pickAntiFlash(catalog: readonly DrillRef[], mapId: string): DrillRef | null {
-  const hits = notOurs(catalog).filter((d) => d.mapId === mapId && (d.type === "flash" || /flash/i.test(d.name))).sort(byName);
+  const hits = notOurs(catalog).filter((d) => d.mapId === mapId && (d.type === "flash" || /flash/i.test(d.name))).sort(bySource);
   return hits[0] ?? null;
+}
+
+const TARGET_FOR: Partial<Record<DrillTemplate, RegExp>> = { calibration_flicks: /flick|precision|click/i, tracking: /track/i };
+
+/** For a plain warm-up block: a Target Workshop task, or for holds an angle-holding drill on `mapId`. */
+export function pickWarmup(catalog: readonly DrillRef[], template: DrillTemplate, mapId: string | null): DrillRef | null {
+  const want = TARGET_FOR[template];
+  const hits = notOurs(catalog).filter((d) =>
+    want ? d.source === "target" && want.test(`${d.skill ?? ""} ${d.name}`) : template === "hold_swing" && !!mapId && d.source === "training" && d.type === "hold" && d.mapId === mapId);
+  return hits.sort(bySource)[0] ?? null;
 }
 
 export interface ChoiceContext {
@@ -89,6 +104,7 @@ const WHY: Record<DrillTemplate, string> = {
   hold_swing: "Slow first shot",
   calibration_flicks: "Warm-up",
   anti_flash: "Anti-flash",
+  tracking: "Tracking",
 };
 
 /** Params for a template from a report: severity from its weight, aim bias for placement drills. */
