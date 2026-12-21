@@ -47,3 +47,4 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 - Canary waits up to 25 min for openVaim's first-run game file download (~5 GB) and works on the runner's temp drive.
 - Contracts: `skin` feature, `setSkin` bridge message and `ui` config (skin on/off, motion full/reduced/off); adapter gets the `skin` hook shell.
 - UI rework: shared design system (`packages/ui-theme`: navy/coral/paper/gold tokens, motion, components); openVaim skin injected at runtime (lobby with a one-shot VALORANT-style intro, Collection, workshops, history, settings, playlists, dialogs, loading cover; in-round HUD untouched; `ui.skin`/`ui.motion` in config); Coach panel, top-nav button and 2D clip viewer redesigned.
+- Contracts: `replaysHome` feature, `MatchSummary`, `matchList` (Coach → page) and `watchMatch` / `replaysOpened` (page → Coach) for a Replays screen in openVaim's home.
