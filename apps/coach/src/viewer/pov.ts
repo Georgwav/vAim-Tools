@@ -11,7 +11,7 @@ import type { PovMatch, PovSetup } from "@vaim-coach/viewer";
 import type { ViewerLog } from "./minimaps.js";
 
 export const POV_CSP =
-  "default-src 'none'; script-src 'self' blob: 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self' blob: data:; img-src blob: data:; style-src 'unsafe-inline'";
+  "default-src 'none'; script-src 'self' blob: 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self' blob: data:; img-src blob: data:; font-src data:; style-src 'unsafe-inline'";
 const MAX_BODY = 8192;
 
 export interface PovServerOptions {
