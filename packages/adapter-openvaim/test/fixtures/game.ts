@@ -15,6 +15,19 @@ export const LOBBY_HTML = `<div class="hall-root">
     <div class="hall-topnav-right"><div class="es-account-slot"></div></div>
   </div>
   <aside class="hall-rail"><button class="hall-rail-quick"><em>Quick start</em></button></aside>
+  <div class="es-ml">
+    <aside class="es-ml-side">
+      <div class="es-ml-fan">
+        <button class="es-ml-fanhead" data-act="fan">VALORANT Training</button>
+        <button class="es-ml-band on" data-act="map" data-val="" aria-pressed="true"><i class="pic"></i><span class="ic"></span><span class="nm">All maps</span><span class="n">9</span></button>
+        <button class="es-ml-band" data-act="map" data-val="Ascent" aria-pressed="false"><i class="pic" style="background-image:url(&quot;/aim-maps/ascent.cover.webp&quot;)"></i><span class="ic"></span><span class="nm">Ascent</span><span class="n">4</span></button>
+        <button class="es-ml-band" data-act="map" data-val="triad" aria-pressed="false"><i class="pic" style="background-image:url(/aim-maps/triad.cover.webp)"></i><span class="ic"></span><span class="nm">Haven</span><span class="n">5</span></button>
+        <button class="es-ml-band is-playlists" data-act="playlists"><i class="pic"></i><span class="ic is-drawn"></span><span class="nm">Playlists</span><span class="n">2</span></button>
+        <button class="es-ml-band is-create" data-act="create"><i class="pic"></i><span class="ic is-drawn"></span><span class="nm">Create</span></button>
+      </div>
+    </aside>
+    <div class="es-ml-stage"><div class="es-ml-plan"></div><div class="es-ml-foot"></div></div>
+  </div>
   <div class="hall-bottombar"></div>
 </div>
 `;

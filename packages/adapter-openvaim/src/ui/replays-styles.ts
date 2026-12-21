@@ -19,6 +19,9 @@ export const REPLAYS_CSS = minifyCss(`
     radial-gradient(ellipse 60% 50% at 0% 100%,rgba(111,116,255,.07),transparent 60%),
     linear-gradient(180deg,#0d1620,var(--vc-navy) 38%,#0b1219)}
 .vc-rp[hidden]{display:none}
+.vc-rp{container:vc-rp/inline-size}
+.vc-rp[data-embed]{top:var(--vc-rp-top,0px);left:var(--vc-rp-left,0px);width:var(--vc-rp-width,100vw);height:var(--vc-rp-height,100vh);right:auto;bottom:auto;
+  box-shadow:inset 1px 0 0 var(--vc-line)}
 .vc-rp[data-intro]{animation:vc-fade 200ms linear both}
 .vc-rp:not([data-intro]) .vc-anim{animation:none!important}
 
@@ -150,7 +153,16 @@ export const REPLAYS_CSS = minifyCss(`
 .vc-rp-empty .vc-btn{margin-top:8px}
 .vc-rp-empty{animation:vc-rise var(--vc-t-slow) var(--vc-ease) both}
 
-@media (max-width:1366px){.vc-rp-wrap{padding-inline:36px}.vc-rp-filters{margin-inline:-36px;padding-inline:36px}.vc-rp-title{font-size:64px}.vc-rp-stat{min-width:120px}.vc-rp-ghost{font-size:170px}}
+@container vc-rp (max-width:1366px){.vc-rp-wrap{padding-inline:36px}.vc-rp-filters{margin-inline:-36px;padding-inline:36px}.vc-rp-title{font-size:64px}.vc-rp-stat{min-width:120px}.vc-rp-ghost{font-size:170px}}
+@container vc-rp (max-width:1100px){
+  .vc-rp-wrap{padding:18px 26px 48px}.vc-rp-filters{margin:20px -26px 18px;padding:10px 26px;gap:8px 18px}
+  .vc-rp-head{flex-wrap:wrap;gap:18px}.vc-rp-back{margin-bottom:14px}.vc-rp-title{font-size:52px}.vc-rp-bar{width:300px;margin:14px 0 10px}
+  .vc-rp-stat{min-width:0;padding:12px 16px 10px}.vc-rp-stat-v{font-size:28px}.vc-rp-ghost{font-size:120px;right:20px}.vc-rp-stripes{right:26px}
+  .vc-rp-grid{grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+  .vc-rp-art{height:132px}.vc-rp-map{font-size:28px}.vc-rp-score{font-size:26px}.vc-rp-wm{font-size:84px}.vc-rp-card{contain-intrinsic-size:auto 204px}}
+@container vc-rp (max-width:640px){
+  .vc-rp-wrap{padding-inline:16px}.vc-rp-filters{margin-inline:-16px;padding-inline:16px}.vc-rp-title{font-size:42px}
+  .vc-rp-stats{width:100%}.vc-rp-stat{flex:1}.vc-rp-grid{grid-template-columns:1fr}.vc-rp-count{margin-left:0}}
 ${OFF} .vc-rp *,${OFF} .vc-rp *::before,${OFF} .vc-rp *::after{animation:none!important;transition:none!important}
 ${OFF} .vc-rp{animation:none!important}
 ${RM}{.vc-rp,.vc-rp *,.vc-rp *::before,.vc-rp *::after{animation:none!important;transition:none!important}}

@@ -17,7 +17,7 @@ import { readLook } from "./hooks/game-look.js";
 import { triggerUpdate, updaterInfo } from "./hooks/updater.js";
 import { applySkin } from "./hooks/skin.js";
 import { mountCollectionOverview } from "./hooks/collection-overview.js";
-import { mountReplaysTab, replaysTop, setReplaysActive, setReplaysCount } from "./hooks/replays-home.js";
+import { mountReplaysEntry, replaysArt, replaysStage, setReplaysActive, setReplaysSummary } from "./hooks/replays-home.js";
 import { createPanel, type PanelAction, type PanelView } from "./ui/panel-view.js";
 import { createReplays, type ReplaysView } from "./ui/replays-view.js";
 import { AdapterError } from "./errors.js";
@@ -117,25 +117,27 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     replays = createReplays(host, {
       onWatch(matchId) { sendLook(); post({ type: "watchMatch", matchId, over: screenRect() }); },
       onClose() { setReplaysActive(false); },
+      art: replaysArt,
     });
     if (matches) replays.setMatches(matches);
     return replays;
   }
 
-  /** Opens the Replays screen from its home tab: shows the last list at once and asks Coach for a fresh one. */
+  /** Opens the Replays screen over the lobby stage from its picker band: shows the last list at once and asks Coach for a fresh one. */
   function openReplays(): void {
     if (inRound()) return;
-    const view = ensureReplays();
-    if (!view || view.isOpen()) return;
+    const stage = replaysStage();
+    const view = stage && ensureReplays();
+    if (!stage || !view || view.isOpen()) return;
     panel?.hide();
-    view.show(replaysTop());
+    view.show(stage);
     setReplaysActive(true);
     post({ type: "replaysOpened" });
   }
 
   function setMatchList(list: MatchSummary[]): void {
     matches = list;
-    setReplaysCount(list.filter((m) => m.status === "ready" && m.unreviewed > 0).length);
+    setReplaysSummary(list.length, list.filter((m) => m.status === "ready" && m.unreviewed > 0).length, list[0]?.map ?? null);
     replays?.setMatches(list); // renders now only if the screen is open, else on the next open
   }
 
@@ -214,7 +216,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       const p = ensurePanel();
       if (p?.toggle()) { sendLook(); post({ type: "panelOpened" }); }
     });
-    mountReplaysTab(openReplays, () => replays?.hide());
+    mountReplaysEntry({ open: openReplays, leave: () => replays?.hide(), place: (rect) => replays?.place(rect) });
     watchPanelVisibility(() => { panel?.hide(); replays?.hide(); });
     disposers.push(mountCollectionOverview(() => !!matrix.skin?.ok));
     resumeStart((e) => log("warn", `playlist not started after the reload: ${errText(e)}`));
