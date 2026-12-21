@@ -159,4 +159,11 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (code, at_ms)
   );
   `,
+  /* v3 */ `
+  -- Bounded aim storage (aim-retention.ts): rounds outside the newest 500 / last 90 days are rolled up — targets
+  -- emptied, the per-round values the profile needs kept in summary. detail = the stored round still has targets.
+  ALTER TABLE aim_rounds ADD COLUMN detail BOOLEAN DEFAULT false;
+  ALTER TABLE aim_rounds ADD COLUMN summary JSON;
+  UPDATE aim_rounds SET detail = coalesce(json_array_length(round, '$.targets'), 0) > 0;
+  `,
 ];

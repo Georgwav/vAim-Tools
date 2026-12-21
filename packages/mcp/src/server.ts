@@ -37,7 +37,7 @@ const DESCRIPTIONS: Record<McpToolName, string> = {
     "'All my deaths': every death of a match (matchId from list_clips or analyze_replay) as an `AI · ` drill, in order, 2 rounds each, in the `AI · My deaths` playlist, started in openVaim. Returns the playlist id, the drill codes and whether it started.",
   get_training_results: "openVaim round results since a time (epoch ms), newest last. Use it to check progress after training.",
   get_aim_profile:
-    "Start here for trainer aim. The player's recent openVaim rounds (default the last 50): reaction, kill time, first-shot hits, overshoot/undershoot, flick straightness, miss distance, tracking, moving shots, each with a plain line and its trend vs the rounds before. weaknesses lists the worst 3, worst first, each with the drill template that trains it. rounds = 0 means no trainer rounds yet.",
+    "Start here for trainer aim. The player's recent openVaim rounds (default the last 50): reaction, kill time, time to target and to steady, corrections, flick speed, first-shot hits, rushed shots, overshoot/undershoot, flick straightness, miss distance, tracking (on target, lag, reacquire), moving shots and late-round accuracy drop, each with a plain line and its trend vs the rounds before. weaknesses lists the worst 3, worst first, each with the drill template that trains it. bias (null with too few detailed rounds) says where misses land and which flick direction overshoots most, as a plain line. rounds = 0 means no trainer rounds yet.",
 };
 
 /** Sent to Claude at connect: how to answer "get my data and build me a drill for what I have to fix in my aim". */
@@ -48,7 +48,7 @@ When they ask about their aim training in openVaim ("analyze my last aim trainin
 2. Take weaknesses[0] (if empty, the metric with trend "worse", else say their aim looks solid and suggest calibration_flicks).
 3. create_drill with its template (its id is the drill code) and params {"severity": 0.3-0.8, higher the further it is from the goal in its line}.
 4. create_playlist named after the weakness (e.g. "Overshoot fix") with steps [{code: that id, rounds: 3}], then start_playlist with its id.
-5. Answer in 2-3 short lines: what they miss (use the weakness line's number), which drill is now running, one cue to focus on. No tables, no metric names.
+5. Answer in 2-3 short lines: what they miss (use the weakness line's number), which drill is now running, one cue to focus on. If bias is set, work its line in (where misses land, which flick direction overshoots). If the weakness says to take breaks, say that instead of a cue. No tables, no metric names.
 
 When they ask what to fix in their aim from their VALORANT games, or for a drill and get_aim_profile has no rounds:
 1. get_profile_summary. If replays is 0 or there are no clips, call analyze_replay with path "latest".

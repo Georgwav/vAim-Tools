@@ -37,7 +37,7 @@ describe("aim telemetry: shapes", () => {
   });
 
   it("checks telemetry by hand: wrong version or shape → null, bad targets dropped, out-of-range values → null", () => {
-    expect(toTelemetry({ ...telemetry(), v: 2 })).toBeNull();
+    expect(toTelemetry({ ...telemetry(), v: 3 })).toBeNull();
     expect(toTelemetry({ ...telemetry(), shareCode: 5 })).toBeNull();
     const t = toTelemetry(telemetry({ movingShotRatio: 4, targets: [target(), target({ stop: "sideways" }), target({ shots: -1 }), "x", target({ straightness: 2 })] }))!;
     expect(t.movingShotRatio).toBeNull();
@@ -46,6 +46,24 @@ describe("aim telemetry: shapes", () => {
     const merged = AimRound.parse(toAimRound(record(), toTelemetry(telemetry())));
     expect(merged).toMatchObject({ source: "native", hits: 60, movingShotRatio: 0.1, undershootRatio: 0.5 });
     expect(merged.targets).toHaveLength(3);
+    expect(merged.targets[0]).not.toHaveProperty("flickDirDeg"); // v1 targets stay v1
+  });
+
+  it("passes the v2 detail through, checked: signed misses and lag kept, out-of-range values → null", () => {
+    const v2 = target({
+      flickDirDeg: 180, distanceM: 12.5, movingWhenSeen: true, peakSpeedDps: 420, onTargetMs: 210, settleMs: 330, corrections: 2,
+      missYawDeg: -0.6, missPitchDeg: 0.3, headHits: 1, rushedShots: 0,
+    });
+    const t = toTelemetry(telemetry({
+      v: 2, trackingLagMs: -35, trackingReacquireMs: 180, accuracyHalves: [0.8, 0.7],
+      targets: [v2, target({ flickDirDeg: 400, corrections: 1.5, movingWhenSeen: "yes", settleMs: -1, missYawDeg: "x" })],
+    }))!;
+    const r = AimRound.parse(toAimRound(record(), t));
+    expect(r).toMatchObject({ trackingLagMs: -35, trackingReacquireMs: 180, accuracyHalves: [0.8, 0.7] });
+    expect(r.targets[0]).toMatchObject({ flickDirDeg: 180, distanceM: 12.5, movingWhenSeen: true, peakSpeedDps: 420, onTargetMs: 210, settleMs: 330, corrections: 2, missYawDeg: -0.6, missPitchDeg: 0.3, headHits: 1, rushedShots: 0 });
+    expect(r.targets[1]).toMatchObject({ flickDirDeg: null, corrections: null, movingWhenSeen: null, settleMs: null, missYawDeg: null });
+    expect(toAimRound(record(), toTelemetry(telemetry({ accuracyHalves: [0.5] })))?.accuracyHalves).toBeNull();
+    expect(toTelemetry(telemetry({ v: 3 }))).toBeNull();
   });
 
   it("lists stored rounds for the backfill, oldest first, skipping deleted ones", () => {

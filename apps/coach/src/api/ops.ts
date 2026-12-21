@@ -293,7 +293,7 @@ export class Operations {
 
       get_training_results: async ({ since }) => db.listRoundResults(since, 500),
 
-      get_aim_profile: async ({ rounds }) => buildAimProfile(await db.listAimRounds(rounds), rounds),
+      get_aim_profile: async ({ rounds }) => buildAimProfile(await db.listAimProfileRounds(rounds), rounds),
     };
   }
 }

@@ -2,6 +2,9 @@
 //   { v: 1, shareCode: string|null, at: epoch ms, durationMs, shots, hits, headshots, kills, movingShotRatio,
 //     trackingOnTarget, trackingHead, targets: [{ spawnAngleDeg, reactionMs, firstHitMs, killMs, stop, stopErrDeg,
 //     straightness, shots, hits, missErrDeg, onTarget }] }   (ms / degrees / 0..1; null = not measured)
+// aim-detail-v2 (v 1 or 2) adds, all optional: round trackingLagMs (signed), trackingReacquireMs, accuracyHalves
+// [first, second]; target flickDirDeg (0 = right, 90 = up), distanceM, movingWhenSeen, peakSpeedDps, onTargetMs,
+// settleMs, corrections, missYawDeg/missPitchDeg (signed, + = right/above), headHits, rushedShots.
 // and then (or before) its round record with "aim-local-result" (round-history.ts). The record carries more than
 // round-history reads, as built by the game (xe() in its workshop-runs chunk): type, mapId, avgKillTime (ms, 0 = none),
 // firstShotHitRate and overshootRatio (percent, like accuracy), killed, total, headshots (kills on the head) and shots.
@@ -28,6 +31,8 @@ const obj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isA
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 /** Non-negative number, else null. */
 const nn = (v: unknown): number | null => (num(v) && v >= 0 ? v : null);
+/** Any finite number (signed), else null. */
+const fin = (v: unknown): number | null => (num(v) ? v : null);
 /** Non-negative integer, else null. */
 const int = (v: unknown): number | null => (num(v) && v >= 0 && Number.isInteger(v) ? v : null);
 /** A 0..1 share, else null. */
@@ -47,12 +52,19 @@ export interface Telemetry {
   movingShotRatio: number | null;
   trackingOnTarget: number | null;
   trackingHead: number | null;
+  trackingLagMs?: number | null;
+  trackingReacquireMs?: number | null;
+  accuracyHalves?: [number | null, number | null] | null;
   targets: AimTarget[];
 }
 
 // Field lists instead of object literals: the in-page bundle has a size budget.
 const TARGET_NN = ["spawnAngleDeg", "reactionMs", "firstHitMs", "killMs", "stopErrDeg", "missErrDeg"] as const;
 const TARGET_SHARE = ["straightness", "onTarget"] as const;
+// v2 fields: only copied when the engine sends them, so v1 targets stay as they were.
+const TARGET_NN2 = ["distanceM", "peakSpeedDps", "onTargetMs", "settleMs"] as const;
+const TARGET_INT2 = ["corrections", "headHits", "rushedShots"] as const;
+const TARGET_FIN2 = ["missYawDeg", "missPitchDeg"] as const;
 const ROUND_INT = ["shots", "hits", "headshots", "kills"] as const;
 const ROUND_SHARE = ["movingShotRatio", "trackingOnTarget", "trackingHead"] as const;
 
@@ -65,12 +77,18 @@ export function toTarget(raw: unknown): AimTarget | null {
   const t: Obj = { stop, shots, hits };
   for (const k of TARGET_NN) t[k] = nn(raw[k]);
   for (const k of TARGET_SHARE) t[k] = share(raw[k]);
+  const has = (k: string) => k in raw;
+  for (const k of TARGET_NN2) if (has(k)) t[k] = nn(raw[k]);
+  for (const k of TARGET_INT2) if (has(k)) t[k] = int(raw[k]);
+  for (const k of TARGET_FIN2) if (has(k)) t[k] = fin(raw[k]);
+  if (has("flickDirDeg")) { const d = raw.flickDirDeg; t.flickDirDeg = num(d) && d >= 0 && d <= 360 ? d : null; }
+  if (has("movingWhenSeen")) t.movingWhenSeen = typeof raw.movingWhenSeen === "boolean" ? raw.movingWhenSeen : null;
   return t as AimTarget;
 }
 
-/** The event detail as Telemetry, or null when it is not version 1 of the shape. Bad targets are dropped. */
+/** The event detail as Telemetry, or null when it is not version 1 or 2 of the shape. Bad targets are dropped. */
 export function toTelemetry(raw: unknown): Telemetry | null {
-  if (!obj(raw) || raw.v !== 1 || !num(raw.at)) return null;
+  if (!obj(raw) || (raw.v !== 1 && raw.v !== 2) || !num(raw.at)) return null;
   if (raw.shareCode !== null && typeof raw.shareCode !== "string") return null;
   const t: Obj = {
     shareCode: raw.shareCode,
@@ -80,6 +98,12 @@ export function toTelemetry(raw: unknown): Telemetry | null {
   };
   for (const k of ROUND_INT) t[k] = int(raw[k]);
   for (const k of ROUND_SHARE) t[k] = share(raw[k]);
+  if ("trackingLagMs" in raw) t.trackingLagMs = fin(raw.trackingLagMs);
+  if ("trackingReacquireMs" in raw) t.trackingReacquireMs = nn(raw.trackingReacquireMs);
+  if ("accuracyHalves" in raw) {
+    const h = raw.accuracyHalves;
+    t.accuracyHalves = Array.isArray(h) && h.length === 2 ? [share(h[0]), share(h[1])] : null;
+  }
   return t as unknown as Telemetry;
 }
 
@@ -112,6 +136,9 @@ export function toAimRound(raw: unknown, t: Telemetry | null = null): AimRound |
     movingShotRatio: t?.movingShotRatio ?? null,
     trackingOnTarget: t?.trackingOnTarget ?? null,
     trackingHead: t?.trackingHead ?? null,
+    ...(t?.trackingLagMs !== undefined && { trackingLagMs: t.trackingLagMs }),
+    ...(t?.trackingReacquireMs !== undefined && { trackingReacquireMs: t.trackingReacquireMs }),
+    ...(t?.accuracyHalves !== undefined && { accuracyHalves: t.accuracyHalves }),
     targets: t?.targets ?? [],
   };
 }

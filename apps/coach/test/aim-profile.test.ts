@@ -64,10 +64,38 @@ describe("buildAimProfile (pure)", () => {
       .toMatchObject({ metric: "tracking_on_target", template: "tracking" });
   });
 
+  it("v2 metrics: plain lines, direction of better, signed lag by size, fatigue only when large", () => {
+    const v2 = (i: number, o: Partial<AimTarget>, r: Partial<AimRound> = {}) => round(i, { targets: [target(o)], ...r });
+    const rounds = [
+      ...[0, 1].map((i) => v2(i, { peakSpeedDps: 300, settleMs: 500, onTargetMs: 280, corrections: 2, rushedShots: 1 }, { trackingLagMs: -60, trackingReacquireMs: 300, accuracyHalves: [0.8, 0.76] })),
+      ...[2, 3].map((i) => v2(i, { peakSpeedDps: 380, settleMs: 520, onTargetMs: 270, corrections: 1, rushedShots: 0 }, { trackingLagMs: 45, trackingReacquireMs: 240, accuracyHalves: [0.8, 0.78] })),
+    ];
+    const p = buildAimProfile(rounds);
+    const m = (name: string) => p.metrics.find((x) => x.metric === name);
+    expect(m("flick_speed")).toMatchObject({ value: 380, trend: "better", line: "Your flicks peak at 380°/s (was 300°/s)" });
+    expect(m("tracking_lag_ms")).toMatchObject({ value: 45, trend: "better", line: "Your crosshair runs 45 ms behind a moving target (was 60 ms ahead)" });
+    expect(m("settle_ms")?.line).toBe("Your crosshair is steady on a target after 520 ms (was 500 ms)");
+    expect(m("corrections")).toMatchObject({ value: 1, trend: "better", line: "You make 1.0 small corrections per target (was 2.0)" });
+    expect(m("rushed_shot_share")?.line).toBe("0% of your shots are fired before your crosshair is steady (was 50%)");
+    expect(m("on_target_ms")?.line).toBe("You get your crosshair on a target in 270 ms (was 280 ms)");
+    expect(m("tracking_reacquire_ms")?.line).toBe("You are back on a target 240 ms after it changes direction (was 300 ms)");
+    expect(m("fatigue_drop")).toMatchObject({ value: 0.02, line: "Your accuracy drops 2% in the second half of a round (was 4%)" });
+    // settle 520 ms vs 400 ms → micro_flick; a small fatigue drop is never a weakness
+    expect(p.weaknesses.find((w) => w.metric === "settle_ms")).toMatchObject({ template: "micro_flick", line: expect.stringContaining("aim for under 400 ms") });
+    expect(p.weaknesses.some((w) => w.metric === "fatigue_drop")).toBe(false);
+
+    const tired = buildAimProfile([0, 1, 2, 3].map((i) => round(i, { accuracyHalves: [0.8, 0.6], overshootRatio: 0.1 })));
+    expect(tired.weaknesses[0]).toMatchObject({ metric: "fatigue_drop", template: "hold_swing", line: "Your accuracy drops 20% in the second half of a round (was 20%); take short breaks and keep playlists short" });
+    const lagging = buildAimProfile([0, 1, 2].map((i) => round(i, { trackingLagMs: -90 })));
+    expect(lagging.weaknesses.find((w) => w.metric === "tracking_lag_ms")).toMatchObject({ template: "tracking", line: expect.stringContaining("90 ms ahead") });
+    const slow = buildAimProfile([0, 1, 2].map((i) => round(i, { targets: [target({ peakSpeedDps: 200, onTargetMs: 450 })] })));
+    expect(slow.weaknesses.map((w) => [w.metric, w.template])).toEqual(expect.arrayContaining([["flick_speed", "calibration_flicks"], ["on_target_ms", "calibration_flicks"]]));
+  });
+
   it("only the newest N rounds count; empty history is an empty profile", () => {
     const rounds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => round(i));
     expect(buildAimProfile(rounds, 5)).toMatchObject({ rounds: 5, firstAt: rounds[5]?.at });
-    expect(buildAimProfile([])).toEqual({ rounds: 0, detailed: 0, firstAt: null, lastAt: null, drills: [], metrics: [], weaknesses: [] });
+    expect(buildAimProfile([])).toEqual({ rounds: 0, detailed: 0, firstAt: null, lastAt: null, drills: [], metrics: [], weaknesses: [], bias: null });
     expect(metricLine("miss_err_deg", 1.42, null)).toBe("Your misses land 1.4° off the target");
   });
 });

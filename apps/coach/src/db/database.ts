@@ -25,6 +25,8 @@ import {
 } from "@vaim-coach/contracts";
 import { z } from "zod";
 import { MIGRATIONS } from "./schema.js";
+import { summarize, type ProfileRound, type RoundSummary } from "./aim-profile.js";
+import { compactRound, expandRound, PRUNE_EVERY, RETENTION, type RetentionLimits } from "./aim-retention.js";
 
 type Params = Record<string, DuckDBValue>;
 type Row = Record<string, unknown>;
@@ -197,7 +199,10 @@ export class CoachDb {
     const instance = await DuckDBInstance.create(path, readOnly ? { access_mode: "READ_ONLY" } : {});
     const conn = await instance.connect();
     const db = new CoachDb(instance, conn, readOnly, opts.now ?? Date.now);
-    if (!readOnly) await db.migrate();
+    if (!readOnly) {
+      await db.migrate();
+      await db.pruneAimRounds().catch(() => undefined); // retention at startup; a failure only skips it
+    }
     return db;
   }
 
@@ -672,32 +677,111 @@ export class CoachDb {
 
   // ── trainer aim (bridge → aimRound) ──────────────────────────────────────
 
-  /** Idempotent by (code, at); a "native" round upgrades a stored "record" one. Returns how many rows changed. */
+  /**
+   * Idempotent by (code, at); a "native" round upgrades a stored "record" one. Returns how many rows changed.
+   * Stored compact (aim-retention.ts); retention runs every PRUNE_EVERY stored rounds.
+   */
   async insertAimRounds(rounds: AimRound[]): Promise<number> {
     const parsed = rounds.map((r) => AimRound.parse(r));
-    return this.write(async (t) => {
+    const n = await this.write(async (t) => {
       let n = 0;
+      // One lookup for the whole batch (by time range), then multi-row upserts of the changed rounds.
+      const ats = parsed.map((r) => r.at);
+      const known = new Map<string, unknown>();
+      if (parsed.length) {
+        const rows = await t.all("SELECT code, at_ms, source FROM aim_rounds WHERE at_ms BETWEEN $lo AND $hi", { lo: Math.min(...ats), hi: Math.max(...ats) });
+        for (const row of rows) known.set(`${String(row["code"])}\u0000${num(row["at_ms"])}`, row["source"]);
+      }
+      const fresh: AimRound[] = [];
       for (const r of parsed) {
-        const hit = await t.all("SELECT source FROM aim_rounds WHERE code = $c AND at_ms = $at", { c: r.code, at: r.at });
-        if (hit.length && (hit[0]?.["source"] === "native" || r.source === "record")) continue;
-        await t.run(
-          `INSERT INTO aim_rounds VALUES ($c, $at, $src, $round)
-           ON CONFLICT (code, at_ms) DO UPDATE SET source = excluded.source, round = excluded.round`,
-          { c: r.code, at: r.at, src: r.source, round: JSON.stringify(r) },
-        );
+        const key = `${r.code}\u0000${r.at}`;
+        const src = known.get(key);
+        if (src !== undefined && (src === "native" || r.source === "record")) continue;
+        known.set(key, r.source);
+        const dup = fresh.findIndex((x) => x.code === r.code && x.at === r.at); // same key twice in one batch: last wins
+        if (dup >= 0) fresh.splice(dup, 1);
+        fresh.push(r);
         n++;
       }
+      for (let i = 0; i < fresh.length; i += 100) {
+        const chunk = fresh.slice(i, i + 100);
+        const params: Params = {};
+        const values = chunk.map((r, j) => {
+          Object.assign(params, { [`c${j}`]: r.code, [`a${j}`]: r.at, [`s${j}`]: r.source, [`r${j}`]: compactRound(r), [`d${j}`]: r.targets.length > 0 });
+          return `($c${j}, $a${j}, $s${j}, $r${j}, $d${j}, NULL)`;
+        });
+        await t.run(
+          `INSERT INTO aim_rounds VALUES ${values.join(", ")}
+           ON CONFLICT (code, at_ms) DO UPDATE SET source = excluded.source, round = excluded.round, detail = excluded.detail, summary = NULL`,
+          params,
+        );
+      }
       return n;
+    });
+    this.aimSincePrune += n;
+    if (this.aimSincePrune >= PRUNE_EVERY) {
+      this.aimSincePrune = 0;
+      await this.pruneAimRounds().catch(() => undefined); // storage housekeeping never fails an insert
+    }
+    return n;
+  }
+  private aimSincePrune = 0;
+
+  /**
+   * Keeps aim storage bounded: rounds outside the newest `keepDetailed` or older than `maxAgeMs` are rolled up
+   * (targets emptied, RoundSummary stored), and only the newest `maxRounds` are kept. Returns what it did.
+   */
+  pruneAimRounds(limits: RetentionLimits = RETENTION): Promise<{ rolledUp: number; deleted: number }> {
+    return this.write(async (t) => {
+      const has = await t.all("SELECT count(*) AS n FROM information_schema.tables WHERE table_name = 'aim_rounds'");
+      if (num(has[0]?.["n"]) === 0) return { rolledUp: 0, deleted: 0 };
+      const ranked = `SELECT code, at_ms, detail, row_number() OVER (ORDER BY at_ms DESC, code) AS rn FROM aim_rounds`;
+      const del = await t.all(`SELECT count(*) AS n FROM (${ranked}) WHERE rn > $max`, { max: limits.maxRounds });
+      const deleted = num(del[0]?.["n"]);
+      if (deleted) {
+        await t.run(
+          `DELETE FROM aim_rounds a USING (${ranked}) r WHERE a.code = r.code AND a.at_ms = r.at_ms AND r.rn > $max`,
+          { max: limits.maxRounds },
+        );
+      }
+      const old = await t.all(
+        `SELECT a.code, a.at_ms, a.round FROM aim_rounds a JOIN (${ranked}) r USING (code, at_ms)
+         WHERE a.detail AND (r.rn > $keep OR a.at_ms < $cutoff)`,
+        { keep: limits.keepDetailed, cutoff: this.now() - limits.maxAgeMs },
+      );
+      for (const row of old) {
+        const r = expandRound(json(row["round"]));
+        await t.run("UPDATE aim_rounds SET round = $round, detail = false, summary = $sum WHERE code = $c AND at_ms = $at", {
+          c: String(row["code"]), at: num(row["at_ms"]), round: compactRound({ ...r, targets: [] }), sum: JSON.stringify(summarize(r)),
+        });
+      }
+      return { rolledUp: old.length, deleted };
     });
   }
 
   /** The newest `limit` aim rounds, oldest first. [] on a database from before aim rounds (read-only fallback). */
-  listAimRounds(limit: number): Promise<AimRound[]> {
+  async listAimRounds(limit: number): Promise<AimRound[]> {
+    return (await this.listAimProfileRounds(limit)).map((x) => x.round);
+  }
+
+  /** Like listAimRounds, with the stored summary of rolled-up rounds (what buildAimProfile reads). */
+  listAimProfileRounds(limit: number): Promise<ProfileRound[]> {
     return this.read(async (t) => {
-      const has = await t.all("SELECT count(*) AS n FROM information_schema.tables WHERE table_name = 'aim_rounds'");
-      if (num(has[0]?.["n"]) === 0) return [];
-      const rows = await t.all("SELECT round FROM aim_rounds ORDER BY at_ms DESC, code LIMIT $lim", { lim: limit });
-      return rows.map((r) => AimRound.parse(json(r["round"]))).reverse();
+      const cols = await t.all("SELECT column_name AS c FROM information_schema.columns WHERE table_name = 'aim_rounds'");
+      if (!cols.length) return [];
+      const hasSummary = cols.some((c) => c["c"] === "summary"); // a read-only DB may predate v3
+      const rows = await t.all(`SELECT round, ${hasSummary ? "summary" : "NULL AS summary"} FROM aim_rounds ORDER BY at_ms DESC, code LIMIT $lim`, { lim: limit });
+      return rows.map((r) => ({ round: expandRound(json(r["round"])), summary: r["summary"] == null ? null : (json(r["summary"]) as RoundSummary) })).reverse();
+    });
+  }
+
+  /** Rows and stored bytes of aim rounds (round + summary JSON), for tests and diagnostics. */
+  aimStorage(): Promise<{ rounds: number; detailed: number; bytes: number }> {
+    return this.read(async (t) => {
+      const rows = await t.all(
+        "SELECT count(*) AS n, count(*) FILTER (WHERE detail) AS d, coalesce(sum(strlen(round::VARCHAR) + coalesce(strlen(summary::VARCHAR), 0)), 0) AS b FROM aim_rounds",
+      );
+      return { rounds: num(rows[0]?.["n"]), detailed: num(rows[0]?.["d"]), bytes: num(rows[0]?.["b"]) };
     });
   }
 
