@@ -474,7 +474,7 @@ export function createReplays(host: HTMLElement, handlers: ReplaysHandlers): Rep
     element: root,
     setMatches(list) {
       const wasLoading = rows === null || rows.length === 0;
-      rows = list.slice(0, 200).map(toRow);
+      rows = list.slice(0, 500).map(toRow);
       dirty = true;
       if (root.hidden) return; // built on the next open: nothing renders while the screen is closed (or in a round)
       build();
