@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CHEVRON, COLOR, CONTROLS_CSS, DECOR_CSS, DECOR_KEYFRAMES, DECOR_MOTION_CSS, KEYFRAMES, KIT_CSS, MOTION_CSS, NOTCH, NOTCH_EDGE, THEME_CSS, THEME_FULL_CSS, TOKENS_CSS,
-  WIPE, choreograph, cueOf, minifyCss,
+  WIPE, FX_CSS, FX_KEYFRAMES, choreograph, cueOf, minifyCss,
 } from "../src/index.js";
 import { FONTS_CSS } from "../src/fonts.js";
 
@@ -30,7 +30,8 @@ describe("ui-theme", () => {
     // (wipe + edge + sweep, brackets, stripe edge, gold tip, press flash, host guard) added ~5 KB; one small static sheet.
     // v3 furniture (bar bevel / index ticks / sheen bands, secondary tick + bevel, ghost brackets, paper EQUIP, tab glow +
     // index, seg foot, toggle hatch, chip marker, slot dash, card ticks) added ~3 KB; --vc-ne is shared, not repeated.
-    expect(THEME_CSS.length).toBeLessThan(34_500);
+    // Motion v1 button upgrade (split bracket frame with corner squares, wider coral band, frame pull-in) ~0.6 KB.
+    expect(THEME_CSS.length).toBeLessThan(35_000);
   });
 
   it("ships the lobby-load button family and keeps the old class names", () => {
@@ -110,8 +111,27 @@ describe("ui-theme", () => {
     expect(TOKENS_CSS).toContain("--vc-display:");
     expect(TOKENS_CSS).toContain("--vc-accent:");
     expect(TOKENS_CSS).toContain("--vc-font-cond:");
-    // decor ≈ 16 KB + surfaces / form controls (CONTROLS_CSS) ≈ 13.5 KB on top of THEME_CSS.
-    expect(THEME_FULL_CSS.length).toBeLessThan(64_500);
+    // decor ≈ 16 KB + surfaces / form controls (CONTROLS_CSS) ≈ 13.5 KB + sting primitives (FX_CSS) ≈ 8 KB on top of THEME_CSS.
+    expect(THEME_FULL_CSS.length).toBeLessThan(73_500);
+  });
+  it("ships the motion-v1 sting primitives in THEME_FULL_CSS only: compositor-only, one-shot, with motion fallbacks", () => {
+    for (const k of FX_KEYFRAMES) expect(FX_CSS).toContain(`@keyframes ${k}{`);
+    const bodies = [...FX_CSS.matchAll(/@keyframes [\w-]+\{(.*)\}\n/g)].map((m) => m[1] ?? "");
+    expect(bodies.length).toBe(FX_KEYFRAMES.length);
+    for (const b of bodies) for (const prop of b.matchAll(/([a-z-]+):/g)) expect(["opacity", "transform", "clip-path"]).toContain(prop[1]);
+    for (const c of [".vc-glitch-in{", ".vc-glitch-gx::before{", ".vc-mask-word{", ".vc-hud::before", ".vc-dash-mark{"]) expect(FX_CSS).toContain(c);
+    const entries = [...FX_CSS.matchAll(/animation:(vc-[\w-]+) [^;}]*/g)].map((m) => m[0]);
+    expect(entries.length).toBeGreaterThan(6);
+    for (const e of entries) {
+      expect(e).not.toContain("infinite");
+      expect(e).toMatch(/(backwards|both)(!important)?$/);
+    }
+    expect(FX_CSS).toContain("html[data-vc-motion=off]");
+    expect(FX_CSS).toContain("html[data-vc-motion=reduced]");
+    expect(FX_CSS).toContain("prefers-reduced-motion:reduce");
+    expect(FX_CSS).not.toMatch(/:is\([^(){}]*::/);
+    expect(THEME_CSS).not.toContain("vc-glitch");
+    expect(THEME_FULL_CSS).toContain(minifyCss(".vc-glitch-in{"));
   });
   it("ships the surfaces and form controls, one-shot and compositor-only", () => {
     for (const c of [".vc-field{", ".vc-input{", ".vc-range{", ".vc-check{", ".vc-list{", ".vc-row{", ".vc-tile{", ".vc-scrim{", ".vc-modal{", ".vc-toast{",

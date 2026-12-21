@@ -48,6 +48,8 @@ export const SLOT_EDGE = [
   LINE("0 0", "100% 1px"), LINE("0 0", `1px calc(100% - ${C})`), LINE("100% 0", `1px calc(100% - ${C})`),
   DIAG("to top right", "0 100%", `50.5% ${C}`, ".6px"), DIAG("to bottom right", "100% 100%", `50.5% ${C}`, ".6px"),
 ].join(",");
+/** 3px squares on all four corners (the CTA frame's nodes). */
+const SQ4 = ["0 0", "100% 0", "0 100%", "100% 100%"].map((p) => `linear-gradient(var(--vc-edge) 0 0) ${p}/3px 3px no-repeat`).join(",");
 /** Corner brackets (top-left + bottom-right) used by the CTA frame. */
 const BRACKETS = (s: number) => [LINE("0 0", `${s}px 1px`), LINE("0 0", `1px ${s}px`), LINE("100% 100%", `${s}px 1px`), LINE("100% 100%", `1px ${s}px`),
   LINE("100% 0", `${s}px 1px`), LINE("100% 0", `1px ${s}px`), LINE("0 100%", `${s}px 1px`), LINE("0 100%", `1px ${s}px`)].join(",");
@@ -61,12 +63,14 @@ const T = (...p: string[]) => `transition:${p.map((x) => `${x} var(--vc-t) var(-
 /** Brackets on the two square corners of a notched box (top-right, bottom-left), in --vc-bk. */
 const BK2 = (s: number) => [["100% 0", `${s}px 1px`], ["100% 0", `1px ${s}px`], ["0 100%", `${s}px 1px`], ["0 100%", `1px ${s}px`]]
   .map(([p, z]) => `linear-gradient(var(--vc-bk) 0 0) ${p}/${z} no-repeat`).join(",");
+/** 3px corner squares on the two square corners (top-right, bottom-left), in --vc-bk: the split frame's nodes. */
+const SQ2 = "linear-gradient(var(--vc-bk) 0 0) 100% 0/3px 3px no-repeat,linear-gradient(var(--vc-bk) 0 0) 0 100%/3px 3px no-repeat";
 /**
  * The hover wipe of a box that is 56px wider than its button and slides in from the left (transform only): paper fill
  * (--vc-wipe), a slanted coral edge (--vc-wipe-edge) and a light sweep riding just ahead of it, past the right edge.
  */
-export const WIPE = "linear-gradient(105deg,var(--vc-wipe,var(--vc-paper)) calc(100% - 50px),var(--vc-wipe-edge,var(--vc-coral)) 0 calc(100% - 43px),"
-  + "transparent 0 calc(100% - 36px),rgba(255,255,255,.3) 0 calc(100% - 22px),transparent 0)";
+export const WIPE = "linear-gradient(112deg,var(--vc-wipe,var(--vc-paper)) calc(100% - 52px),var(--vc-wipe-edge,var(--vc-coral)) 0 calc(100% - 38px),"
+  + "transparent 0 calc(100% - 34px),var(--vc-wipe-edge,var(--vc-coral)) 0 calc(100% - 31px),transparent 0 calc(100% - 26px),rgba(255,255,255,.3) 0 calc(100% - 14px),transparent 0)";
 /** Static furniture of the coral bars (CTA, primary): inner bevel line, darker foot, three index ticks on the left, a
  * double sheen band toward the right end. Painted over --vc-bar in one background (no extra elements). */
 const BAR_DECO = "linear-gradient(rgba(255,255,255,.5) 0 0) 6px 3px/calc(100% - 12px) 1px no-repeat,linear-gradient(rgba(60,0,10,.28) 0 0) 0 100%/100% 3px no-repeat,"
@@ -98,24 +102,24 @@ export const KIT_CSS = `
 
 /* ---------- secondary .vc-btn */
 :is(.vc-btn,.vc-seg,.vc-toggle,.vc-input,.vc-tile){--vc-ne:${NOTCH_EDGE}}
-.vc-btn{--vc-edge:var(--vc-line-2);--vc-wipe:var(--vc-paper);--vc-wipe-edge:var(--vc-coral);--vc-bk:var(--vc-navy);position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:34px;padding:0 18px;border:0;cursor:pointer;
+.vc-btn{--vc-edge:var(--vc-line-2);--vc-wipe:var(--vc-paper);--vc-wipe-edge:var(--vc-coral);--vc-bk:rgba(236,232,225,.55);position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:34px;padding:0 18px;border:0;cursor:pointer;
  ${CAPS};color:var(--vc-paper);background:var(--vc-ne),${BTN_DECO};clip-path:${NOTCH};--vc-tr:translate var(--vc-t) var(--vc-ease),scale 90ms var(--vc-ease),color var(--vc-t-fast) linear}
 .vc-btn::before{content:"";position:absolute;top:0;bottom:0;left:0;width:calc(100% + 56px);z-index:-1;pointer-events:none;transform:translate3d(-100%,0,0);transition:transform 420ms var(--vc-ease);
  background:var(--vc-wipe-x,none) 0 0/calc(100% - 50px) 100% no-repeat,${WIPE}}
-.vc-btn::after{content:"";position:absolute;inset:4px;pointer-events:none;opacity:0;scale:1.25 1.6;background:${BK2(7)};${T("opacity", "scale")}}
-.vc-btn:hover{color:var(--vc-navy)}
+.vc-btn::after{content:"";position:absolute;inset:5px;pointer-events:none;opacity:.6;scale:1.05 1.2;background:${SQ2},${BK2(7)};${T("opacity", "scale")}}
+.vc-btn:hover{color:var(--vc-navy);--vc-bk:var(--vc-bk-h,var(--vc-navy))}
 .vc-btn:hover::before{transform:none}
 .vc-btn:hover::after{opacity:1;scale:1}
 .vc-btn:hover .vc-chev{translate:4px 0}
 .vc-btn:active{scale:.96}
 .vc-btn:active::before{--vc-wipe:#fff;transition-duration:0s}
-.vc-btn:active::after{scale:.9}
+.vc-btn:active::after{scale:.9 .78}
 .vc-btn:focus-visible{--vc-edge:var(--vc-gold);--vc-bk:var(--vc-gold)}
 .vc-btn:focus-visible::after{opacity:1;scale:1}
 .vc-btn.vc-in{${IN("vc-notch-in", 420)}}
 .vc-btn-ghost{--vc-n:0px;--vc-edge:rgba(236,232,225,.4);background:${BRACKETS(6)},repeating-linear-gradient(90deg,var(--vc-line-2) 0 3px,transparent 3px 6px) 0 100%/100% 1px no-repeat,linear-gradient(var(--vc-line) 0 0) 0 0/100% 1px no-repeat}
 .vc-btn-sm{min-height:28px;padding:0 12px;font-size:11px}
-.vc-btn-sm::after{inset:3px;background:${BK2(5)}}
+.vc-btn-sm::after{inset:3px;background:${SQ2},${BK2(5)}}
 .vc-btn-wide{width:100%;min-height:42px;font-size:14px;letter-spacing:.16em}
 :is(.vc-btn,.vc-cta,.vc-tab,.vc-seg>button,.vc-toggle,.vc-icon-btn,.vc-slot,.vc-btn-text):is([disabled],[aria-disabled=true]){opacity:.42;pointer-events:none;filter:grayscale(1)}
 .vc-btn:is([disabled],[aria-disabled=true]){background:var(--vc-ne),${HATCH}}
@@ -124,7 +128,7 @@ export const KIT_CSS = `
 :is(.vc-cta,.vc-btn-primary){--vc-edge:rgba(236,232,225,.55);--vc-bar:var(--vc-coral);position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:10px;
  min-height:34px;padding:0 20px;border:0;cursor:pointer;overflow:visible;clip-path:none;background:transparent;color:#fff;${CAPS};--vc-tr:translate var(--vc-t) var(--vc-ease),scale 90ms var(--vc-ease)}
 :is(.vc-cta,.vc-btn-primary)::before{content:"";position:absolute;inset:0;width:auto;z-index:-1;transform:none;transform-origin:left top;background:${BAR_DECO};background-color:var(--vc-bar);clip-path:polygon(var(--vc-bn,0px) 0,100% 0,100% calc(100% - var(--vc-bn,0px)),calc(100% - var(--vc-bn,0px)) 100%,0 100%,0 var(--vc-bn,0px));transition:background-color var(--vc-t-fast) linear}
-:is(.vc-cta,.vc-btn-primary)::after{content:"";position:absolute;inset:-5px;pointer-events:none;background:${BRACKETS(7)},${LINE("0 0", "100% 1px")},${LINE("0 100%", "100% 1px")},
+:is(.vc-cta,.vc-btn-primary)::after{content:"";position:absolute;inset:-5px;pointer-events:none;background:${SQ4},${BRACKETS(7)},${LINE("0 0", "calc(50% - 16px) 1px")},${LINE("100% 0", "calc(50% - 16px) 1px")},${LINE("0 100%", "calc(50% - 16px) 1px")},${LINE("100% 100%", "calc(50% - 16px) 1px")},
  repeating-linear-gradient(90deg,var(--vc-edge) 0 1px,transparent 1px 6px) 50% calc(100% - 1px)/34% 4px no-repeat,linear-gradient(var(--vc-coral) 0 0) 0 50%/2px 12px no-repeat,linear-gradient(var(--vc-coral) 0 0) 100% 50%/2px 12px no-repeat;opacity:.55;scale:1;${T("opacity", "scale")}}
 .vc-btn-primary{--vc-bn:6px;padding-left:30px}
 .vc-btn-primary::after{inset:3px;opacity:0;--vc-edge:rgba(255,255,255,.75);scale:1.12 1.4;background:${BRACKETS(6)}}
@@ -138,6 +142,7 @@ export const KIT_CSS = `
 :is(.vc-cta,.vc-btn-primary):hover>:first-child::after{animation:vc-sheen 760ms var(--vc-ease) 1}
 :is(.vc-cta,.vc-btn-primary):hover .vc-chev{translate:5px 0}
 :is(.vc-cta,.vc-btn-primary):active{scale:.97 .94}
+:is(.vc-cta,.vc-btn-primary):active::after{scale:.97 .84;opacity:1}
 :is(.vc-cta,.vc-btn-primary):active>:first-child::after{animation:none;clip-path:none;background:rgba(255,255,255,.32)}
 :is(.vc-cta,.vc-btn-primary):focus-visible::after{opacity:1;--vc-edge:var(--vc-gold);scale:1}
 :is(.vc-cta,.vc-btn-primary):is([disabled],[aria-disabled=true]){--vc-bar:#2a3542;color:var(--vc-paper-dim)}
@@ -165,7 +170,7 @@ export const KIT_CSS = `
 .vc-btn-text.vc-in{${IN("vc-from-left", 360)}}
 
 /* ---------- danger */
-.vc-btn-danger{--vc-edge:rgba(255,70,85,.6);--vc-wipe:var(--vc-coral);--vc-wipe-edge:#fff;--vc-bk:#fff;--vc-wipe-x:repeating-linear-gradient(-55deg,rgba(255,255,255,.14) 0 3px,transparent 3px 9px);color:var(--vc-coral);background:var(--vc-ne),repeating-linear-gradient(-55deg,rgba(255,70,85,.22) 0 2px,transparent 2px 6px) 100% 0/30% 100% no-repeat,rgba(255,70,85,.06)}
+.vc-btn-danger{--vc-edge:rgba(255,70,85,.6);--vc-wipe:var(--vc-coral);--vc-wipe-edge:#fff;--vc-bk:#fff;--vc-bk-h:#fff;--vc-wipe-x:repeating-linear-gradient(-55deg,rgba(255,255,255,.14) 0 3px,transparent 3px 9px);color:var(--vc-coral);background:var(--vc-ne),repeating-linear-gradient(-55deg,rgba(255,70,85,.22) 0 2px,transparent 2px 6px) 100% 0/30% 100% no-repeat,rgba(255,70,85,.06)}
 .vc-btn-danger:hover{color:#fff}
 .vc-btn-danger:active{color:var(--vc-coral)}
 
