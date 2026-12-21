@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRIDGE_PROTOCOL, CoachToPage, MatchSummary, PageToCoach } from "@vaim-coach/contracts";
 import { createRuntime, type Runtime } from "../src/runtime.js";
-import { ensureTab, HOME_TABS, replaysHome } from "../src/hooks/replays-home.js";
+import { ensureRow, mapArtUrl, mapCodename, REPLAYS_ACT, replaysArt, replaysHome } from "../src/hooks/replays-home.js";
 import { createReplays, EMPTY_TEXT, relTime, REPLAYS_INTRO_MS, STAGGER_CAP, type ReplaysView } from "../src/ui/replays-view.js";
 import { REPLAYS_STYLE_ID } from "../src/ui/replays-styles.js";
 import { THEME_STYLE_ID } from "../src/theme.js";
@@ -75,6 +75,36 @@ describe("replays view", () => {
     img.dispatchEvent(new Event("error"));
     expect(b!.querySelector("img")).toBeNull(); // falls back to the tile
     expect(view.element.querySelector(".vc-rp-sub")!.textContent).toBe("2 matches · 3 new mistakes");
+  });
+
+  it("tries the injected map art in order, then the match's own art, then the tile", () => {
+    view.destroy();
+    view = createReplays(document.body, { onWatch: () => {}, onClose: () => {}, art: (m) => (m === "Bind" ? ["/big/bind.webp", "/small/bind.webp"] : []) });
+    view.show();
+    view.setMatches([match(1), match(2)]); // Bind with mapImage, Haven without
+    const [bind, haven] = view.element.querySelectorAll<HTMLElement>(".vc-rp-card");
+    const img = bind!.querySelector("img")!;
+    expect(img.getAttribute("src")).toBe("/big/bind.webp");
+    img.dispatchEvent(new Event("error"));
+    expect(img.getAttribute("src")).toBe("/small/bind.webp");
+    img.dispatchEvent(new Event("error"));
+    expect(img.getAttribute("src")).toBe("https://img.test/map1.png");
+    img.dispatchEvent(new Event("error"));
+    expect(bind!.querySelector("img")).toBeNull();
+    expect(haven!.querySelector("img")).toBeNull();
+    expect(haven!.querySelector(".vc-rp-wm")!.textContent).toBe("Haven");
+  });
+
+  it("embeds over a rect and follows it", () => {
+    view.show({ top: 60, left: 300, width: 900, height: 640 });
+    const el = view.element;
+    expect(el.dataset.embed).toBe("");
+    expect([el.style.getPropertyValue("--vc-rp-left"), el.style.getPropertyValue("--vc-rp-width"), el.style.getPropertyValue("--vc-rp-height")]).toEqual(["300px", "900px", "640px"]);
+    view.place({ top: 60, left: 280, width: 1000.4, height: 700 });
+    expect(el.style.getPropertyValue("--vc-rp-width")).toBe("1000px");
+    view.hide();
+    view.show(40);
+    expect(el.dataset.embed).toBeUndefined();
   });
 
   it("drops non-https art", () => {
@@ -184,54 +214,137 @@ describe("replays view", () => {
   });
 });
 
-describe("Replays tab and screen in the runtime", () => {
+describe("openVaim map art", () => {
+  beforeEach(() => installGame());
+
+  it("maps display names, codenames and replay paths to openVaim's codenames", () => {
+    expect(["Haven", "triad", "/Game/Maps/Triad/Triad", "Bind", "Lotus", "Abyss", "Corrode", "Summit", "Breeze", "The Range"].map(mapCodename))
+      .toEqual(["triad", "triad", "triad", "duality", "jam", "infinity", "rook", "plummet", "foxtrot", "range"]);
+    expect(mapCodename("Kasbah")).toBeNull();
+    expect(mapCodename(null)).toBeNull();
+  });
+
+  it("lists covers biggest first, the small one alone where there is no big one, none for an unknown map", () => {
+    expect(mapArtUrl("Split")).toEqual(["/local/loading/maps/bonsai.cover.webp", "/aim-maps/bonsai.cover.webp"]);
+    expect(mapArtUrl("Abyss")).toEqual(["/aim-maps/infinity.cover.webp"]);
+    expect(mapArtUrl("Kasbah")).toEqual([]);
+  });
+
+  it("puts the art the map picker shows first", () => {
+    expect(replaysArt("Ascent")[0]).toBe("/aim-maps/ascent.cover.webp");
+    expect(replaysArt("Ascent")).toHaveLength(2); // no duplicate
+    expect(replaysArt("Haven")).toEqual(["/aim-maps/triad.cover.webp", "/local/loading/maps/triad.cover.webp"]); // band found by its data-val
+  });
+});
+
+describe("Replays band and screen in the runtime", () => {
   const sent: PageToCoach[] = [];
   let rt: Runtime | undefined;
+  let gameActs: string[] = [];
   const send = (json: string) => { sent.push(PageToCoach.parse(JSON.parse(json))); return true; };
   const flushAsync = () => new Promise((r) => setTimeout(r, 0));
-  const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
   const msg = (type: string, extra: Record<string, unknown> = {}, id = `c-${type}`) => CoachToPage.parse({ ...extra, v: BRIDGE_PROTOCOL, id, type });
   const setLock = (on: boolean) => {
     Object.defineProperty(document, "pointerLockElement", { configurable: true, get: () => (on ? document.body : null) });
     document.dispatchEvent(new Event("pointerlockchange"));
   };
-  const tab = () => document.querySelector<HTMLButtonElement>(`${HOME_TABS} .vc-replays-tab`);
+  const fan = () => document.querySelector<HTMLElement>(".es-ml-fan")!;
+  const tab = () => document.querySelector<HTMLButtonElement>(".es-ml-fan > .es-ml-band.is-replays");
   const screen = () => document.querySelector<HTMLElement>(".vc-rp");
+  const band = (val: string) => document.querySelector<HTMLButtonElement>(`.es-ml-fan [data-val="${val}"]`)!;
 
   beforeEach(async () => {
     rt?.dispose();
     sent.length = 0;
     setLock(false);
     installGame();
+    // openVaim's one delegated lobby listener
+    gameActs = [];
+    document.querySelector(".es-ml")!.addEventListener("click", (e) => {
+      const b = (e.target as Element).closest<HTMLElement>("button[data-act]");
+      if (b) gameActs.push(`${b.dataset.act}:${b.dataset.val ?? ""}`);
+    });
     rt = createRuntime({ send });
     await flushAsync();
   });
 
-  it("mounts a Replays tab after the game's own tabs, once, and re-mounts it after a re-render", async () => {
-    expect(tab()).not.toBeNull();
-    expect(tab()!.classList.contains("hall-tab")).toBe(true);
-    expect(document.querySelector(HOME_TABS)!.lastElementChild).toBe(tab());
-    ensureTab();
-    expect(document.querySelectorAll(".vc-replays-tab")).toHaveLength(1);
-    expect(replaysHome.probe()).toMatchObject({ ok: true, detail: "Replays tab in the home tabs" });
-    document.querySelector(".hall-topnav")!.replaceChildren(Object.assign(document.createElement("nav"), { className: "hall-tabs" }));
+  it("puts a native picker band above Playlists, once, and back after the picker rebuilds", async () => {
+    const row = tab()!;
+    expect(row).not.toBeNull();
+    expect(row.nextElementSibling!.classList.contains("is-playlists")).toBe(true);
+    expect(row.dataset.act).toBe(REPLAYS_ACT);
+    expect(row.dataset.act).not.toBe("map");
+    expect([...row.children].map((c) => c.className)).toEqual(["pic", "ic is-drawn", "nm", "n"]);
+    expect(row.querySelector(".nm")!.textContent).toBe("Replays");
+    ensureRow();
+    expect(document.querySelectorAll(".is-replays")).toHaveLength(1);
+    expect(replaysHome.probe()).toMatchObject({ ok: true, detail: "Replays band in the map picker" });
+    // openVaim repaints the picker: same fan, new children
+    const kids = [...fan().children].filter((c) => !c.classList.contains("is-replays")).map((c) => c.cloneNode(true));
+    fan().replaceChildren(...kids);
     await flushAsync();
-    await frame();
-    expect(tab()).not.toBeNull();
+    expect(tab()!.nextElementSibling!.classList.contains("is-playlists")).toBe(true);
+    // without Playlists it goes above Create
+    fan().querySelector(".is-playlists")!.remove();
+    fan().replaceChildren(...[...fan().children].filter((c) => !c.classList.contains("is-replays")));
+    await flushAsync();
+    expect(tab()!.nextElementSibling!.classList.contains("is-create")).toBe(true);
   });
 
-  it("opens on click: posts replaysOpened, shows the last matchList, renders a new one, and acks it", async () => {
+  it("probes on the lobby even while the picker is closed, and fails off the lobby", () => {
+    fan().remove();
+    expect(replaysHome.probe().ok).toBe(true);
+    document.querySelector(".es-ml")!.remove();
+    expect(replaysHome.probe().ok).toBe(false);
+  });
+
+  it("shows the match count, new mistakes and the newest map's art on the band", async () => {
     await rt!.receive(msg("matchList", { matches: LIST }));
     expect(sent.find((m) => m.type === "ack" && m.id === "c-matchList")).toMatchObject({ ok: true });
-    expect(tab()!.querySelector(".vc-rt-n")!.textContent).toBe("1");
+    expect(tab()!.querySelector(".n")!.textContent).toBe("1 new");
+    expect(tab()!.querySelector<HTMLElement>(".pic")!.style.backgroundImage).toContain("/aim-maps/ascent.cover.webp");
+    await rt!.receive(msg("matchList", { matches: [match(1)] }, "c-2"));
+    expect(tab()!.querySelector(".n")!.textContent).toBe("1");
+  });
+
+  it("opens embedded over the lobby stage on click, posts replaysOpened, leaves openVaim's listener alone", async () => {
+    await rt!.receive(msg("matchList", { matches: LIST }));
     tab()!.click();
+    expect(gameActs).toEqual([]);
     expect(sent.some((m) => m.type === "replaysOpened")).toBe(true);
     expect(screen()!.hidden).toBe(false);
-    expect(tab()!.classList.contains("is-active")).toBe(true);
+    expect(screen()!.dataset.embed).toBe("");
+    expect(screen()!.parentElement).toBe(document.body); // never inside the stage openVaim repaints
+    expect(document.querySelector(".es-ml-stage")!.children).toHaveLength(2);
+    expect(tab()!.classList.contains("on")).toBe(true);
+    expect(tab()!.getAttribute("aria-pressed")).toBe("true");
     expect(document.documentElement.hasAttribute("data-vc-replays")).toBe(true);
     expect(screen()!.querySelectorAll(".vc-rp-card")).toHaveLength(6);
+    expect(screen()!.querySelector<HTMLImageElement>("[data-match=m0] img")!.getAttribute("src")).toBe("/aim-maps/ascent.cover.webp");
     await rt!.receive(msg("matchList", { matches: [match(7), ...LIST] }, "c-2"));
     expect(screen()!.querySelectorAll(".vc-rp-card")).toHaveLength(7);
+  });
+
+  it("closes when another band is clicked, and lets that click through to openVaim", () => {
+    tab()!.click();
+    band("Ascent").click();
+    expect(gameActs).toEqual(["map:Ascent"]);
+    expect(screen()!.hidden).toBe(true);
+    expect(tab()!.classList.contains("on")).toBe(false);
+    expect(document.documentElement.hasAttribute("data-vc-replays")).toBe(false);
+    tab()!.click();
+    document.querySelector<HTMLButtonElement>(".es-ml-fanhead")!.click();
+    expect(screen()!.hidden).toBe(true);
+    tab()!.click();
+    document.querySelector<HTMLButtonElement>(".hall-tab")!.click();
+    expect(screen()!.hidden).toBe(true);
+  });
+
+  it("closes when the stage leaves the page", async () => {
+    tab()!.click();
+    document.querySelector(".es-ml-stage")!.remove();
+    await flushAsync();
+    expect(screen()!.hidden).toBe(true);
   });
 
   it("a ready card asks Coach to open the match player over the page", async () => {
@@ -244,13 +357,12 @@ describe("Replays tab and screen in the runtime", () => {
     expect(sent.filter((m) => m.type === "watchMatch")).toHaveLength(1);
   });
 
-  it("closes when a round starts or the pointer locks, and back to home on a game tab", async () => {
+  it("closes when a round starts or the pointer locks", async () => {
     tab()!.click();
     expect(screen()!.hidden).toBe(false);
     setLock(true);
     expect(screen()!.hidden).toBe(true);
-    expect(tab()!.classList.contains("is-active")).toBe(false);
-    expect(document.documentElement.hasAttribute("data-vc-replays")).toBe(false);
+    expect(tab()!.classList.contains("on")).toBe(false);
     setLock(false);
     tab()!.click();
     document.body.classList.add("al-training-active");
@@ -262,8 +374,9 @@ describe("Replays tab and screen in the runtime", () => {
     await flushAsync();
     tab()!.click();
     expect(screen()!.hidden).toBe(false);
-    document.querySelector<HTMLButtonElement>(".hall-tab:not(.vc-replays-tab)")!.click();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(screen()!.hidden).toBe(true);
+    expect(tab()!.classList.contains("on")).toBe(false);
   });
 
   it("does not render a matchList while closed (nothing heavy during a round)", async () => {
