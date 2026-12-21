@@ -29,6 +29,13 @@ export function crosshairRects(c: Crosshair): Rect[] {
   return out;
 }
 
+/** VALORANT client colours: navy plate, coral, gold, off-white. */
+const NAVY = "rgba(15,25,35,.88)";
+const SHADE = "rgba(15,25,35,.75)";
+const RED = "#ff4655";
+const GOLD = "#e3c47f";
+const TEXT = "#ece8e1";
+
 const PLAIN: Crosshair = { color: "#00ffd0", outline: null, dot: null, lines: [{ opacity: 1, thickness: 2, length: 6, vertical: 6, offset: 3 }] };
 
 export class Hud {
@@ -58,7 +65,7 @@ export class Hud {
       const left = (s.debuff.to - s.t) / Math.max(1, s.debuff.to - s.debuff.from);
       c.fillStyle = s.debuff.kind === "blind" ? `rgba(255,255,255,${0.3 + 0.5 * left})` : "rgba(120,90,220,.3)";
       c.fillRect(0, 0, w, h);
-      this.label(`${s.debuff.kind === "blind" ? "FLASHED" : "STUNNED"} ${((s.debuff.to - s.t) / 1000).toFixed(1)}s`, cx, 190 * u, 52 * u);
+      this.label(`${s.debuff.kind === "blind" ? "FLASHED" : "STUNNED"} ${((s.debuff.to - s.t) / 1000).toFixed(1)}s`, cx, 190 * u, 46 * u, GOLD);
     }
     if (s.frozen) {
       c.fillStyle = "rgba(0,0,0,.25)";
@@ -66,12 +73,12 @@ export class Hud {
     }
     if (!s.dead) this.crosshair(cx, cy, h);
     if (s.hit) {
-      c.strokeStyle = s.hit === "kill" ? "#ff4655" : "#fff";
+      c.strokeStyle = s.hit === "kill" ? RED : "#fff";
       c.lineWidth = 3 * u;
       for (const [x, y] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) this.line(cx + x * 10 * u, cy + y * 10 * u, cx + x * 20 * u, cy + y * 20 * u);
     }
     if (s.frozen && s.head) this.gap(s, s.head, w, h, u);
-    if (s.dead) this.label("You died", cx, 110 * u, 40 * u);
+    if (s.dead) this.label("You died", cx, 110 * u, 38 * u, RED);
     c.restore();
   }
 
@@ -107,18 +114,21 @@ export class Hud {
     const k = Math.min(1, (w / 2 - 80 * u) / Math.max(1, Math.abs(dx)), (h / 2 - 160 * u) / Math.max(1, Math.abs(dy)));
     const x = cx + dx * k;
     const y = cy + dy * k;
-    c.strokeStyle = "#ffd23f";
-    c.lineWidth = 4 * u;
-    c.setLineDash([14 * u, 10 * u]);
-    this.line(cx, cy, x, y);
-    c.setLineDash([]);
-    c.beginPath();
-    c.arc(x, y, 26 * u, 0, Math.PI * 2);
-    c.stroke();
+    // Gold on a navy under-stroke: readable on bright and dark walls alike.
+    for (const [style, width] of [[SHADE, 7 * u], [GOLD, 3 * u]] as const) {
+      c.strokeStyle = style;
+      c.lineWidth = width;
+      c.setLineDash([14 * u, 9 * u]);
+      this.line(cx, cy, x, y);
+      c.setLineDash([]);
+      this.brackets(x, y, 24 * u, 10 * u);
+    }
+    c.fillStyle = GOLD;
+    c.fillRect(x - 2 * u, y - 2 * u, 4 * u, 4 * u);
     const parts = [];
     if (Math.abs(head.yaw) >= 1) parts.push(`${Math.round(Math.abs(head.yaw))}° ${head.yaw > 0 ? "right" : "left"}`);
     if (Math.abs(head.pitch) >= 1) parts.push(`${Math.round(Math.abs(head.pitch))}° ${head.pitch > 0 ? "up" : "down"}`);
-    this.label(`${s.enemy}'s head${parts.length ? `: ${parts.join(", ")}` : ""}`, Math.min(w - 230 * u, Math.max(230 * u, x)), y - 60 * u, 30 * u);
+    this.label(`${s.enemy}'s head${parts.length ? `: ${parts.join(", ")}` : ""}`, Math.min(w - 260 * u, Math.max(260 * u, x)), y - 66 * u, 26 * u, GOLD);
   }
 
   private line(x1: number, y1: number, x2: number, y2: number): void {
@@ -128,17 +138,55 @@ export class Hud {
     this.c.stroke();
   }
 
-  private label(text: string, x: number, y: number, size: number): void {
+  /** Four corner brackets around a target, r from its centre, arms of length a. */
+  private brackets(x: number, y: number, r: number, a: number): void {
+    const { c } = this;
+    c.beginPath();
+    for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+      c.moveTo(x + sx * r, y + sy * (r - a));
+      c.lineTo(x + sx * r, y + sy * r);
+      c.lineTo(x + sx * (r - a), y + sy * r);
+    }
+    c.stroke();
+  }
+
+  /** VALORANT info plate: navy, chamfered corners, a coloured side strip and a hairline under it. */
+  private label(text: string, x: number, y: number, size: number, accent: string): void {
     const { c } = this;
     c.font = `700 ${size}px Bahnschrift, "Segoe UI", sans-serif`;
+    c.letterSpacing = `${(size * 0.08).toFixed(1)}px`;
     c.textAlign = "center";
     c.textBaseline = "middle";
-    const tw = c.measureText(text).width + size * 1.2;
-    c.fillStyle = "rgba(10,14,20,.72)";
+    const caps = text.toUpperCase().replace(/(\d)S$/, "$1s");
+    const tw = c.measureText(caps).width + size * 1.5;
+    const th = size * 1.75;
+    const l = x - tw / 2;
+    const t = y - th / 2;
+    const k = size * 0.45;
+    c.fillStyle = NAVY;
     c.beginPath();
-    c.roundRect(x - tw / 2, y - size * 0.85, tw, size * 1.7, size * 0.35);
+    c.moveTo(l + k, t);
+    c.lineTo(l + tw, t);
+    c.lineTo(l + tw, t + th - k);
+    c.lineTo(l + tw - k, t + th);
+    c.lineTo(l, t + th);
+    c.lineTo(l, t + k);
+    c.closePath();
     c.fill();
-    c.fillStyle = "#fff";
-    c.fillText(text, x, y + size * 0.05);
+    c.fillStyle = accent;
+    const strip = Math.max(2, size * 0.14);
+    c.beginPath();
+    c.moveTo(l, t + k);
+    c.lineTo(l + strip, t + k - strip);
+    c.lineTo(l + strip, t + th);
+    c.lineTo(l, t + th);
+    c.closePath();
+    c.fill();
+    c.globalAlpha = 0.6;
+    c.fillRect(l + strip, t + th - Math.max(1, size * 0.04), tw - strip - k, Math.max(1, size * 0.04));
+    c.globalAlpha = 1;
+    c.fillStyle = TEXT;
+    c.fillText(caps, x + strip / 2, y + size * 0.06);
+    c.letterSpacing = "0px";
   }
 }

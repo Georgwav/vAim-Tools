@@ -76,6 +76,8 @@ export interface ViewerServiceOptions {
   onReviewed?: (clip: Clip) => void;
   /** "Train this" in the 3D player, on a clip or any other fight of the match; null is every death. */
   onTrain?: (id: string | null, matchId: string) => Promise<void>;
+  /** "Connect to Claude" in the 3D player: register Coach's MCP server with Claude (claude-connect.ts). */
+  onClaude?: () => Promise<{ ok: boolean; message: string }>;
   log?: ViewerLog;
 }
 
@@ -124,6 +126,7 @@ export class ViewerService {
         if (!this.o.onTrain) throw new ViewerError("no_data", "training is not available");
         await this.o.onTrain(id, clip.matchId);
       },
+      ...(this.o.onClaude ? { onClaude: this.o.onClaude } : {}),
       onError: (e) => {
         this.log("warn", "viewer: 3D player failed, opening the minimap", { clipId, error: e.message });
         this.open(clipId).catch((x: unknown) => this.log("error", "viewer: minimap failed", { clipId, error: String(x) }));

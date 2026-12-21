@@ -33,6 +33,26 @@ export type ProfileSummary = z.infer<typeof ProfileSummary>;
 
 export const ReplayRef = z.object({ matchId: z.string(), status: ReplayStatus, statusDetail: z.string().nullable() });
 
+/**
+ * One fight of a match to replay as a drill ("Train this"): a clip id (from list_clips), or a match id plus an
+ * engagement id (a clip's matchId and engagementId).
+ */
+export const TrainFightInput = z
+  .object({ clipId: Id.optional(), matchId: Id.optional(), engagementId: Id.optional() })
+  .refine((v) => (v.clipId !== undefined ? v.matchId === undefined && v.engagementId === undefined : v.matchId !== undefined && v.engagementId !== undefined), {
+    message: "give clipId, or matchId and engagementId",
+  });
+export type TrainFightInput = z.infer<typeof TrainFightInput>;
+
+/** A training playlist Coach built from a match and started in openVaim. `id` is the `AI · ` playlist id. */
+export const TrainAck = WriteAck.extend({
+  /** Codes of the drills in the playlist, in order (empty when queued). */
+  drills: z.array(z.string().min(1)).max(50),
+  /** Whether openVaim started it. */
+  started: z.boolean(),
+});
+export type TrainAck = z.infer<typeof TrainAck>;
+
 const tool = <I extends z.ZodType, O extends z.ZodType>(input: I, output: O, write: boolean) => ({ input, output, write });
 
 export const MCP_TOOLS = {
@@ -67,6 +87,10 @@ export const MCP_TOOLS = {
   ),
   create_warmup: tool(z.object({ focus: WarmupFocus.optional() }), WriteAck.extend({ playlist: Playlist.nullable() }), true),
   start_playlist: tool(z.object({ id: Id }), WriteAck, true),
+  /** "Train this" on one fight: a drill that replays it, in an `AI · Train this` playlist, started. */
+  train_fight: tool(TrainFightInput, TrainAck, true),
+  /** "All my deaths": every death of the match as a drill, in order, in an `AI · My deaths` playlist, started. */
+  train_deaths: tool(z.object({ matchId: Id }), TrainAck, true),
   get_training_results: tool(
     z.object({ since: EpochMs }),
     z.object({ results: z.array(RoundResult).max(500), truncated: z.boolean() }),

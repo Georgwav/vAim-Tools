@@ -64,6 +64,17 @@ function dropVrf(name = "a.vrf", bytes = "replay-a") {
 const inboxFiles = () => (existsSync(t.paths.inbox) ? readdirSync(t.paths.inbox).filter((f) => f.endsWith(".json")) : []);
 
 describe("MCP server", () => {
+  it("tells Claude the fix-my-aim workflow and offers it as a prompt", async () => {
+    t = tempPaths();
+    const c = await connect();
+    const instructions = c.getInstructions() ?? "";
+    for (const step of ["get_profile_summary", "analyze_replay", "list_clips", "train_fight", "create_warmup", "start_playlist"]) expect(instructions).toContain(step);
+    const { prompts } = await c.listPrompts();
+    expect(prompts.map((p) => p.name)).toEqual(["fix_my_aim"]);
+    const p = await c.getPrompt({ name: "fix_my_aim" });
+    expect(p.messages[0]?.content).toMatchObject({ type: "text", text: expect.stringContaining("drill for what I have to fix in my aim") });
+  });
+
   it("exposes every MCP_TOOLS entry with its input schema", async () => {
     t = tempPaths();
     const { tools } = await (await connect()).listTools();
@@ -72,6 +83,32 @@ describe("MCP server", () => {
     expect(list?.inputSchema.properties).toHaveProperty("status");
     expect(tools.find((x) => x.name === "get_clip")?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((x) => x.name === "create_warmup")?.annotations?.readOnlyHint).toBe(false);
+    for (const name of ["train_fight", "train_deaths"]) {
+      const tool = tools.find((x) => x.name === name);
+      expect(tool?.annotations?.readOnlyHint).toBe(false);
+      expect(tool?.description).toMatch(/playlist id, the drill codes/);
+    }
+    expect(tools.find((x) => x.name === "train_fight")?.inputSchema.properties).toHaveProperty("engagementId");
+  });
+
+  it("trains a fight and all deaths through the Local API, and queues them while openVaim is detached", async () => {
+    t = tempPaths();
+    await startCoach(false);
+    const asked: unknown[] = [];
+    coach?.ops.setTrainer({
+      fight: async (id, matchId) => (asked.push(["fight", id, matchId]), { playlist: "pl-1", drills: ["code-1"], started: true }),
+      deaths: async (matchId) => (asked.push(["deaths", matchId]), { playlist: "pl-2", drills: ["d1", "d2"], started: true }),
+    });
+    expect(await call("train_fight", { matchId: "m1" })).toMatchObject({ isError: true });
+    expect((await call("train_deaths", { matchId: "m1" })).body).toMatchObject({ status: "queued", id: null, drills: [], started: false });
+    expect(inboxFiles()).toHaveLength(1);
+
+    fake.setAttached(true);
+    expect((await call("train_fight", { matchId: "m1", engagementId: "e7" })).body).toEqual({ status: "applied", id: "pl-1", inboxId: null, drills: ["code-1"], started: true });
+    expect(await call("train_fight", { clipId: "nope" })).toMatchObject({ isError: true, body: { error: { code: "not_found" } } });
+    const pass = await coach?.inbox.process();
+    expect(pass?.applied).toHaveLength(1);
+    expect(asked).toEqual([["fight", "e7", "m1"], ["deaths", "m1"]]);
   });
 
   it("with Coach running: forwards reads and writes to the Local API", async () => {

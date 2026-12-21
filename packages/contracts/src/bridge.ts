@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { Id, ProbeResult } from "./common.js";
+import { EpochMs, Id, ProbeResult } from "./common.js";
 import { GameLook } from "./look.js";
+import { MetricName } from "./metrics.js";
 import { ClipSummary } from "./replay.js";
-import { DrillRef, Playlist, RoundResult, AiDrill, AiPlaylist, WarmupFocus } from "./trainer.js";
+import { DrillRef, DrillTemplate, Playlist, RoundResult, AiDrill, AiPlaylist, WarmupFocus } from "./trainer.js";
 
 /**
  * Messages between the in-page adapter and Coach over CDP (ARCHITECTURE §4).
@@ -37,6 +38,24 @@ export type Feature = z.infer<typeof Feature>;
 export const FeatureMatrix = z.partialRecord(Feature, ProbeResult);
 export type FeatureMatrix = z.infer<typeof FeatureMatrix>;
 
+/**
+ * Trainer vs match for one metric a drill type trains (TEMPLATE_FOR_METRIC): the per-match median of |metric|
+ * next to the rounds of that drill type played before each match. Deterministic; Coach writes the line.
+ */
+export const CarryOver = z.object({
+  metric: MetricName,
+  template: DrillTemplate,
+  /** One plain sentence, e.g. "Crosshair placement: better in your last 3 matches, after 40 pre-aim rounds". */
+  line: z.string().max(200),
+  /** Recent matches vs the ones before (every §7 metric is lower-is-better). */
+  trend: z.enum(["better", "worse", "same"]),
+  /** How many of the newest matches count as recent. */
+  recent: z.number().int().positive(),
+  /** Oldest first. rounds = rounds of `template` played after the match before and up to this one. */
+  matches: z.array(z.object({ at: EpochMs, median: z.number().nonnegative(), rounds: z.number().int().nonnegative() })).min(3).max(10),
+});
+export type CarryOver = z.infer<typeof CarryOver>;
+
 export const PanelState = z.object({
   unreviewed: z.number().int().nonnegative(),
   lastReplay: z
@@ -54,6 +73,8 @@ export const PanelState = z.object({
     openVaim: z.enum(["current", "available", "unknown"]),
     parser: z.enum(["current", "available", "waiting"]),
   }),
+  /** Trainer vs match, at most two metrics. Missing or empty = too little data; the panel shows nothing. */
+  carryOver: z.array(CarryOver).max(2).optional(),
 });
 export type PanelState = z.infer<typeof PanelState>;
 

@@ -14,7 +14,9 @@
 import type { Clip, ClipSummary, DrillTemplate, GameLook, PageToCoach, PanelState } from "@vaim-coach/contracts";
 import { drillForClip, mapIdOf, mapNameOf, paramsFor } from "@vaim-coach/drills";
 import type { CoachData } from "../api/index.js";
+import { buildCarryOver } from "../db/carry-over.js";
 import type { Logger } from "../api/log.js";
+import { NotFoundError, type TrainResult } from "../api/ops.js";
 import type { CoachServices } from "../api/services.js";
 import type { ViewerService } from "../viewer/service.js";
 import type { PageChannel } from "./services.js";
@@ -124,8 +126,8 @@ export class CoachController {
     }
   }
 
-  /** "Train this" on a clip, or on any fight of `matchId`. Returns the playlist id. */
-  async train(id: string, matchId?: string): Promise<string | null> {
+  /** "Train this" on a clip, or on any fight of `matchId`. */
+  async train(id: string, matchId?: string): Promise<TrainResult> {
     const { db, ops } = this.o.data;
     const clip = await db.getClip(id);
     const match = clip?.matchId ?? matchId;
@@ -135,31 +137,35 @@ export class CoachController {
     let made: { code: string | null; kind: string };
     if (moment) made = { code: await ops.writeDrill(moment, null, { moment: id }), kind: "moment" };
     else if (clip) made = await this.generic(clip);
-    else throw new Error(`no drill for ${id}`);
+    else throw new NotFoundError(`no drill for ${id}`);
     const { code, kind } = made;
-    if (!code) return null;
-    const playlist = await this.play(TRAIN_PLAYLIST, [{ code, rounds: TRAIN_ROUNDS }]);
+    if (!code) return { playlist: null, drills: [], started: false };
+    const { playlist, started } = await this.play(TRAIN_PLAYLIST, [{ code, rounds: TRAIN_ROUNDS }]);
     this.o.log.info("train this", { id, kind, code, playlist });
-    return playlist;
+    return { playlist, drills: [code], started };
   }
 
-  /** Every death of the match, one after the other. Returns the playlist id. */
-  async trainDeaths(matchId: string): Promise<string | null> {
+  /** Every death of the match, one after the other. */
+  async trainDeaths(matchId: string): Promise<TrainResult> {
     const steps = [];
     for (const drill of (await this.o.viewer.deaths(matchId)).slice(0, MAX_STEPS)) {
       steps.push({ code: await this.o.data.ops.writeDrill(drill, null, { matchId }), rounds: DEATH_ROUNDS });
     }
-    if (!steps.length) throw new Error("no deaths to replay in this match");
-    const playlist = await this.play(DEATHS_PLAYLIST, steps);
+    if (!steps.length) throw new NotFoundError("no deaths to replay in this match");
+    const { playlist, started } = await this.play(DEATHS_PLAYLIST, steps);
     this.o.log.info("train deaths", { matchId, deaths: steps.length, playlist });
-    return playlist;
+    return { playlist, drills: steps.map((s) => s.code), started };
   }
 
-  private async play(name: string, steps: { code: string; rounds: number }[]): Promise<string | null> {
+  private async play(name: string, steps: { code: string; rounds: number }[]): Promise<{ playlist: string | null; started: boolean }> {
     const { ops } = this.o.data;
     const { id } = await ops.call("create_playlist", { name, steps });
-    if (id) await ops.call("start_playlist", { id }).catch((e: unknown) => this.o.log.warn("train: start failed", { error: String(e) }));
-    return id;
+    if (!id) return { playlist: null, started: false };
+    const started = await ops.call("start_playlist", { id }).then(
+      () => true,
+      (e: unknown) => (this.o.log.warn("train: start failed", { error: String(e) }), false),
+    );
+    return { playlist: id, started };
   }
 
   /** A drill for the clip's weakness, when the fight itself can't be rebuilt. */
@@ -186,7 +192,14 @@ export class CoachController {
 
   async panelState(): Promise<PanelState> {
     const { db } = this.o.data;
-    const [counts, last] = await Promise.all([db.counts(), db.listReplays(1)]);
+    const [counts, last, carryOver] = await Promise.all([
+      db.counts(),
+      db.listReplays(1),
+      db.carryOverInput().then(buildCarryOver).catch((e: unknown) => {
+        this.o.log.warn("carry-over failed", { error: String(e).slice(0, 500) });
+        return [];
+      }),
+    ]);
     const r = last[0] ?? null;
     const clips = r ? await db.listClips({ matchId: r.matchId, status: "all", limit: 3 }) : [];
     const feats = Object.values(this.o.channel.features());
@@ -201,6 +214,7 @@ export class CoachController {
         openVaim: "unknown",
         parser: this.o.updates?.parser() ?? "current",
       },
+      carryOver,
     };
   }
 

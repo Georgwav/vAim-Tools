@@ -2,7 +2,7 @@ import type { SessionStatus } from "./session.js";
 import { trayIconDataUrl as icon } from "./trayIcon.js";
 
 export interface TrayItem {
-  id: "status" | "health" | "restart" | "locate" | "quit";
+  id: "status" | "health" | "restart" | "locate" | "claude" | "quit";
   label: string;
   enabled: boolean;
 }
@@ -68,6 +68,7 @@ export function trayModel(s: SessionStatus, opts: { exeFound: boolean }): TrayMo
       enabled: opts.exeFound && !running,
     },
     { id: "locate", label: "Locate openVaim…", enabled: true },
+    { id: "claude", label: "Connect to Claude", enabled: true },
     { id: "quit", label: "Quit Coach", enabled: true },
   );
   return { tooltip: `vaim-coach · ${status}`, health, items };
@@ -92,6 +93,8 @@ export type MenuEntry =
 export interface TrayActions {
   restart(): void;
   locate(): void;
+  /** Registers Coach's MCP server with Claude Desktop / Claude Code and shows the result. */
+  claude(): void;
   quit(): void;
 }
 
@@ -99,8 +102,8 @@ export interface TrayActions {
 export function trayMenuTemplate(m: TrayModel, actions: TrayActions): MenuEntry[] {
   const out: MenuEntry[] = [];
   for (const it of m.items) {
-    if (it.id === "restart" || it.id === "quit") out.push({ type: "separator" });
-    const click = it.id === "restart" || it.id === "locate" || it.id === "quit" ? actions[it.id] : undefined;
+    if (it.id === "restart" || it.id === "claude" || it.id === "quit") out.push({ type: "separator" });
+    const click = it.id === "restart" || it.id === "locate" || it.id === "claude" || it.id === "quit" ? actions[it.id] : undefined;
     out.push(click ? { label: it.label, enabled: it.enabled, click } : { label: it.label, enabled: it.enabled });
   }
   return out;

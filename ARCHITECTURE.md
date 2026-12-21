@@ -183,11 +183,14 @@ Claude never reads Parquet or tick data.
 
 ## 10. MCP server
 
-Tools: `get_profile_summary`, `analyze_replay(path|"latest")`, `list_clips(status)`, `get_clip(id)`, `mark_clip_reviewed(id, note)`, `list_drills`, `create_drill(template, params)`, `create_playlist(name, steps)`, `create_warmup(focus?)`, `start_playlist(id)`, `get_training_results(since)`.
+Tools: `get_profile_summary`, `analyze_replay(path|"latest")`, `list_clips(status)`, `get_clip(id)`, `mark_clip_reviewed(id, note)`, `list_drills`, `create_drill(template, params)`, `create_playlist(name, steps)`, `create_warmup(focus?)`, `start_playlist(id)`, `train_fight(clipId | matchId+engagementId)`, `train_deaths(matchId)`, `get_training_results(since)`.
+
+`train_fight` / `train_deaths` are the match player's "Train this" / "All my deaths": the fight(s) rebuilt as `AI · ` drills, put in a playlist and started; they answer the playlist id and drill codes. Queued like other writes while openVaim is detached, and dropped if not applied within 10 minutes (like `start_playlist`).
 
 - Talks to the Local API (`%APPDATA%\VaimCoach\api.json` = port + token).
 - If Coach is down: reads go to DuckDB read-only, and writes go to `inbox/` and are applied at the next launch.
 - Every response is compact JSON shaped by `contracts`. No raw tick data.
+- Installed: Coach ships the server as `resources/app.asar.unpacked/dist/mcp.mjs`, run by `vaim-coach.exe` with `ELECTRON_RUN_AS_NODE=1` (no Node install). Tray "Connect to Claude" (or the match player's POST `claude`) writes that into Claude Desktop's config and `claude mcp add --scope user` (`apps/coach/src/app/claude-connect.ts`). Server `instructions` + prompt `fix_my_aim` carry the "build me a drill for my aim" workflow.
 
 ---
 
