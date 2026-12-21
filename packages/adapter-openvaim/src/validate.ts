@@ -22,6 +22,8 @@ const CHECKS: Record<CoachToPage["type"], (m: Record<string, unknown>) => string
   reprobe: () => null,
   connectState: (m) => (obj(m.state) && Array.isArray(m.state.clients) && m.state.clients.every((c) => obj(c) && typeof c.client === "string" && typeof c.installed === "boolean" && typeof c.connected === "boolean")
     && typeof m.state.ask === "string" && (m.state.command === null || (obj(m.state.command) && typeof m.state.command.command === "string" && Array.isArray(m.state.command.args) && obj(m.state.command.env))) ? null : "state"),
+  connectResult: (m) => (str(m.requestId) && obj(m.result) && (m.result.target === "claude" || m.result.target === "chatgpt") && typeof m.result.ok === "boolean"
+    && typeof m.result.message === "string" && m.result.message.length <= 400 && Array.isArray(m.result.clients) ? null : "requestId/result"),
   setSkin: (m) => (typeof m.enabled === "boolean" && (m.motion === "full" || m.motion === "reduced" || m.motion === "off") ? null : "enabled/motion"),
 };
 

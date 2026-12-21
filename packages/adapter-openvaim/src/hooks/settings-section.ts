@@ -11,7 +11,7 @@
 //
 // openVaim re-renders Settings on tab switches; the shared page watcher (asleep while the pointer is locked) puts the
 // block back in the same mutation callback. All text is set with textContent. No tokens ever pass through here.
-import type { AiConnectState, AiConnectTarget } from "@vaim-coach/contracts";
+import type { AiConnectResult, AiConnectState, AiConnectTarget } from "@vaim-coach/contracts";
 import type { Hook } from "./types.js";
 import { guard, ok, fail } from "./types.js";
 import { watchPage } from "./page-watch.js";
@@ -37,14 +37,18 @@ const CSS = `
 export interface SettingsHandlers {
   /** The section was (re)drawn on a freshly shown Settings screen: ask Coach for connectState. */
   shown(): void;
-  connect(target: AiConnectTarget): void;
+  /** Returns the connectAi message id, which Coach's connectResult carries back as requestId. */
+  connect(target: AiConnectTarget): string | null;
 }
 
 let handlers: SettingsHandlers | null = null;
 let state: AiConnectState | null = null;
 let pending: AiConnectTarget | null = null;
-/** Line shown after a button press (copy, connect), until the next state. */
-let note: { text: string; tone: "ok" | "warn" | "" } | null = null;
+/** The connectAi id we wait on (null when the runtime couldn't send it). */
+let pendingId: string | null = null;
+/** Line shown after a button press (copy, connect), until the next state. `kept`: Coach's own connect message, which
+ *  the connectState that follows it doesn't clear. */
+let note: { text: string; tone: "ok" | "warn" | ""; kept?: boolean } | null = null;
 let block: HTMLElement | null = null;
 let watching = false;
 
@@ -72,8 +76,9 @@ export function tunnelSetup(s: AiConnectState | null): string | null {
     "# ChatGPT in the browser -> vAim Coach, through OpenAI's Secure MCP Tunnel.",
     "# 1. platform.openai.com/settings/organization/tunnels: create a tunnel, download tunnel-client,",
     "#    and set $env:CONTROL_PLANE_API_KEY to its runtime key in this PowerShell window.",
-    ...env,
     `tunnel-client init --sample sample_mcp_stdio_local --profile vaim --tunnel-id <your tunnel id> --mcp-command ${psQuote(mcp)}`,
+    "# tunnel-client starts the MCP command as its child, which inherits this window's environment: Coach's exe runs as Node.",
+    ...env,
     "tunnel-client run --profile vaim",
     "# 2. chatgpt.com/plugins: + > Add custom MCP server > Connection: Tunnel > pick the tunnel.",
   ].join("\n");
@@ -167,10 +172,12 @@ function build(scope: string[]): HTMLElement {
       pending = target;
       note = { text: `Connecting ${NAMES[target]}…`, tone: "" };
       render();
-      handlers.connect(target);
+      const id = handlers.connect(target);
+      pendingId = id;
       setTimeout(() => {
-        if (pending !== target) return; // Coach answered
+        if (pending !== target || pendingId !== id) return; // Coach answered
         pending = null;
+        pendingId = null;
         note = { text: "Coach didn't answer. Is it running?", tone: "warn" };
         render();
       }, CONNECT_TIMEOUT_MS);
@@ -234,6 +241,7 @@ export function ensureSection(): boolean {
     return true;
   }
   ensureStyle();
+  if (!pending) note = null; // a new Settings screen starts without the last connect's message
   const scope = [...anchor.attributes].filter((a) => a.name.startsWith("data-v-")).map((a) => a.name);
   block = build(scope);
   list.append(block);
@@ -242,12 +250,23 @@ export function ensureSection(): boolean {
   return true;
 }
 
-/** Coach's answer to settingsOpened / connectAi. */
+/** Coach's answer to settingsOpened, and the fresh state after a connect. */
 export function setConnectState(next: AiConnectState): void {
   const done = pending;
   state = next;
   pending = null;
-  note = done ? afterConnect(done, next) : null;
+  pendingId = null;
+  // Still waiting: an older Coach that sends no connectResult; say what to do from the fresh state instead.
+  note = done ? afterConnect(done, next) : note?.kept ? note : null;
+  render();
+}
+
+/** Coach's answer to one connectAi: its message is shown exactly as Coach wrote it. Stale answers are ignored. */
+export function setConnectResult(requestId: string, result: AiConnectResult): void {
+  if (!pending || requestId !== pendingId || result.target !== pending) return;
+  pending = null;
+  pendingId = null;
+  note = { text: result.message, tone: result.ok ? "ok" : "warn", kept: true };
   render();
 }
 
@@ -274,7 +293,7 @@ export function mountSettingsSection(next: SettingsHandlers): () => void {
 
 /** Tests: forget module state. */
 export function resetSettingsSection(): void {
-  handlers = null; state = null; pending = null; note = null; block = null;
+  handlers = null; state = null; pending = null; pendingId = null; note = null; block = null;
 }
 
 export const settingsSection: Hook = {

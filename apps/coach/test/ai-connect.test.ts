@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AiConnectResult, AiConnectState } from "@vaim-coach/contracts";
+import { AiConnectResult, AiConnectState, CoachToPage } from "@vaim-coach/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { aiConnectState, connectAi, type ClaudeConnectOptions } from "../src/app/claude-connect.js";
+import { aiConnectState, chatgptDesktopInstalled, connectAi, type ClaudeConnectOptions } from "../src/app/claude-connect.js";
 import { codexBlock, editCodexConfig, scanToml } from "../src/app/codex-config.js";
 
 const roots: string[] = [];
@@ -150,6 +150,28 @@ describe("Settings AI coach: connectAi and aiConnectState", () => {
     expect(readFileSync(p.toml, "utf8")).toContain("[mcp_servers.vaim-coach]");
   });
 
+  it("ChatGPT: the Windows desktop app (Store package or installer folder) counts as installed; Connect creates ~/.codex/config.toml with only our table", async () => {
+    for (const where of [["Packages", "OpenAI.Codex_2p2nqsd0c76g0"], ["Packages", "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0"], ["Programs", "ChatGPT"], ["OpenAI", "Codex"]] as const) {
+      const p = pc();
+      const local = join(p.root, "Local");
+      const o = p.opts();
+      expect(chatgptDesktopInstalled(o.env, "win32", p.home)).toBe(false);
+      mkdirSync(join(local, ...where), { recursive: true });
+      expect(chatgptDesktopInstalled(o.env, "win32", p.home)).toBe(true);
+      expect(readdirSync(p.home)).toEqual([]); // detection has no side effects
+      expect((await aiConnectState(o)).clients[2]).toEqual({ client: "codex", installed: true, connected: false });
+      expect(readdirSync(p.home)).toEqual([]);
+      const r = AiConnectResult.parse(await connectAi(o, "chatgpt"));
+      expect(r).toMatchObject({ ok: true, clients: [{ client: "codex", status: "added" }] });
+      expect(readFileSync(p.toml, "utf8")).toBe(`${codexBlock({ command: p.exe, args: [p.script], env: { ELECTRON_RUN_AS_NODE: "1" } })}\n`);
+    }
+    // look-alikes don't count
+    const p = pc();
+    mkdirSync(join(p.root, "Local", "Packages", "OpenAI.Something_abc"), { recursive: true });
+    mkdirSync(join(p.root, "Local", "Packages", "NotOpenAI.Codex_abc"), { recursive: true });
+    expect(chatgptDesktopInstalled(p.opts().env, "win32", p.home)).toBe(false);
+  });
+
   it("ChatGPT: an unparseable config is a failed client with a reason, untouched", async () => {
     const p = pc();
     mkdirSync(p.codexDir);
@@ -201,15 +223,19 @@ describe("controller: settingsOpened / connectAi", () => {
     } as ConstructorParameters<typeof CoachController>[0]);
     const env = { v: 1 as const, id: "p1" };
     await c.handle({ ...env, type: "settingsOpened" } as never);
-    await c.handle({ ...env, type: "connectAi", target: "chatgpt" } as never);
+    await c.handle({ v: 1, id: "p-connect", type: "connectAi", target: "chatgpt" } as never);
     expect(connected).toEqual(["chatgpt"]);
     expect(posted).toEqual([
       { type: "connectState", state: { clients: [{ client: "codex", installed: true, connected: false }], command: null, ask: "ask" } },
+      { type: "connectResult", requestId: "p-connect", result: { target: "chatgpt", ok: true, message: "ok", clients: [{ client: "codex", status: "added" }] } },
       { type: "connectState", state: { clients: [{ client: "codex", installed: true, connected: true }], command: null, ask: "ask" } },
     ]);
+    for (const p of posted) CoachToPage.parse({ v: 1, id: "x", ...(p as object) });
     // nothing is pushed during a round
     await c.handle({ ...env, type: "pointerLock", locked: true } as never);
     await c.handle({ ...env, type: "settingsOpened" } as never);
-    expect(posted).toHaveLength(2);
+    await c.handle({ ...env, type: "connectAi", target: "claude" } as never);
+    expect(connected).toEqual(["chatgpt", "claude"]);
+    expect(posted).toHaveLength(3);
   });
 });

@@ -21,7 +21,7 @@ import { mountCollectionOverview } from "./hooks/collection-overview.js";
 import { mountBackNav } from "./hooks/back-nav.js";
 import { nativeUi, watchNative } from "./hooks/native.js";
 import { dropTheme } from "./theme.js";
-import { mountSettingsSection, setConnectState } from "./hooks/settings-section.js";
+import { mountSettingsSection, setConnectResult, setConnectState } from "./hooks/settings-section.js";
 import { mountReplaysEntry, replaysArt, replaysStage, setReplaysActive, setReplaysSummary } from "./hooks/replays-home.js";
 import { ensureStyles } from "./ui/styles.js";
 import { createPanel, type PanelAction, type PanelView } from "./ui/panel-view.js";
@@ -69,11 +69,14 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   }
 
   let alive = true;
-  function post(message: Out): void {
-    if (!alive) return;
-    outbox.push(JSON.stringify({ v: BRIDGE_PROTOCOL, id: newId(), ...message }));
+  /** Queues a message for Coach; returns its envelope id (null once disposed). */
+  function post(message: Out): string | null {
+    if (!alive) return null;
+    const id = newId();
+    outbox.push(JSON.stringify({ v: BRIDGE_PROTOCOL, id, ...message }));
     if (outbox.length > OUTBOX_MAX) outbox.splice(0, outbox.length - OUTBOX_MAX);
     flush();
+    return id;
   }
 
   const log = (level: "debug" | "info" | "warn" | "error", msg: string) => post({ type: "log", level, msg: msg.slice(0, 2000) });
@@ -188,6 +191,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       case "triggerUpdater": need("updaterTrigger"); return triggerUpdate();
       case "reprobe": return reprobe(true);
       case "connectState": setConnectState(msg.state); return null;
+      case "connectResult": setConnectResult(msg.requestId, msg.result); return null;
     }
   }
 
@@ -231,7 +235,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     });
     mountReplaysEntry({ open: openReplays, leave: () => replays?.hide(), place: (rect) => replays?.place(rect) });
     watchPanelVisibility(() => { panel?.hide(); replays?.hide(); });
-    disposers.push(mountSettingsSection({ shown: () => post({ type: "settingsOpened" }), connect: (target) => post({ type: "connectAi", target }) }));
+    disposers.push(mountSettingsSection({ shown: () => void post({ type: "settingsOpened" }), connect: (target) => post({ type: "connectAi", target }) }));
     if (!nativeUi()) { // a native v2 page draws its own Collection and owns Esc (both also re-check at the moment of use)
       disposers.push(mountBackNav()); // Esc steps back through Coach's own screen levels first
       disposers.push(mountCollectionOverview(() => !!matrix.skin?.ok));

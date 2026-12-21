@@ -2,7 +2,7 @@
 // @vitest-environment-options { "url": "http://localhost:8000/aim" }
 /* eslint-disable @typescript-eslint/no-non-null-assertion -- test lookups on a screen we just built */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AiConnectState, BRIDGE_PROTOCOL, CoachToPage, PageToCoach } from "@vaim-coach/contracts";
+import { type AiConnectResult, AiConnectState, BRIDGE_PROTOCOL, CoachToPage, PageToCoach } from "@vaim-coach/contracts";
 import { createRuntime, type Runtime } from "../src/runtime.js";
 import { resetSettingsSection, settingsSection, targetStatus, tunnelSetup } from "../src/hooks/settings-section.js";
 import { checkCoachToPage } from "../src/validate.js";
@@ -33,6 +33,7 @@ const state = (over: Partial<AiConnectState> = {}): AiConnectState => AiConnectS
   ...over,
 });
 const connectState = (s: AiConnectState, id = "c-state") => CoachToPage.parse({ v: BRIDGE_PROTOCOL, id, type: "connectState", state: s });
+const connectResult = (requestId: string, result: AiConnectResult, id = "c-res") => CoachToPage.parse({ v: BRIDGE_PROTOCOL, id, type: "connectResult", requestId, result });
 const block = () => document.querySelector<HTMLElement>(".vc-ai-settings");
 const btn = (k: string) => block()!.querySelector<HTMLButtonElement>(`button[data-vc-ai="${k}"]`)!;
 const status = () => block()!.querySelector(".vc-ai-status")!.textContent;
@@ -105,6 +106,49 @@ describe("Settings › General: AI coach block", () => {
     expect(status()).toMatch(/^ChatGPT connected\. Restart the ChatGPT app, then ask: "Analyze my last aim/);
   });
 
+  it("Connect: shows Coach's exact connectResult message for this request, kept through the fresh state; stale answers are ignored", async () => {
+    document.body.insertAdjacentHTML("beforeend", SETTINGS);
+    await tick();
+    await rt.receive(connectState(state()));
+    btn("chatgpt").click();
+    const req = sent.find((m) => m.type === "connectAi")!;
+    const msg = "The ChatGPT desktop app isn't installed on this PC. Install it (or the Codex CLI), then try again.";
+    const result: AiConnectResult = { target: "chatgpt", ok: false, message: msg, clients: [{ client: "codex", status: "not_installed" }] };
+    await rt.receive(connectResult("someone-else", result));
+    expect(btn("chatgpt").textContent).toBe("Connecting ChatGPT…"); // not ours
+    await rt.receive(connectResult(req.id, result));
+    expect(status()).toBe(msg);
+    expect(block()!.querySelector<HTMLElement>(".vc-ai-status")!.dataset.tone).toBe("warn");
+    expect(btn("claude").disabled).toBe(false);
+    await rt.receive(connectState(state(), "c-3"));
+    expect(status()).toBe(msg);
+    const acks = sent.filter((m) => m.type === "ack");
+    expect(acks.every((a) => a.type === "ack" && a.ok)).toBe(true);
+
+    btn("claude").click();
+    const req2 = sent.filter((m) => m.type === "connectAi").at(-1)!;
+    await rt.receive(connectResult(req2.id, { target: "claude", ok: true, message: "Claude Desktop connected. Restart Claude.", clients: [{ client: "claude-desktop", status: "added" }] }));
+    expect(status()).toBe("Claude Desktop connected. Restart Claude.");
+    expect(block()!.querySelector<HTMLElement>(".vc-ai-status")!.dataset.tone).toBe("ok");
+  });
+
+  it("Connect: without any answer, says so after 45 s", async () => {
+    document.body.insertAdjacentHTML("beforeend", SETTINGS);
+    await tick();
+    await rt.receive(connectState(state()));
+    vi.useFakeTimers();
+    try {
+      btn("claude").click();
+      vi.advanceTimersByTime(44_000);
+      expect(btn("claude").textContent).toBe("Connecting Claude…");
+      vi.advanceTimersByTime(1_000);
+      expect(status()).toBe("Coach didn't answer. Is it running?");
+      expect(btn("claude").disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("copies the prompt and the ChatGPT-web tunnel setup (paths only), with a fallback", async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
@@ -121,6 +165,11 @@ describe("Settings › General: AI coach block", () => {
     expect(setup).toContain("$env:ELECTRON_RUN_AS_NODE = '1'");
     expect(setup).toContain(`tunnel-client init --sample sample_mcp_stdio_local --profile vaim --tunnel-id <your tunnel id> --mcp-command '"C:\\Program Files\\vaim-coach\\vaim-coach.exe" "C:\\Program Files\\vaim-coach\\resources\\app.asar.unpacked\\dist\\mcp.mjs"'`);
     expect(setup).toContain("tunnel-client run --profile vaim");
+    // the MCP child inherits tunnel-client's environment: the variable is set in the same script, before `run`
+    const lines = setup.split("\n");
+    const envAt = lines.indexOf("$env:ELECTRON_RUN_AS_NODE = '1'");
+    expect(envAt).toBeGreaterThan(-1);
+    expect(envAt).toBeLessThan(lines.indexOf("tunnel-client run --profile vaim"));
     expect(setup).not.toMatch(/sk-|Bearer/);
 
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("denied"); } } });
@@ -157,5 +206,10 @@ describe("helpers and validation", () => {
   it("validate.ts accepts connectState and rejects a bad one", () => {
     expect(typeof checkCoachToPage(connectState(state()), BRIDGE_PROTOCOL)).toBe("object");
     expect(checkCoachToPage({ v: BRIDGE_PROTOCOL, id: "x", type: "connectState", state: { clients: "no", command: null, ask: "" } }, BRIDGE_PROTOCOL)).toBe("bad state");
+    const r: AiConnectResult = { target: "claude", ok: true, message: "ok", clients: [] };
+    expect(typeof checkCoachToPage(connectResult("p-1", r), BRIDGE_PROTOCOL)).toBe("object");
+    expect(checkCoachToPage({ v: BRIDGE_PROTOCOL, id: "x", type: "connectResult", requestId: "", result: r }, BRIDGE_PROTOCOL)).toBe("bad requestId/result");
+    expect(checkCoachToPage({ v: BRIDGE_PROTOCOL, id: "x", type: "connectResult", requestId: "p", result: { ...r, message: "x".repeat(401) } }, BRIDGE_PROTOCOL)).toBe("bad requestId/result");
+    expect(checkCoachToPage({ v: BRIDGE_PROTOCOL, id: "x", type: "connectResult", requestId: "p", result: { ...r, target: "gemini" } }, BRIDGE_PROTOCOL)).toBe("bad requestId/result");
   });
 });

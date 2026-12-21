@@ -168,7 +168,13 @@ export class CoachController {
         return this.sendConnectState();
       case "connectAi": {
         const r = await this.o.ai?.connect(m.target);
-        if (r) log.info("settings: connect ai", { target: r.target, ok: r.ok, clients: r.clients.map((c) => `${c.client}:${c.status}`) });
+        if (r) {
+          log.info("settings: connect ai", { target: r.target, ok: r.ok, clients: r.clients.map((c) => `${c.client}:${c.status}`) });
+          // Coach's exact message, for this request; then the fresh status. Not while a round runs (rule 6).
+          if (this.o.channel.attached() && !this.locked) {
+            await this.o.channel.post({ type: "connectResult", requestId: m.id, result: r }).catch((e: unknown) => log.warn("connect result failed", { error: String(e).slice(0, 500) }));
+          }
+        }
         return this.sendConnectState();
       }
       default:

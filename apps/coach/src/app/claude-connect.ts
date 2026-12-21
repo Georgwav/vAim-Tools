@@ -317,10 +317,36 @@ export function disconnectClaude(o: ClaudeConnectOptions): Promise<ClaudeConnect
 
 type AiClientResult = AiConnectResult["clients"][number];
 
-/** ChatGPT desktop / Codex: there when Codex's home folder exists or `codex` is on PATH. */
+/** Store/MSIX package folders of the ChatGPT desktop app: the current app ships as `OpenAI.Codex` (it bundles Codex),
+ *  older builds as `OpenAI.ChatGPT-Desktop`. Publisher hash after the underscore. */
+const CHATGPT_PACKAGE = /^OpenAI\.(Codex|ChatGPT-Desktop|ChatGPT)_[a-z0-9]+$/i;
+
+/**
+ * The ChatGPT desktop app's install folders, read-only (no side effects): the MSIX package's data folder under
+ * %LOCALAPPDATA%\Packages, the installer's %LOCALAPPDATA%\Programs\ChatGPT, and the runtime folders the app keeps in
+ * %LOCALAPPDATA%\OpenAI\Codex / %LOCALAPPDATA%\Programs\OpenAI\Codex. macOS: ChatGPT.app or Codex.app.
+ */
+export function chatgptDesktopInstalled(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home = homedir()): boolean {
+  if (platform === "win32") {
+    const local = env["LOCALAPPDATA"] ?? join(home, "AppData", "Local");
+    if ([join(local, "Programs", "ChatGPT"), join(local, "OpenAI", "Codex"), join(local, "Programs", "OpenAI", "Codex")].some(isDir)) return true;
+    const packages = join(local, "Packages");
+    return safeList(packages).some((name) => CHATGPT_PACKAGE.test(name) && isDir(join(packages, name)));
+  }
+  if (platform === "darwin") return ["ChatGPT.app", "Codex.app"].some((a) => isDir(join("/Applications", a)) || isDir(join(home, "Applications", a)));
+  return false;
+}
+
+/**
+ * ChatGPT desktop / Codex: there when Codex's home folder exists, `codex` is on PATH, or the ChatGPT desktop app is
+ * installed. The desktop app, Codex CLI and IDE extension all read MCP servers from $CODEX_HOME/config.toml
+ * (learn.chatgpt.com/docs/extend/mcp), so Connect creates that file with just our table when it is missing.
+ */
 function codexInstalled(o: ClaudeConnectOptions): boolean {
   const env = o.env ?? process.env;
-  return isDir(codexHome(env, o.home ?? homedir())) || !!(o.findCodex ?? (() => findOnPath("codex", env, o.platform ?? process.platform)))();
+  const home = o.home ?? homedir();
+  const platform = o.platform ?? process.platform;
+  return isDir(codexHome(env, home)) || chatgptDesktopInstalled(env, platform, home) || !!(o.findCodex ?? (() => findOnPath("codex", env, platform)))();
 }
 
 async function codex(o: ClaudeConnectOptions, want: McpLaunch | null): Promise<AiClientResult> {
@@ -350,7 +376,7 @@ export async function connectAi(o: ClaudeConnectOptions, target: AiConnectTarget
     ? `ChatGPT connected. Restart the ChatGPT app, then ask: "${ASK_AI}".`
     : c.status === "failed"
       ? `Couldn't set up ChatGPT: ${c.detail ?? "see logs"}.`
-      : "The ChatGPT desktop app isn't set up on this PC. Install it (or the Codex CLI), open it once, then try again. ChatGPT in the browser: use the tunnel setup below.";
+      : "The ChatGPT desktop app isn't installed on this PC. Install it (or the Codex CLI), then try again. ChatGPT in the browser: use the tunnel setup below.";
   o.log.info("connect to chatgpt", { ok, status: c.status });
   return { target, ok, message: message.slice(0, 400), clients: [c] };
 }
