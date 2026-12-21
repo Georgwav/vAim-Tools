@@ -18,7 +18,7 @@ import { triggerUpdate, updaterInfo } from "./hooks/updater.js";
 import { applySkin, dropSkin } from "./hooks/skin.js";
 import { mountCollectionOverview } from "./hooks/collection-overview.js";
 import { mountBackNav } from "./hooks/back-nav.js";
-import { nativeUi, watchNative } from "./hooks/native.js";
+import { coachShown, nativeUi, watchCoachShown, watchNative } from "./hooks/native.js";
 import { dropTheme } from "./theme.js";
 import { mountReplaysEntry, nativeReplays, replaysArt, replaysStage, setReplaysActive, setReplaysSummary, type NativeReplays } from "./hooks/replays-home.js";
 import { ensureStyles } from "./ui/styles.js";
@@ -55,6 +55,8 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   const outbox: string[] = [];
   let matrix: FeatureMatrix = {};
   let panel: PanelView | null = null;
+  /** The last panelState from Coach: a panel built later (Coach turned on in a native page's settings) starts with it. */
+  let lastState: PanelState | null = null;
   let replays: ReplaysView | null = null;
   /** The last matchList from Coach (null until the first one). */
   let matches: MatchSummary[] | null = null;
@@ -114,8 +116,9 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   function ensurePanel(): PanelView | null {
     if (panel?.element.isConnected) return panel;
     const host = panelHost();
-    if (!host || isStudioPage()) return null;
-    panel = createPanel(host, onPanelAction, { mode: (m) => setButtonState(m), open: (o) => setButtonState(null, o) });
+    if (!host || isStudioPage() || !coachShown()) return null;
+    panel = createPanel(host, onPanelAction, { mode: (m) => setButtonState(m), open: (o) => setButtonState(null, o), art: replaysArt });
+    if (lastState) panel.setState(lastState);
     setButtonState(panel.mode());
     return panel;
   }
@@ -132,6 +135,12 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     });
     if (matches) replays.setMatches(matches);
     return replays;
+  }
+
+  /** The page's Coach setting changed: the button follows at once; turned off, the screen goes too. Replays and drills stay. */
+  function coachToggled(): void {
+    ensureButton();
+    if (!coachShown()) { panel?.destroy(); panel = null; } else if (lastState) ensurePanel(); // the button gets its status dot
   }
 
   /** Opens the Replays screen over the lobby stage from its picker band: shows the last list at once and asks Coach for a fresh one. */
@@ -170,6 +179,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   }
 
   function setPanelState(state: PanelState): void {
+    lastState = state;
     setBadge(state.unreviewed);
     ensurePanel()?.setState(state);
   }
@@ -247,6 +257,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       p?.element.style.setProperty("--vc-cp-top", `${panelTop()}px`); // the screen starts under the game's top bar
       if (p?.toggle()) { sendLook(); post({ type: "panelOpened" }); p.awaitAnswer(); }
     });
+    disposers.push(watchCoachShown(coachToggled));
     attachHost();
     mountReplaysEntry({ open: openReplays, leave: () => replays?.hide(), place: (rect) => replays?.place(rect) });
     watchPanelVisibility(() => { panel?.hide(); replays?.hide(); });
@@ -254,7 +265,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       disposers.push(mountBackNav()); // Esc steps back through Coach's own screen levels first
       disposers.push(mountCollectionOverview(() => !!matrix.skin?.ok));
       // the page marked itself native after we started: hand the look back to it (the two hooks above check per use)
-      disposers.push(watchNative(() => { dropSkin(); dropTheme(); ensureStyles(); ensureButton(); reprobe(true); }));
+      disposers.push(watchNative(() => { dropSkin(); dropTheme(); ensureStyles(); coachToggled(); reprobe(true); }));
     }
     resumeStart((e) => log("warn", `playlist not started after the reload: ${errText(e)}`));
   }

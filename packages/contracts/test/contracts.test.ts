@@ -12,6 +12,7 @@ import {
   MCP_TOOLS,
   METRIC_NAMES,
   PageToCoach,
+  PanelState,
   TEMPLATE_FOR_METRIC,
   WRITE_TOOLS,
   WeaknessReport,
@@ -91,6 +92,15 @@ describe("drills (mirrors build-scenarios --check)", () => {
 });
 
 describe("bridge", () => {
+  it("panel state: usual values and match details are optional, never negative", () => {
+    const clip = { id: "c1", round: 7, t_round: "0:42", t_replay_ms: 1, enemy_agent: "Jett", weapon: "Vandal", dominant: "flick_err", value: 6.2, z: 3, outcome: "lost", line: "x" };
+    const state = { unreviewed: 1, lastReplay: { matchId: "m", map: "Ascent", score: null, status: "done" }, clips: [clip], health: "ok", update: { coach: "current", openVaim: "current", parser: "current" } };
+    expect(PanelState.safeParse(state).success).toBe(true); // an older Coach
+    const full = { ...state, lastReplay: { ...state.lastReplay, agent: "Sova", playedAt: 1, fights: 31 }, clips: [{ ...clip, usual: 2.4 }] };
+    expect(PanelState.parse(full)).toMatchObject({ lastReplay: { fights: 31 }, clips: [{ usual: 2.4 }] });
+    expect(PanelState.safeParse({ ...state, clips: [{ ...clip, usual: -1 }] }).success).toBe(false);
+  });
+
   it("round-trips page→Coach and Coach→page messages", () => {
     const hello = { v: 1, id: "m1", type: "hello", adapterVersion: "0.1.0", openVaimVersion: "1.6.2", url: "http://localhost:8000/" };
     expect(PageToCoach.parse(JSON.parse(JSON.stringify(hello)))).toEqual(hello);
@@ -113,6 +123,10 @@ describe("replays home", () => {
     expect(PageToCoach.parse({ v: 1, id: "r1", type: "replaysOpened" }).type).toBe("replaysOpened");
   });
   it("rejects bad summaries", () => {
+    // Additive details: optional, but checked when they are there.
+    const more = { ...m, duels: { won: 14, lost: 11, traded: 3 }, firstBullets: { shot: 22, head: 7 }, clips: [{ round: 6, metric: "xhair_yaw_err", outcome: "lost", line: "R7 1:23 · crosshair 12° left of Jett's peek · lost", reviewed: false }] };
+    expect(CoachToPage.parse({ v: 1, id: "l4", type: "matchList", matches: [more] })).toMatchObject({ matches: [more] });
+    expect(CoachToPage.safeParse({ v: 1, id: "l5", type: "matchList", matches: [{ ...more, clips: [{ ...more.clips[0], metric: "aim" }] }] }).success).toBe(false);
     expect(CoachToPage.safeParse({ v: 1, id: "l2", type: "matchList", matches: [{ ...m, mapImage: "not a url" }] }).success).toBe(false);
     expect(CoachToPage.safeParse({ v: 1, id: "l3", type: "matchList", matches: [{ ...m, result: "won" }] }).success).toBe(false);
   });

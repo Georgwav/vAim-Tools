@@ -8,6 +8,8 @@ import {
   Calibration,
   Clip,
   Engagement,
+  MatchClip,
+  MatchSummary,
   MetricBaseline,
   MetricName,
   METRIC_NAMES,
@@ -94,6 +96,11 @@ export const MatchRow = z.object({
   team: z.string().nullable(),
   clips: z.number().int().nonnegative(),
   unreviewed: z.number().int().nonnegative(),
+  /** Engagement outcomes and first bullets; null when the match has no measured duel. */
+  duels: MatchSummary.shape.duels.unwrap(),
+  firstBullets: MatchSummary.shape.firstBullets.unwrap(),
+  /** The match's clips, worst first. */
+  topClips: z.array(MatchClip),
 });
 export type MatchRow = z.infer<typeof MatchRow>;
 
@@ -476,10 +483,15 @@ export class CoachDb {
              WHERE f.match_id IS NULL OR f.match_id NOT IN (SELECT match_id FROM replays)
              QUALIFY row_number() OVER (PARTITION BY coalesce(f.match_id, f.sha256) ORDER BY f.updated_at DESC) = 1)),
          me AS (SELECT match_id, any_value(agent) AS agent, any_value(team) AS team FROM players WHERE is_me GROUP BY match_id),
-         c AS (SELECT c.match_id, count(*) AS n, count(*) FILTER (WHERE r.clip_id IS NULL) AS u
-               FROM clips c LEFT JOIN reviews r ON r.clip_id = c.id GROUP BY c.match_id)
-         SELECT m.*, me.agent, me.team, coalesce(c.n, 0) AS clips, coalesce(c.u, 0) AS unreviewed
-         FROM m LEFT JOIN me USING (match_id) LEFT JOIN c USING (match_id)
+         c AS (SELECT c.match_id, count(*) AS n, count(*) FILTER (WHERE r.clip_id IS NULL) AS u,
+                      to_json(list({round: c.round, metric: c.dominant, outcome: c.outcome, line: c.line, reviewed: r.clip_id IS NOT NULL} ORDER BY c.rank)[1:10]) AS top
+               FROM clips c LEFT JOIN reviews r ON r.clip_id = c.id GROUP BY c.match_id),
+         e AS (SELECT match_id, count(*) FILTER (WHERE outcome = 'won') AS won, count(*) FILTER (WHERE outcome = 'lost') AS lost,
+                      count(*) FILTER (WHERE outcome = 'traded') AS traded, count(first_shot_ms) AS shot,
+                      count(*) FILTER (WHERE first_shot_ms IS NOT NULL AND first_bullet = 'head') AS head
+               FROM engagements GROUP BY match_id)
+         SELECT m.*, me.agent, me.team, e.won, e.lost, e.traded, e.shot, e.head, c.top, coalesce(c.n, 0) AS clips, coalesce(c.u, 0) AS unreviewed
+         FROM m LEFT JOIN me USING (match_id) LEFT JOIN c USING (match_id) LEFT JOIN e USING (match_id)
          ORDER BY coalesce(m.played_at, m.added_at) DESC, m.match_id LIMIT $limit`,
         { limit },
       );
@@ -488,6 +500,9 @@ export class CoachDb {
           matchId: r["match_id"], map: strOrNull(r["map"]), mode: strOrNull(r["mode"]), playedAt: numOrNull(r["played_at"]),
           addedAt: num(r["added_at"]), score: strOrNull(r["score"]), rounds: numOrNull(r["rounds"]), status: r["status"],
           agent: strOrNull(r["agent"]), team: strOrNull(r["team"]), clips: num(r["clips"]), unreviewed: num(r["unreviewed"]),
+          duels: r["won"] === null ? null : { won: num(r["won"]), lost: num(r["lost"]), traded: num(r["traded"]) },
+          firstBullets: r["shot"] === null ? null : { shot: num(r["shot"]), head: num(r["head"]) },
+          topClips: r["top"] === null ? [] : json(r["top"]),
         }),
       );
     });

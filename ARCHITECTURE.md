@@ -156,7 +156,8 @@ Claude never reads Parquet or tick data.
 
 **Inside openVaim (injected panel):**
 - Coach button in the top bar with a **badge = unreviewed clips**.
-- Panel: last replay summary, 3 clip cards (`line`, **Watch**, **Train this**), warmup buttons, feature-health dot, update status.
+- Coach screen, one reading order: the match and its result; the worst weakness as a plain sentence next to what is usual for you (`clips[].usual`, the baseline; null while provisional), its meaning, **Watch the moment** and **Train it**, drawn to scale; the other weaknesses in the same shape; progress over time and the warmup. Every other state fills the same places.
+- On a native page (`html[data-vc-native]`) the button, badge and screen show only while `html[data-vc-coach="on"]` (live through the window event `vc-coach-change`; missing = off). Replays and drills do not depend on it.
 
 **Match player (Coach, 3D):** Watch opens the whole match from my own eyes in openVaim's map, with my hands, gun, crosshair and aspect ratio. A borderless Coach window covers the game's page exactly, because openVaim only loads its own address and three.js stays out of its page (rule 6); a round closes it. One timeline: rounds at true length, mistakes in red, Train this and Got it.
 

@@ -45,17 +45,20 @@ html[data-vc-motion=off] .vc-anim,html[data-vc-motion=off] .vc-anim *{animation:
 @media (prefers-reduced-motion:reduce){.vc-anim,.vc-anim *{animation-duration:1ms!important;animation-delay:0ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
 `;
 
-export const DECOR_MOTION_CSS = `
+/** The decor keyframes the in-page skin plays; the rest ship with DECOR_EXTRA_CSS. */
+export const DECOR_PAGE_MOTION_CSS = `
+@keyframes vc-lock{0%{opacity:0;transform:scale(1.5)}30%{opacity:1;transform:scale(.94)}55%{opacity:.55}70%{opacity:1;transform:scale(1.02)}to{opacity:1;transform:none}}
+@keyframes vc-settle{from{opacity:0;transform:scale(1.08)}to{opacity:1;transform:none}}
+@keyframes vc-stripe-in{from{opacity:0;transform:translate3d(-48px,48px,0)}to{opacity:1;transform:none}}
+@keyframes vc-tip{0%{clip-path:polygon(0 0,100% 0,100% 0,50% var(--vc-chev),0 0);transform:translate3d(0,-24px,0)}35%{clip-path:polygon(0 0,100% 0,100% 0,50% var(--vc-chev),0 0);transform:none}to{clip-path:polygon(0 0,100% 0,100% calc(100% - var(--vc-chev)),50% 100%,0 calc(100% - var(--vc-chev)))}}
+`;
+export const DECOR_EXTRA_MOTION_CSS = `
 @keyframes vc-draw-up{from{clip-path:inset(100% 0 0 0)}to{clip-path:inset(0 0 0 0)}}
 @keyframes vc-draw-y{from{transform:scaleY(0)}to{transform:none}}
 @keyframes vc-diag{from{clip-path:polygon(0 0,0 0,0 0)}to{clip-path:polygon(0 0,200% 0,0 200%)}}
 @keyframes vc-glint{from{transform:translate3d(-130%,0,0) skewX(-20deg)}to{transform:translate3d(330%,0,0) skewX(-20deg)}}
 @keyframes vc-shard-l{0%{opacity:0;transform:translate3d(-60%,40%,0)}60%{opacity:1}to{opacity:1;transform:none}}
 @keyframes vc-shard-r{0%{opacity:0;transform:translate3d(60%,-40%,0)}60%{opacity:1}to{opacity:1;transform:none}}
-@keyframes vc-lock{0%{opacity:0;transform:scale(1.5)}30%{opacity:1;transform:scale(.94)}55%{opacity:.55}70%{opacity:1;transform:scale(1.02)}to{opacity:1;transform:none}}
-@keyframes vc-settle{from{opacity:0;transform:scale(1.08)}to{opacity:1;transform:none}}
-@keyframes vc-stripe-in{from{opacity:0;transform:translate3d(-48px,48px,0)}to{opacity:1;transform:none}}
-@keyframes vc-tip{0%{clip-path:polygon(0 0,100% 0,100% 0,50% var(--vc-chev),0 0);transform:translate3d(0,-24px,0)}35%{clip-path:polygon(0 0,100% 0,100% 0,50% var(--vc-chev),0 0);transform:none}to{clip-path:polygon(0 0,100% 0,100% calc(100% - var(--vc-chev)),50% 100%,0 calc(100% - var(--vc-chev)))}}
 @keyframes vc-blink{0%,40%,80%{opacity:0}20%,60%,to{opacity:1}}
 @keyframes vc-open{0%{clip-path:inset(50% 0 50% 0);transform:scaleX(.92)}45%{clip-path:inset(50% 0 calc(50% - 2px) 0);transform:none}to{clip-path:inset(0 0 0 0);transform:none}}
 @keyframes vc-drain{from{transform:none}to{transform:scaleX(0)}}

@@ -193,6 +193,9 @@ describe("Phase 4 end to end", { timeout: 120_000 }, () => {
     const state = await coach.controller.panelState();
     expect(state.unreviewed).toBe(3);
     expect(state.clips).toHaveLength(3);
+    // one match is too few fights for a baseline of my own, so no "usual" is claimed; the match line has its fights
+    expect(state.clips.map((c) => c.usual)).toEqual([null, null, null]);
+    expect(state.lastReplay?.fights).toBeGreaterThan(0);
     expect(state.health).toBe("ok");
     await waitFor(() => badge() === "3", 5_000, "badge 3");
     // The Replays home gets the analysed match, through the same contract parse the bridge does.
