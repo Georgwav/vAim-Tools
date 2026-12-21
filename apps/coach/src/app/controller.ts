@@ -5,6 +5,7 @@
  *   watchClip     → viewer window (3D player) at that clip
  *   replaysOpened → matchList (also sent on attach and after every analysis)
  *   watchMatch    → 3D player for that match, at its first mistake or round 1
+ *   importReplays → Coach's own file/folder picker, copy + analyse the .vrf files, importStatus, then matchList
  *   gameLook      → crosshair and display settings for the 3D player
  *   trainClip     → `AI · ` drill that replays that fight (else one for the clip's weakness) in an
  *                   `AI · Train this` playlist, started
@@ -13,13 +14,13 @@
  *   roundResults  → trainer_rounds
  * Nothing is pushed into the page while the pointer is locked in a round (rule 6); it is sent on unlock.
  */
-import type { Clip, ClipSummary, CoachConfig, DrillTemplate, GameLook, PageToCoach, PanelState } from "@vaim-coach/contracts";
+import type { Clip, ClipSummary, CoachConfig, DrillTemplate, GameLook, ImportPick, ImportStatus, PageToCoach, PanelState } from "@vaim-coach/contracts";
 import { drillForClip, mapIdOf, mapNameOf, paramsFor } from "@vaim-coach/drills";
 import type { CoachData } from "../api/index.js";
 import { buildCarryOver } from "../db/carry-over.js";
 import { matchList, type MatchListLookups } from "../db/match-list.js";
 import type { Logger } from "../api/log.js";
-import { NotFoundError, type TrainResult } from "../api/ops.js";
+import { NotFoundError, vrfFilesIn, type TrainResult } from "../api/ops.js";
 import type { CoachServices } from "../api/services.js";
 import type { ViewerService } from "../viewer/service.js";
 import type { PageChannel } from "./services.js";
@@ -46,6 +47,11 @@ export interface ControllerOptions {
   ui?: () => CoachConfig["ui"];
   /** Map names/tiles and agent names for the Replays home (valorant-api caches). */
   matches?: MatchListLookups;
+  /**
+   * The Replays home's Import: Coach's own picker (Electron dialog), never the page's. Picked paths (files, or folders
+   * for "folder"); null or [] when the user cancels. Omitted (tests without a picker, headless): imports fail politely.
+   */
+  pickReplays?: (pick: ImportPick) => Promise<readonly string[] | null>;
 }
 
 export const TRAIN_PLAYLIST = "Train this";
@@ -71,6 +77,7 @@ export class CoachController {
   private timer: NodeJS.Timeout | null = null;
   private off: (() => void) | null = null;
   private busy = Promise.resolve();
+  private importing: Promise<void> | null = null;
 
   constructor(private readonly o: ControllerOptions) {}
 
@@ -119,6 +126,10 @@ export class CoachController {
         return this.refreshMatches();
       case "replaysOpened":
         return this.refreshMatches();
+      case "importReplays":
+        // Not awaited: the picker stays open as long as the user likes, and other page messages must not wait for it.
+        if (!this.importing) this.importing = this.importReplays(m.pick).finally(() => (this.importing = null));
+        return;
       case "watchMatch":
         await this.o.viewer.watchMatch(m.matchId, m.over).catch((e: unknown) =>
           log.warn("watch match failed", { matchId: m.matchId, error: String(e).slice(0, 500) }),
@@ -154,6 +165,40 @@ export class CoachController {
         return;
       default:
         return;
+    }
+  }
+
+  /** Settles when the running import (if any) is done (tests). */
+  importIdle(): Promise<void> {
+    return this.importing ?? Promise.resolve();
+  }
+
+  /** Import button: pick, copy and analyse, telling the page how it goes. One import at a time. */
+  async importReplays(pick: ImportPick): Promise<void> {
+    const status = (s: Partial<ImportStatus> & Pick<ImportStatus, "state">) =>
+      this.o.channel
+        .post({ type: "importStatus", status: { added: 0, duplicates: 0, rejected: 0, error: null, ...s } })
+        .catch((e: unknown) => void this.o.log.warn("import status not sent", { error: String(e) }));
+    if (!this.o.pickReplays) {
+      await status({ state: "failed", error: "This Coach build can't open a file picker." });
+      return;
+    }
+    try {
+      await status({ state: "picking" });
+      const picked = (await this.o.pickReplays(pick)) ?? [];
+      if (!picked.length) {
+        await status({ state: "canceled" });
+        return;
+      }
+      await status({ state: "importing" });
+      const files = pick === "folder" ? await vrfFilesIn(picked) : picked;
+      const counts = await this.o.data.ops.importReplays(files);
+      this.o.log.info("import done", { pick, picked: picked.length, ...counts });
+      await status({ state: "done", ...counts });
+      await this.refreshMatches();
+    } catch (e) {
+      this.o.log.error("import failed", { pick, error: String(e).slice(0, 500) });
+      await status({ state: "failed", error: "Coach could not import these files. See its log." });
     }
   }
 

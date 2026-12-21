@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray } from "electron";
 import electronUpdater from "electron-updater";
-import type { PanelState } from "@vaim-coach/contracts";
+import type { ImportPick, PanelState } from "@vaim-coach/contracts";
 import type { ViewerPayload } from "@vaim-coach/viewer";
 import { fileLogger } from "../api/log.js";
 import { resolvePaths } from "../db/paths.js";
@@ -149,6 +149,7 @@ async function main(): Promise<void> {
     workerUrl: pathToFileURL(unpacked("worker.mjs")),
     // Claude runs `<this exe> <app.asar.unpacked>/dist/mcp.mjs` with ELECTRON_RUN_AS_NODE=1: plain Node, no install.
     claude: { exe: process.execPath, script: unpacked("mcp.mjs") },
+    pickReplays: (pick) => pickReplays(pick, config.demos.folder ?? paths.demos),
     coachUpdates: {
       status: () => coachStatus,
       check: async () => {
@@ -202,3 +203,19 @@ void main().catch((e: unknown) => {
   void dialog.showErrorBox("vaim-coach", `Coach could not start: ${String(e)}`);
   app.exit(1);
 });
+
+/**
+ * The Replays home's Import picker: Coach's own dialog (the game's page never sees paths). Coach is brought to the
+ * front first so the dialog is not hidden behind openVaim's window. null when canceled.
+ */
+async function pickReplays(pick: ImportPick, demos: string): Promise<string[] | null> {
+  app.focus({ steal: true });
+  const r = await dialog.showOpenDialog({
+    title: pick === "folder" ? "Import a folder of VALORANT replays" : "Import VALORANT replays",
+    buttonLabel: "Import",
+    ...(existsSync(demos) ? { defaultPath: demos } : {}),
+    properties: pick === "folder" ? ["openDirectory"] : ["openFile", "multiSelections"],
+    ...(pick === "folder" ? {} : { filters: [{ name: "VALORANT replays", extensions: ["vrf"] }] }),
+  });
+  return r.canceled ? null : r.filePaths;
+}
