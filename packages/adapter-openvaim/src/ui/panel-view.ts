@@ -1,12 +1,11 @@
-// The Coach screen ("03 // COACH"): a full screen under the game's top bar, cinematic rather than a dashboard. Left: the
-// screen title, the last match and one line on what Coach is doing (connecting / not running / analyzing / ready),
-// then one focal (the biggest leak as a huge number, or the pipeline step while analyzing) and a band of few big
-// numbers. Right: top weaknesses and the clips as typographic bands with Watch / Train, the training carry-over. Base:
-// the update strip and the TRAIN call to action. Pure DOM from the PanelState contract; never innerHTML for data.
-// Knows nothing about openVaim.
-// Motion: one multi-part intro per open (the screen wipes in from the right, the title wipes, the focal number drops,
-// the stats rise, bands slide in, the CTA grows from its coral strip last), timed by choreograph() cues. Re-renders
-// after the intro stay still; nothing runs while the screen is hidden. Esc (or a click on the top bar) closes it.
+// The Coach screen: a full screen under the game's top bar with one reading order. Top line: which match this is and
+// how it went. Stage: the one thing to fix as a plain sentence ("Your flick landed 6.2° off the head"), what is usual
+// for this player, what the term means, Watch / Train, and next to it the same miss drawn to scale. Below, left to
+// right: the other weaknesses in the same shape (their scales share one ruler, so they compare) and progress over
+// time. Every other state (connecting, off, analyzing, new patch, failed, no match yet, clean) fills the same places.
+// Pure DOM from the PanelState contract; never innerHTML for data. Knows nothing about openVaim.
+// Motion: one intro per open (the screen wipes in, then the parts at their choreograph() cues, top to bottom).
+// Re-renders after the intro stay still; nothing runs while the screen is hidden. Esc or a press on the top bar closes it.
 import type { MetricName, PanelState } from "@vaim-coach/contracts";
 import { choreograph } from "@vaim-coach/ui-theme";
 import { ensureStyles } from "./styles.js";
@@ -35,10 +34,10 @@ export const EMPTY_STATE: PanelState = {
   update: { coach: "current", openVaim: "unknown", parser: "current" },
 };
 
-/** Intro cues (ms from open). The CTA is last: its strip grows, then its label fades in (~1 s). */
-export const CUES = { panel: 0, head: 120, hero: 160, focus: 300, stats: 440, list: 380, clips: 620, carry: 760, foot: 800, cta: 880 } as const;
+/** Intro cues (ms from open), in reading order. */
+export const CUES = { head: 120, hero: 200, pic: 380, next: 560 } as const;
 /** How long the open intro may run before the panel drops its animations (last cue + its longest part, with margin). */
-export const INTRO_MS = 2000;
+export const INTRO_MS = 1800;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -65,17 +64,35 @@ export function updateLine(u: PanelState["update"]): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
-/** Short names for the metrics (template text, never LLM). */
-export const METRIC_LABEL: Record<MetricName, string> = {
-  xhair_yaw_err: "Crosshair yaw",
-  xhair_pitch_err: "Crosshair height",
-  flick_err: "Flick error",
-  overshoot: "Overshoot",
-  t_first_shot: "First shot",
-  t_first_dmg: "Time to damage",
-  moving_shot_share: "Moving shots",
-  off_head_share: "Off head level",
-  settle_ms: "Settle time",
+type Say = readonly [before: string, value: string, after: string];
+/** A metric in plain words (template text, never LLM). Every metric is lower-is-better. */
+interface Words {
+  name: string;
+  /** What happened in this fight; the value (with its unit) stands out in the middle. */
+  say(v: string, signed: number): Say;
+  usual(v: string): string;
+  /** "<name> is ...": what the term means. */
+  means: string;
+}
+export const METRIC_TEXT: Record<MetricName, Words> = {
+  xhair_yaw_err: { name: "Crosshair placement", say: (v, n) => ["Your crosshair was ", v, ` to the ${n > 0 ? "left" : "right"} of the enemy`], usual: (v) => `You are usually ${v} off.`,
+    means: "how far you still have to turn when an enemy appears" },
+  xhair_pitch_err: { name: "Crosshair height", say: (v, n) => ["Your crosshair was ", v, ` too ${n > 0 ? "low" : "high"}`], usual: (v) => `You are usually ${v} off.`,
+    means: "how far above or below the head you aim when an enemy appears" },
+  flick_err: { name: "Flick error", say: (v) => ["Your flick landed ", v, " off the head"], usual: (v) => `You usually miss by ${v}.`,
+    means: "the gap between your crosshair and the head at your first shot" },
+  overshoot: { name: "Overshoot", say: (v) => ["You swung ", v, " past the enemy"], usual: (v) => `You usually go ${v} too far.`,
+    means: "how far your crosshair flies past the enemy before you shoot" },
+  t_first_shot: { name: "First shot", say: (v) => ["You took ", v, " to shoot"], usual: (v) => `You usually need ${v}.`,
+    means: "the time from seeing the enemy to your first bullet" },
+  t_first_dmg: { name: "First hit", say: (v) => ["You took ", v, " to land a hit"], usual: (v) => `You usually need ${v}.`,
+    means: "the time from seeing the enemy to your first hit" },
+  moving_shot_share: { name: "Shooting while moving", say: (v) => ["You fired ", v, " of your shots while moving"], usual: (v) => `It is usually ${v}.`,
+    means: "the share of bullets you fired while too fast on your feet to shoot straight" },
+  off_head_share: { name: "Head level", say: (v) => ["Your aim was off head height ", v, " of the time"], usual: (v) => `It is usually ${v}.`,
+    means: "the share of the fight before your first shot with your crosshair above or below the head" },
+  settle_ms: { name: "Settling", say: (v) => ["Your aim needed ", v, " to settle"], usual: (v) => `You usually need ${v}.`,
+    means: "the time until your crosshair stops on the enemy" },
 };
 
 /** Units of the metrics (mirrors contracts METRIC_UNITS; a type import keeps zod out of the in-page bundle). */
@@ -93,11 +110,7 @@ export function metricValue(metric: MetricName, value: number): { value: string;
   return { value: String(Math.round(v * 100)), unit: "%" };
 }
 
-/** Severity of a weakness from its worst clip's distance to the player's own baseline. */
-export function severity(z: number): "high" | "mid" | "low" {
-  const a = Math.abs(z);
-  return a >= 2.5 ? "high" : a >= 1.5 ? "mid" : "low";
-}
+const textOf = (m: MetricName, value: number) => { const v = metricValue(m, value); return v.unit === "ms" ? `${v.value} ms` : v.value + v.unit; };
 
 type Clip = PanelState["clips"][number];
 export interface Weakness { metric: MetricName; clips: Clip[]; worst: Clip }
@@ -116,50 +129,81 @@ export function weaknesses(clips: readonly Clip[]): Weakness[] {
 
 type CarryOver = NonNullable<PanelState["carryOver"]>[number];
 const SVG = "http://www.w3.org/2000/svg";
-const W = 312, H = 44, LINE_H = 18, BAR_H = 16;
-
-function svgEl(doc: Document, tag: string, attrs: Record<string, string>): SVGElement {
-  const e = doc.createElementNS(SVG, tag) as SVGElement;
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+function svgEl(tag: string, attrs: Record<string, string | number>, text?: string): SVGElement {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  if (text) e.textContent = text;
   return e;
 }
 
-/**
- * One column per match, oldest left. Grey bar = rounds of the drill type played before that match;
- * the line = the match median, drawn so up = better (every metric is lower-is-better). Recent matches are bright.
- */
-export function sparkline(doc: Document, c: CarryOver): SVGSVGElement {
-  const svg = svgEl(doc, "svg", { viewBox: `0 0 ${W} ${H}`, width: String(W), height: String(H), role: "img", "aria-label": c.line, preserveAspectRatio: "none" }) as SVGSVGElement;
-  const n = c.matches.length;
-  const col = W / n;
-  const maxR = Math.max(1, ...c.matches.map((m) => m.rounds));
-  const meds = c.matches.map((m) => m.median);
-  const lo = Math.min(...meds), hi = Math.max(...meds);
-  const y = (v: number) => (hi === lo ? 4 + LINE_H / 2 : 4 + ((v - lo) / (hi - lo)) * LINE_H);
-  const firstRecent = n - c.recent;
-  svg.append(svgEl(doc, "rect", { class: "vc-recent", x: (firstRecent * col).toFixed(1), y: "0", width: (c.recent * col).toFixed(1), height: String(H) }));
-  c.matches.forEach((m, i) => {
-    const h = m.rounds ? Math.max(2, (m.rounds / maxR) * BAR_H) : 0;
-    if (h) svg.append(svgEl(doc, "rect", { class: "vc-bar", x: (i * col + col * 0.3).toFixed(1), y: (H - h).toFixed(1), width: (col * 0.4).toFixed(1), height: h.toFixed(1), opacity: i >= firstRecent ? "1" : ".5" }));
-  });
-  const pts = c.matches.map((m, i) => `${(i * col + col / 2).toFixed(1)},${y(m.median).toFixed(1)}`);
-  svg.append(svgEl(doc, "polyline", { class: "vc-trend", points: pts.join(" ") }));
-  pts.forEach((p, i) => {
-    const [cx = "0", cy = "0"] = p.split(",");
-    svg.append(svgEl(doc, "circle", { class: "vc-trend", cx, cy, r: i >= firstRecent ? "3" : "2" }));
-  });
-  return svg;
+/** The picture's enemy stands 15 m away: one metre there is 3.82° of view, 1 cm is 0.0382°. */
+const DEG_PER_CM = 0.0382;
+/** Rifle run speed 5.4 m/s: what a running enemy covers per ms, in degrees at 15 m. */
+const DEG_PER_MS = 0.54 * DEG_PER_CM;
+/** An enemy in cm, the middle of the head at 0,0: legs, upper body, head, rifle, seams. */
+const ENEMY = ["M-19 92H19L24 112 20 134 23 161 27 168H9L7 136 1 108-6 136-8 168H-26L-22 161-20 134-24 112Z",
+  "M-8 15H8L11 20 25 25 32 40 34 57 20 64 18 78 20 94H-20L-18 78-20 62-34 55-32 38-25 25-11 20Z",
+  "M-7-15L1-17 8-13 11-4 9 6 4 13H-4L-9 6-11-4Z",
+  "M-40 41L-24 46-6 50 18 57 21 64 31 68 29 75 14 69 6 66 3 78-4 76-2 64-12 60-15 68-21 66-19 57-41 47Z",
+  "M-8-3H8M-12 21L-9 44M12 21L10 50M-19 84H19M-22 112H-10M12 112H22"];
+/** Head to floor, in degrees. */
+const TALL = 168 * DEG_PER_CM;
+const PW = 760;
+
+/** The weakness drawn to scale: a miss next to the head, a delay as the way a running enemy covers, a share as ten bars. */
+function picture(clip: Clip): { svg: SVGElement; caption: string } {
+  const svg = svgEl("svg", { "aria-hidden": "true" });
+  const size = (h: number) => svg.setAttribute("viewBox", `0 0 ${PW} ${Math.round(h)}`);
+  const enemy = (x: number, y: number, k: number, cls: string) => {
+    const g = svgEl("g", { class: `vc-pic-${cls}`, transform: `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(k * DEG_PER_CM).toFixed(3)})` });
+    g.append(...ENEMY.map((d) => svgEl("path", { d })));
+    svg.append(g);
+  };
+  const line = (cls: string, d: string) => svg.append(svgEl("path", { d, class: cls }));
+  const note = (x: number, y: number, text: string, cls = "") => svg.append(svgEl("text", { x: x.toFixed(1), y: y.toFixed(1), class: cls }, text));
+  const v = Math.abs(clip.value), usual = clip.usual ?? 0, unit = UNIT[clip.dominant];
+  if (unit === "share") {
+    for (let i = 0; i < 10; i++) line(i < Math.round(v * 10) ? "vc-pic-bad" : "vc-pic-rest", `M${82 + i * 60} 10h38l-14 210h-38Z`);
+    size(230);
+    return { svg, caption: clip.dominant === "moving_shot_share" ? "Each bar is a tenth of your shots. Red ones were fired on the move." : "Each bar is a tenth of the time. Red is off head height." };
+  }
+  if (unit === "ms") {
+    const far = v * DEG_PER_MS, normal = usual * DEG_PER_MS, k = Math.min(46, 560 / Math.max(far, normal));
+    const x0 = (PW - far * k) / 2, y = 62, foot = y + TALL * k + 16;
+    enemy(x0, y, k, "ghost");
+    if (usual) { enemy(x0 + normal * k, y, k, "ghost"); note(x0 + normal * k, 24, "your usual", "is-good"); }
+    enemy(x0 + far * k, y, k, "enemy");
+    line("vc-pic-miss", `M${x0} ${foot}H${x0 + far * k}`);
+    note(x0, foot + 28, "you see them");
+    note(x0 + far * k, foot + 28, "this fight", "is-bad");
+    size(foot + 38);
+    return { svg, caption: "How far a running enemy gets in that time, seen from 15 m." };
+  }
+  const tall = clip.dominant === "xhair_pitch_err", side = clip.dominant === "xhair_yaw_err" && clip.value > 0 ? -1 : 1, down = clip.value > 0 ? 1 : -1;
+  const k = Math.min(46, (tall ? 330 : 520) / Math.max(v, usual * 1.5, 1)), ring = usual * k;
+  const x = tall ? PW / 2 : PW / 2 - (side * v * k) / 2, y = Math.max(40, ring + 6, tall && down < 0 ? v * k + 30 : 0);
+  const cx = tall ? x : x + side * v * k, cy = tall ? y + down * v * k : y;
+  enemy(x, y, k, "enemy");
+  if (usual) {
+    svg.append(svgEl("circle", { cx: x, cy: y, r: ring.toFixed(1), class: "vc-pic-usual" }));
+    note(x - side * (ring + 58), y + 6, "your usual", "is-good");
+  }
+  line("vc-pic-miss", `M${x} ${y}L${cx} ${cy}`);
+  line("vc-pic-cross", `M${cx - 24} ${cy}h16M${cx + 8} ${cy}h16M${cx} ${cy - 24}v16M${cx} ${cy + 8}v16`);
+  note(tall ? cx + 100 : cx, tall ? cy + 6 : cy + 54, clip.dominant === "flick_err" ? "your shot" : "your crosshair", "is-bad");
+  size(Math.max(y + TALL * k, cy + 30) + 6);
+  return { svg, caption: "To scale for an enemy 15 m away." };
 }
 
 const canUpdate = (u: PanelState["update"]) => u.openVaim === "available" || u.coach === "available" || u.parser === "available";
 
 /**
- * What Coach is doing, for the panel's headline and the top-bar button: `connecting` until the first state arrives,
+ * What Coach is doing, for the screen and the top-bar button: `connecting` until the first state arrives,
  * `offline` when Coach stopped answering or reports no game link, `analyzing` while the last replay is in the pipeline.
  */
 export type PanelMode = "connecting" | "offline" | "analyzing" | "waiting" | "failed" | "empty" | "ready";
 const BUSY = ["queued", "converting", "ingesting", "analyzing"] as const;
-const BUSY_LABEL = ["Queued", "Converting", "Reading", "Analyzing"] as const;
+const BUSY_LABEL = ["In line", "Unpacking", "Reading", "Measuring"] as const;
 export function panelMode(state: PanelState, link: boolean | null): PanelMode {
   if (link === false || state.health === "down") return "offline";
   if (link === null) return "connecting";
@@ -168,48 +212,46 @@ export function panelMode(state: PanelState, link: boolean | null): PanelMode {
   if ((BUSY as readonly string[]).includes(s)) return "analyzing";
   return s === "waiting_for_parser" ? "waiting" : s === "failed" ? "failed" : "ready";
 }
-/** Status pill per mode (the dot keeps the health colors; analyzing pulses amber). */
-const PILL: Record<PanelMode, string> = {
-  connecting: "Connecting", offline: "Not running", analyzing: "Analyzing", waiting: "Coach running",
-  failed: "Coach running", empty: "Coach running", ready: "Coach running",
+/** The status in the top line, per mode. */
+const STATUS: Record<PanelMode, string> = {
+  connecting: "Connecting", offline: "Not connected", analyzing: "Reading a match", waiting: "Coach is on", failed: "Coach is on", empty: "Coach is on", ready: "Coach is on",
 };
-/** The line under the title (template text, never LLM). */
-function leadLine(mode: PanelMode, state: PanelState): string {
-  switch (mode) {
-    case "connecting": return "Waking Coach up…";
-    case "offline": return "Coach isn't answering. Start VaimCoach and this screen fills in by itself.";
-    case "analyzing": return "Reading your last match. The clips land here when it's done.";
-    case "waiting": return "This VALORANT patch is new. Coach analyzes it as soon as its replay parser is out.";
-    case "failed": return "Coach couldn't read your last match. The next one gets a fresh try.";
-    case "empty": return "Play a VALORANT match and Coach picks it up.";
-    case "ready": return state.unreviewed > 0 ? `${state.unreviewed} clip${state.unreviewed === 1 ? "" : "s"} waiting for your review` : "All clips reviewed";
-  }
-}
+/** The stage without a weakness to show: tag, headline, what happens next (template text, never LLM). */
+const STAGE: Record<PanelMode, readonly [tag: string, say: string, text: string]> = {
+  connecting: ["One moment", "Connecting to Coach", "This takes a few seconds."],
+  offline: ["Start Coach", "The Coach app is not running", "Start it on this PC. Your last match then shows up here by itself."],
+  analyzing: ["New match", "Coach is reading your match", "The first thing to fix shows up here when it is done."],
+  waiting: ["New VALORANT patch", "Coach can't read this patch yet", "It needs an update first, then it reads this match by itself."],
+  failed: ["That didn't work", "Coach couldn't read this match", "Your next match gets a fresh try."],
+  empty: ["No match yet", "Play a VALORANT match", "Coach finds the replay by itself and shows you the one thing to fix first."],
+  ready: ["Clean match", "Nothing stood out", "No fight was clearly worse than your usual level."],
+};
+/** How Coach works, in the places of the weaknesses while there are none. */
 const HOW = [
-  ["Play VALORANT", "Coach picks up every new replay by itself."],
-  ["Coach reads it", "Each duel measured against your own baseline. Plain numbers, no guesses."],
-  ["Review, then train", "Watch your worst moments here and drill exactly that gap."],
+  ["You play", "Coach picks up every new VALORANT replay on this PC."],
+  ["Coach measures", "Each fight is compared with how you usually aim."],
+  ["You fix one thing", "Watch the moment again, then train exactly that."],
 ] as const;
 /** How long the panel waits for Coach's answer after it asked, before it says Coach is not running. */
 export const ANSWER_MS = 3500;
 
-const HEALTH_TITLE: Record<PanelState["health"], string> = {
-  ok: "All Coach features work", degraded: "Some Coach features are off", down: "Coach is not connected",
+/** The order of the weaknesses, in words. */
+const ORDER = ["Fix this first", "Then this", "After that"] as const;
+const OUTCOME: Record<Clip["outcome"], string> = {
+  won: "You won this fight.", lost: "You lost this fight.", traded: "A teammate traded you.", disengaged: "The fight broke off.",
 };
-const OUTCOME: Record<Clip["outcome"], string> = { won: "Won", lost: "Lost", traded: "Traded", disengaged: "Left" };
-const SEVERITY_CHIP = { high: "vc-chip vc-chip-coral", mid: "vc-chip vc-chip-gold", low: "vc-chip vc-chip-line" } as const;
-const TREND_TEXT = { better: "▲ better", worse: "▼ worse", same: "— steady" } as const;
+const TREND: Record<CarryOver["trend"], string> = { better: "getting better", worse: "getting worse", same: "holding steady" };
 
-/** "13–11" → my rounds share (0..1), or null. */
-function scoreShare(score: string | null): number | null {
-  const m = score ? /^(\d+)\D+(\d+)$/.exec(score.trim()) : null;
-  if (!m) return null;
-  const a = Number(m[1]), b = Number(m[2]);
-  return a + b > 0 ? a / (a + b) : null;
+/** "13–11" → "Won 13–11" and its tone; my rounds come first. */
+function result(score: string): { text: string; tone: string } {
+  const m = /^(\d+)\D+(\d+)$/.exec(score.trim());
+  const d = m ? Number(m[1]) - Number(m[2]) : NaN;
+  return d > 0 ? { text: `Won ${score}`, tone: "good" } : d < 0 ? { text: `Lost ${score}`, tone: "bad" } : { text: d === 0 ? `Draw ${score}` : score, tone: "" };
 }
+const day = (at: number, time = false) => new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", ...(time ? { hour: "2-digit", minute: "2-digit" } : {}) });
 
-/** What the screen tells its owner: every change of what Coach is doing, and every open / close. */
-export interface PanelEvents { mode?(mode: PanelMode): void; open?(isOpen: boolean): void }
+/** What the screen tells its owner (what Coach is doing, open / close) and asks it for (picture candidates of a map). */
+export interface PanelEvents { mode?(mode: PanelMode): void; open?(isOpen: boolean): void; art?(map: string): string[] }
 
 /**
  * `events` hear what Coach is doing and when the screen opens or closes (the top-bar button shows both). The panel is a full screen
@@ -237,221 +279,170 @@ export function createPanel(host: HTMLElement, onAction: (action: PanelAction) =
   const fire = (action: PanelAction) => (e: Event) => { e.stopPropagation(); try { onAction(action); } catch { /* never into the game */ } };
   const button = (label: string, action: PanelAction, cls: string) => {
     const b = el("button", cls);
-    b.append(el("span", undefined, label));
-    b.append(el("i", "vc-chev")); // every action button: the chevron slides on hover (kit)
+    b.append(el("span", undefined, label), el("i", "vc-chev")); // the chevron slides on hover (kit)
     b.addEventListener("click", fire(action));
     return b;
   };
-  const sub = (label: string, at = "") => {
-    const row = cue(el("div", "vc-cp-sub"), at);
-    row.append(el("span", "vc-label vc-psec", label), el("i", "vc-ruler"));
-    return row;
+  /** Coral only on the stage: one action on the screen leads. */
+  const watch = (c: Clip, n: number) => button("Watch the moment", { type: "watchClip", clipId: c.id }, `${n ? "vc-btn" : "vc-btn-primary"} vc-cp-watch`);
+  const warmup = (cls: string) => {
+    const b = button("Start a warmup", { type: "runWarmup" }, `${cls} vc-cp-warm`);
+    b.title = "A playlist built from your weaknesses";
+    return b;
   };
 
+  /** Which match, how it went, a waiting update, and whether Coach is there. */
   function header(): HTMLElement {
+    const r = state.lastReplay;
     const head = cue(el("header", "vc-cp-head"), "head");
-    const close = el("button", "vc-icon-btn vc-close");
-    close.append(el("span", undefined, "×"));
-    close.setAttribute("aria-label", "Close");
-    close.addEventListener("click", (e) => { e.stopPropagation(); hide(); });
-    const pill = el("span", "vc-cp-health");
-    pill.dataset.health = state.health;
-    pill.title = mode === "offline" ? HEALTH_TITLE.down : HEALTH_TITLE[state.health];
-    const dot = el("span", "vc-dot");
+    head.append(el("h2", "vc-cp-map", r ? (r.map ?? "Unknown map") : "Coach"));
+    if (r?.score) {
+      const { text, tone } = result(r.score);
+      const b = el("b", "vc-cp-score", text);
+      b.dataset.tone = tone;
+      head.append(b);
+    }
+    if (r) head.append(el("div", "vc-cp-meta", ["Last match", r.agent && `as ${r.agent}`, r.playedAt && day(r.playedAt, true), r.fights && `${r.fights} fights measured`].filter(Boolean).join(" · ")));
+    const news = updateLine(state.update);
+    if (news) {
+      const box = el("div", "vc-cp-update");
+      const text = el("div", undefined, news);
+      text.title = news;
+      box.append(text);
+      if (canUpdate(state.update)) box.append(button("Update all", { type: "updateAll" }, "vc-btn"));
+      head.append(box);
+    }
+    const pill = el("div", "vc-cp-health");
+    const dot = el("i", "vc-dot");
     dot.dataset.health = mode === "offline" ? "down" : state.health;
-    pill.append(dot, el("span", "vc-pstatus-text", PILL[mode]));
-    const back = el("span", "vc-cp-back");
-    back.append(el("b", "vc-kbd", "Esc"), doc.createTextNode("Back"));
-    const kick = el("span", "vc-cp-kick");
-    kick.append(el("b", undefined, "03"), doc.createTextNode(" // Coach · Weakness report"));
-    head.append(kick, pill, back, close);
+    pill.append(dot, el("div", "vc-cp-status", mode !== "offline" && state.health === "degraded" ? "Coach is on, some features are off" : STATUS[mode]));
+    const close = el("button", "vc-cp-close");
+    close.setAttribute("aria-label", "Close");
+    close.append(el("b", undefined, "Esc"), el("i", undefined, "×"));
+    close.addEventListener("click", (e) => { e.stopPropagation(); hide(); });
+    head.append(pill, close);
     return head;
   }
 
-  /** Title block: the screen's name, the last match and one line on what Coach is doing. */
-  function hero(): HTMLElement {
-    const r = state.lastReplay;
-    const box = cue(el("div", "vc-cp-hero"), "hero");
-    const meta = el("div", "vc-cp-meta");
-    meta.append(el("span", "vc-cp-map", r ? (r.map ?? "Unknown map") : "No match yet"));
-    if (r?.score) meta.append(el("span", "vc-cp-score", r.score));
-    if (state.unreviewed > 0) meta.append(el("span", "vc-chip vc-chip-coral vc-cp-new", `${state.unreviewed} new`));
-    else if (state.clips.length) meta.append(el("span", "vc-chip vc-chip-line vc-cp-new", "Reviewed"));
-    box.append(el("h2", "vc-display vc-cp-title", "Coach"), meta, el("p", "vc-cp-status", leadLine(mode, state)));
+  /** The words of one weakness, the same for the stage and the smaller ones: order, sentence, usual, meaning, fight, actions. */
+  function fix(w: Weakness, n: number, box: HTMLElement): HTMLElement {
+    const c = w.worst, t = METRIC_TEXT[w.metric];
+    box.dataset.metric = w.metric;
+    box.dataset.clip = c.id;
+    const [before, value, after] = t.say(textOf(w.metric, c.value), c.value);
+    const say = el("h3", "vc-cp-say", before);
+    say.append(el("b", undefined, value), after);
+    const means = el("div", "vc-cp-means");
+    means.append(el("b", undefined, t.name), `: ${t.means}. Lower is better.`);
+    box.append(el("div", "vc-cp-tag", ORDER[n]), say, el("div", "vc-cp-usual", c.usual ? t.usual(textOf(w.metric, c.usual)) : "Coach needs more fights to know your usual."));
+    if (n && c.usual) {
+      // One ruler for all: the usual always sits at a third, so twice as far right is twice as bad.
+      const scale = el("div", "vc-cp-scale");
+      scale.setAttribute("aria-hidden", "true");
+      scale.style.setProperty("--v", `${Math.min(100, (Math.abs(c.value) / c.usual) * 33.3).toFixed(1)}%`);
+      scale.append(el("i"), el("div", undefined, "usual"), el("b", undefined, "this fight"));
+      box.append(scale);
+    }
+    const where = [`Round ${c.round + 1} at ${c.t_round}`, c.weapon, c.enemy_agent && `against ${c.enemy_agent}`].filter(Boolean).join(", ");
+    const acts = el("div", "vc-cp-acts");
+    acts.append(watch(c, n), button("Train it", { type: "trainClip", clipId: c.id }, "vc-btn vc-cp-train"));
+    for (const more of w.clips) if (more !== c) {
+      const b = button(`Also round ${more.round + 1}, ${more.t_round}`, { type: "watchClip", clipId: more.id }, "vc-btn-text vc-cp-more");
+      b.title = more.line;
+      acts.append(b);
+    }
+    box.append(means, el("div", "vc-cp-where", `${where}. ${OUTCOME[c.outcome]}`), acts);
     return box;
   }
 
-  /** The focal: the worst clip as one big number, or what Coach is busy with. */
-  function focus(): HTMLElement {
-    const box = cue(el("div", "vc-cp-focus"), "focus");
-    const worst = weaknesses(state.clips)[0]?.worst;
-    if (mode === "ready" && worst) {
-      const v = metricValue(worst.dominant, worst.value);
-      const num = el("span", "vc-cp-big", v.value);
-      num.append(el("small", undefined, v.unit));
-      const side = el("div", "vc-cp-fside");
-      const line = el("p", "vc-cp-fline", worst.line);
-      side.append(el("b", "vc-cp-fname", METRIC_LABEL[worst.dominant]),
-        el("span", "vc-cp-fsub", [`R${worst.round + 1} ${worst.t_round}`, worst.weapon, worst.enemy_agent && `vs ${worst.enemy_agent}`].filter(Boolean).join(" · ")),
-        line, button("Watch the clip", { type: "watchClip", clipId: worst.id }, "vc-btn-primary vc-cp-fwatch"));
-      box.dataset.mode = "ready";
-      box.append(el("span", "vc-cp-flabel", "Biggest leak"), num, side);
-      return box;
+  /** The stage: the one thing to fix and its picture, or what Coach is doing instead. */
+  function hero(first: Weakness | undefined): HTMLElement {
+    const stage = el("div", "vc-cp-hero");
+    const lead = cue(el("div", "vc-cp-lead"), "hero");
+    if (first) fix(first, 0, lead);
+    else {
+      const [tag, say, text] = STAGE[mode];
+      lead.append(el("div", "vc-cp-tag", tag), el("h3", "vc-cp-say", say), el("div", "vc-cp-usual", mode === "analyzing" && state.progress ? `${state.progress.ready} of ${state.progress.total} ready. ${text}` : text));
+      if (mode === "analyzing") {
+        const at = (BUSY as readonly string[]).indexOf(state.lastReplay?.status ?? "");
+        const steps = el("ol", "vc-cp-steps");
+        BUSY_LABEL.forEach((l, i) => {
+          const s = el("li", undefined, l);
+          s.dataset.step = i < at ? "done" : i === at ? "now" : "next";
+          steps.append(s);
+        });
+        lead.append(steps);
+      } else if (mode !== "offline" && mode !== "connecting") {
+        const acts = el("div", "vc-cp-acts");
+        acts.append(warmup("vc-btn-primary"));
+        lead.append(acts);
+      }
     }
-    box.dataset.mode = mode;
-    if (mode === "analyzing") {
-      const at = (BUSY as readonly string[]).indexOf(state.lastReplay?.status ?? "");
-      const steps = el("ol", "vc-cp-steps");
-      BUSY_LABEL.forEach((l, i) => {
-        const s = el("li", undefined, l);
-        s.dataset.step = i < at ? "done" : i === at ? "now" : "next";
-        steps.append(s);
-      });
-      box.append(el("span", "vc-cp-flabel", "Working on it"), el("b", "vc-cp-fname", BUSY_LABEL[Math.max(0, at)]), steps);
-    } else {
-      const word = { connecting: "Linking", offline: "Offline", waiting: "New patch", failed: "No read", empty: "Standby", ready: "Clean" }[mode];
-      box.append(el("span", "vc-cp-flabel", mode === "offline" ? "Coach status" : "Status"), el("b", "vc-cp-fname vc-cp-fword", word));
+    let urls: string[] = [];
+    try { urls = events.art?.(state.lastReplay?.map ?? "Ascent") ?? []; } catch { /* no picture */ }
+    const art = el("i", "vc-cp-art");
+    if (urls.length) art.style.backgroundImage = urls.map((u) => `url("${u}")`).join(",");
+    stage.append(cue(art, "pic"), lead);
+    if (first) {
+      const pic = cue(el("figure", "vc-cp-pic"), "pic");
+      const { svg, caption } = picture(first.worst);
+      pic.append(svg, el("figcaption", undefined, caption));
+      stage.append(pic);
     }
-    return box;
+    return stage;
   }
 
-  function stat(label: string, value: string, unit: string, delta: string, tone: "up" | "down" | "flat"): HTMLElement {
-    const s = cue(el("div", "vc-stat vc-cp-stat"), "");
-    s.dataset.tone = tone;
-    const num = el("span", "vc-stat-num", value);
-    if (unit) num.append(el("small", undefined, unit));
-    s.append(el("span", "vc-stat-label", label), num, el("span", `vc-stat-delta${tone === "up" ? " is-up" : tone === "down" ? " is-down" : ""}`, delta));
-    return s;
-  }
-
-  /** A few big numbers in one band: to review, last score, the training carry-over metrics (their chart is on the right). */
-  function stats(): HTMLElement {
-    const band = cue(el("div", "vc-cp-stats"), "stats");
-    const clips = state.clips.length;
-    const r = state.lastReplay;
-    const share = scoreShare(r?.score ?? null);
-    band.append(
-      stat("To review", String(state.unreviewed), clips ? `/${clips}` : "", clips ? `${clips} clip${clips === 1 ? "" : "s"} from the last match` : "No clips yet", state.unreviewed > 0 ? "down" : "flat"),
-      stat("Last match", r?.score ?? "—", "", r ? (r.map ?? "Unknown map") : "Waiting for a match", share === null ? "flat" : share > 0.5 ? "up" : share < 0.5 ? "down" : "flat"),
-    );
-    for (const c of state.carryOver ?? []) {
-      const last = c.matches[c.matches.length - 1];
-      const v = metricValue(c.metric, last?.median ?? 0);
-      const s = stat(METRIC_LABEL[c.metric], v.value, v.unit, `${TREND_TEXT[c.trend]} · last ${c.recent}`, c.trend === "better" ? "up" : c.trend === "worse" ? "down" : "flat");
-      s.dataset.metric = c.metric;
-      band.append(s);
-    }
-    return band;
-  }
-
-  function weaknessList(): HTMLElement[] {
-    const list = weaknesses(state.clips);
-    if (!list.length) return [];
-    const ol = el("ol", "vc-cp-list");
-    list.forEach((w, n) => {
-      const li = cue(el("li", "vc-cp-row"), n === 0 ? "list" : "");
-      li.dataset.metric = w.metric;
-      const b = el("button", "vc-cp-row-btn");
-      b.title = `Watch the worst one: ${w.worst.line}`;
-      const v = metricValue(w.metric, w.worst.value);
-      const text = el("span", "vc-cp-row-text");
-      const count = `${w.clips.length} clip${w.clips.length === 1 ? "" : "s"}`;
-      text.append(el("strong", undefined, METRIC_LABEL[w.metric]), el("small", undefined, `${count} · worst ${v.value}${v.unit} · R${w.worst.round + 1} ${w.worst.t_round}`));
-      const sev = severity(w.worst.z);
-      b.append(el("b", "vc-cp-row-n", String(n + 1)), text, el("span", `${SEVERITY_CHIP[sev]} vc-cp-sev`, sev));
-      b.addEventListener("click", fire({ type: "watchClip", clipId: w.worst.id }));
-      li.append(b);
-      ol.append(li);
+  /** One metric over the last matches: a bar per match (shorter = better), its value, its day, the drill rounds before it. */
+  function trend(c: CarryOver): HTMLElement {
+    const box = el("div", "vc-cp-trend");
+    box.dataset.metric = c.metric;
+    box.dataset.trend = c.trend;
+    const bars = el("div", "vc-cp-bars");
+    bars.setAttribute("role", "img");
+    bars.setAttribute("aria-label", c.line);
+    const max = Math.max(...c.matches.map((m) => m.median)) || 1;
+    c.matches.forEach((m, i) => {
+      const col = el("div");
+      if (i >= c.matches.length - c.recent) col.className = "is-new";
+      const bar = el("i");
+      bar.style.setProperty("--h", (m.median / max).toFixed(3));
+      col.append(el("b", undefined, textOf(c.metric, m.median)), bar, el("div", undefined, day(m.at)));
+      col.title = `${m.rounds} drill round${m.rounds === 1 ? "" : "s"} before this match`;
+      bars.append(col);
     });
-    return [sub("Top weaknesses", "list-60"), ol];
-  }
-
-  /** With nothing to review yet: how Coach works, three numbered bands (template text). */
-  function howTo(): HTMLElement[] {
-    const ol = el("ol", "vc-cp-list vc-cp-how");
-    HOW.forEach(([t, d], n) => {
-      const li = cue(el("li", "vc-cp-row-btn"), n === 0 ? "list" : "");
-      const text = el("span", "vc-cp-row-text");
-      text.append(el("strong", undefined, t), el("small", undefined, d));
-      li.append(el("b", "vc-cp-row-n", String(n + 1)), text);
-      ol.append(li);
-    });
-    return [sub("How Coach works", "list-60"), ol];
-  }
-
-  /** One clip as a band: number, round and time, metric, value, outcome, the template line, Watch / Train. */
-  function clipRow(clip: Clip, n: number): HTMLElement {
-    const row = cue(el("article", "vc-clip"), n === 0 ? "clips" : "");
-    row.dataset.clip = clip.id;
-    row.dataset.outcome = clip.outcome;
-    const num = el("span", "vc-clip-num", String(n + 1).padStart(2, "0"));
-    num.setAttribute("aria-hidden", "true");
-    const v = metricValue(clip.dominant, clip.value);
-    const mid = el("div", "vc-clip-mid");
-    const top = el("div", "vc-clip-meta");
-    top.append(el("b", "vc-clip-name", METRIC_LABEL[clip.dominant]), el("span", "vc-label", `R${clip.round + 1} · ${clip.t_round}`), el("span", "vc-chip vc-clip-out", OUTCOME[clip.outcome]));
-    const line = el("p", "vc-clip-line", clip.line);
-    line.title = clip.line;
-    mid.append(top, line);
-    const acts = el("div", "vc-clip-acts");
-    acts.append(button("Watch", { type: "watchClip", clipId: clip.id }, "vc-btn-primary vc-clip-watch"), button("Train this", { type: "trainClip", clipId: clip.id }, "vc-btn vc-btn-ghost vc-btn-sm vc-clip-train"));
-    const what = [clip.weapon, clip.enemy_agent && `vs ${clip.enemy_agent}`].filter(Boolean).join(" · ");
-    if (what) row.title = what;
-    row.append(num, mid, el("span", "vc-clip-val", `${v.value}${v.unit}`), acts);
-    return row;
-  }
-
-  function carryRow(c: CarryOver, i: number): HTMLElement {
-    const card = cue(el("div", "vc-carry"), i === 0 ? "carry" : "");
-    card.dataset.metric = c.metric;
-    card.dataset.trend = c.trend;
-    const head = el("div", "vc-carry-head");
-    head.append(el("span", "vc-label", METRIC_LABEL[c.metric]), el("span", `vc-chip ${c.trend === "better" ? "vc-chip-teal" : c.trend === "worse" ? "vc-chip-coral" : "vc-chip-line"}`, c.trend));
-    card.append(head, el("p", "vc-carry-line", c.line), sparkline(doc, c));
-    return card;
-  }
-
-  function cta(): HTMLElement {
-    const box = el("div", "vc-cp-train");
-    const b = cue(button("Train now", { type: "runWarmup" }, "vc-cta vc-cp-cta"), "cta");
-    b.title = "In-game gap warmup, built from these weaknesses";
-    box.append(cue(el("span", "vc-label vc-cp-cta-sub", "In-game gap warmup · AI playlist"), "cta+500"), b);
+    const line = c.line.replace(/^[^:]+: */, ""); // the headline names the metric already
+    box.append(el("h3", "vc-cp-say", `${METRIC_TEXT[c.metric].name}: ${TREND[c.trend]}`), el("div", "vc-cp-usual", `${line.charAt(0).toUpperCase()}${line.slice(1)}.`), bars,
+      el("div", "vc-cp-means", "Your typical fight in each match. A shorter bar is better."));
     return box;
   }
 
-  function footer(): HTMLElement {
-    const foot = cue(el("footer", "vc-foot"), "foot");
-    const line = updateLine(state.update);
-    foot.dataset.update = line ? "pending" : "current";
-    foot.append(el("i", "vc-foot-mark"), el("span", "vc-foot-text", line ?? "Everything is up to date"));
-    if (canUpdate(state.update)) foot.append(button("Update all", { type: "updateAll" }, "vc-btn-primary"));
-    return foot;
-  }
+  function column(n: number): HTMLElement { return cue(el("article", "vc-cp-col"), n ? "" : "next"); }
 
   function render(): void {
     const next = panelMode(state, link);
     if (next !== mode) { mode = next; try { events.mode?.(mode); } catch { /* never into the game */ } }
     root.dataset.mode = mode;
-    const left = el("div", "vc-cp-main");
-    left.append(hero(), focus(), stats());
-    const right = el("div", "vc-cp-side vc-scroll");
-    const weak = weaknessList();
-    right.append(...(weak.length ? weak : howTo()));
-    const clips = state.clips.slice(0, 3);
-    if (clips.length) {
-      const list = el("div", "vc-cp-clips");
-      clips.forEach((c, n) => list.append(clipRow(c, n)));
-      right.append(sub("Review these", "clips-60"), list);
+    const list = mode === "ready" ? weaknesses(state.clips) : [];
+    const cols = list.slice(1).map((w, i) => fix(w, i + 1, column(i)));
+    const carry = mode === "offline" || mode === "connecting" ? [] : (state.carryOver ?? []);
+    if (!list.length) HOW.slice(0, carry.length ? 2 : 3).forEach(([say, text], i) => {
+      const c = column(i);
+      c.append(el("div", "vc-cp-tag", ["First", "Then", "After that"][i]), el("h3", "vc-cp-say", say), el("div", "vc-cp-usual", text));
+      cols.push(c);
+    });
+    if (list.length || carry.length) {
+      const c = column(cols.length);
+      c.classList.add("vc-cp-time");
+      c.append(el("div", "vc-cp-tag", "Over time"), ...(carry.length ? carry.map(trend) : [el("h3", "vc-cp-say", "No trend yet"), el("div", "vc-cp-usual", "After three matches you see here if your aim gets better.")]));
+      if (list.length) c.append(warmup("vc-btn"));
+      cols.push(c);
     }
-    const carry = state.carryOver ?? [];
-    if (carry.length) {
-      right.append(sub("Training → matches", "carry-60"));
-      carry.forEach((c, i) => right.append(carryRow(c, i)));
-    }
-    const base = el("div", "vc-cp-base");
-    base.append(footer(), cta());
-    root.replaceChildren(el("i", "vc-cp-glow"), el("i", "vc-cp-ghost"), header(), left, right, base);
-    if (root.dataset.intro !== undefined) choreograph(root, { cues: CUES, stagger: 60 }); // data came in mid-intro
+    const band = el("div", "vc-cp-next");
+    band.append(...cols);
+    const body = el("div", "vc-cp-body vc-scroll");
+    body.append(hero(list[0]), band);
+    root.replaceChildren(header(), body);
+    if (root.dataset.intro !== undefined) choreograph(root, { cues: CUES, stagger: 80 }); // data came in mid-intro
   }
 
   /** The screen wipes in (its own entry), then every [data-vc] part plays at its cue. */
@@ -460,7 +451,7 @@ export function createPanel(host: HTMLElement, onAction: (action: PanelAction) =
     void root.offsetWidth;
     root.style.setProperty("--vc-at", "0ms");
     root.classList.add("vc-in");
-    choreograph(root, { cues: CUES, stagger: 60 });
+    choreograph(root, { cues: CUES, stagger: 80 });
   }
 
   function endIntro(): void {

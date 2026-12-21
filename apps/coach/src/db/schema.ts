@@ -148,7 +148,8 @@ export const MIGRATIONS: readonly string[] = [
     error      VARCHAR
   );
   `,
-  /* v2 */ `
+  /* v2 */ `ALTER TABLE replays ADD COLUMN duration_ms BIGINT;`,
+  /* v3 */ `
   -- Trainer rounds with aim detail (bridge → aimRound). (code, at) is the same key as trainer_rounds;
   -- a "native" round replaces a "record" one of the same key, never the other way round.
   CREATE TABLE aim_rounds (
@@ -159,7 +160,7 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (code, at_ms)
   );
   `,
-  /* v3 */ `
+  /* v4 */ `
   -- Bounded aim storage (aim-retention.ts): rounds outside the newest 500 / last 90 days are rolled up — targets
   -- emptied, the per-round values the profile needs kept in summary. detail = the stored round still has targets.
   ALTER TABLE aim_rounds ADD COLUMN detail BOOLEAN DEFAULT false;

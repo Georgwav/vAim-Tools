@@ -2,7 +2,6 @@
  * Coach composition root (Phase 4). Electron-free so the whole flow is testable in Node:
  * electron-main.ts passes a CoachSession channel and a BrowserWindow viewer; tests pass fakes.
  */
-import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { mapWalls } from "@vaim-coach/adapter-openvaim/map-walls";
 import type { AiConnectResult, AiConnectState, AiConnectTarget, ClaudeConnectResult, CoachConfig, ImportPick, PanelState } from "@vaim-coach/contracts";
@@ -45,6 +44,13 @@ export interface StartCoachOptions {
   claude?: { exe: string; script: string };
   /** Coach's own updater (electron-updater in the packaged app). */
   coachUpdates?: { status(): PanelState["update"]["coach"]; check(): Promise<void> };
+  /**
+   * false (the game started Coach in the background): nothing is downloaded until the user imports replays or opens
+   * Coach; see Coach.allowDownloads. Default true.
+   */
+  autoDownload?: boolean;
+  /** Downloads just became allowed (once). */
+  onDownloadsAllowed?: () => void;
   /** Parser pack auto-install. Default: from this repo's published releases; null disables (tests). */
   parser?: ParserUpdater | null;
   demosSettleMs?: number;
@@ -65,6 +71,8 @@ export interface Coach {
   /** Settings "AI coach" in openVaim: Claude or ChatGPT (desktop, via the Codex config). */
   connectAi(target: AiConnectTarget): Promise<AiConnectResult>;
   aiState(): Promise<AiConnectState>;
+  /** From now on Coach may install a newer replay reader by itself (no effect when it already may). */
+  allowDownloads(): void;
   stop(): Promise<void>;
 }
 
@@ -116,11 +124,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     db: () => data?.db ?? null,
     analyze: async (file, db) => {
       await reload();
-      try {
-        await analyzer(file, db);
-      } finally {
-        await controller?.refreshAll();
-      }
+      await analyzer(file, db); // the controller hears from ops when it ended
     },
   });
 
@@ -176,6 +180,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     ui: () => config.ui,
     ai,
     ...(o.pickReplays ? { pickReplays: o.pickReplays } : {}),
+    onImport: () => allowDownloads(),
     matches: {
       ...(minimaps ? { map: (raw: string) => minimaps.info(raw) } : {}),
       agents: names,
@@ -203,21 +208,25 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     if (!parser) return;
     const st = await parser.ensure();
     if (st.status !== "current" || st.tag === parserTag) return;
-    const first = parserTag === null;
     parserTag = st.tag;
     pack = await loadParserPack(paths, log);
     if (!pack) return;
-    const demos = config.demos.folder ?? paths.demos;
-    const names = await readdir(demos).catch(() => [] as string[]);
-    if (!first || names.length) log.info("parser pack ready, retrying waiting replays", { tag: st.tag });
-    for (const n of names) {
-      if (n.toLowerCase().endsWith(".vrf")) await data?.ops.ingestFile(join(demos, n)).catch(() => undefined);
-    }
+    log.info("parser pack ready, retrying waiting replays", { tag: st.tag });
+    await data?.ops.retryWaiting();
   }
-  void refreshParser();
+  let mayDownload = false;
+  function allowDownloads(): void {
+    if (mayDownload) return;
+    mayDownload = true;
+    o.onDownloadsAllowed?.();
+    void refreshParser().catch((e: unknown) => log.warn("parser check failed", { error: String(e) }));
+  }
+  if (o.autoDownload !== false) allowDownloads();
+  await data.ops.resume().catch((e: unknown) => log.error("unfinished replays not resumed", { error: String(e) }));
+  void controller.importQueued();
   // Until a pack is installed, look again now and then: a pack published while Coach sits in the tray is picked up.
   const parserTimer = setInterval(() => {
-    if (!pack) void refreshParser().catch((e: unknown) => log.warn("parser check failed", { error: String(e) }));
+    if (!pack && mayDownload) void refreshParser().catch((e: unknown) => log.warn("parser check failed", { error: String(e) }));
   }, PARSER_RETRY_MS);
   parserTimer.unref();
 
@@ -235,6 +244,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     disconnectClaude: claude(false),
     connectAi: ai.connect,
     aiState: ai.state,
+    allowDownloads,
     async stop() {
       clearInterval(parserTimer);
       ctl.stop();

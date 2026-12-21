@@ -18,6 +18,9 @@ const DESC_MAX = 300; // and descriptions at 300
 const CODE_RE = /^[0-9a-f]{16}$/;
 const MAX_DOC_BYTES = 4 * 1024 * 1024;
 const REF_TYPES = new Set(["basic", "flash", "hold", "aim", "moment"]);
+// The catalog names types the way the lobby shows them.
+const TYPE_LABELS: Record<string, DrillRef["type"]> = { "Pre-aim": "aim", "Angle holding": "hold", "Anti-flash": "flash", Scenarios: "moment", Fundamentals: "basic" };
+const CATALOG_WAIT_MS = 6000;
 const SOURCES = new Set(["training", "community", "target", "yours", "ai"]);
 const CODE = /^[\w-]{4,40}$/;
 const LIST_MAX = 1000; // keeps the message under the bridge's 256 KB limit (about 200 bytes a drill)
@@ -50,15 +53,16 @@ async function entries(api: StudioApi): Promise<Entry[]> {
 
 function toRef(raw: unknown, source?: DrillSource): DrillRef | null {
   if (!isEntry(raw) || !CODE.test(raw.code)) return null;
-  const e = raw as Entry & { source?: unknown; installed?: unknown };
-  const type = typeof e.type === "string" ? e.type : "", known = REF_TYPES.has(type);
+  const e = raw as Entry & { source?: unknown; installed?: unknown; level?: string };
+  const label = typeof e.type === "string" ? e.type : "", type = TYPE_LABELS[label] ?? label, known = REF_TYPES.has(type);
+  const name = e.level && !e.name.includes(e.level) ? `${e.name} (${e.level})` : e.name; // the catalog cuts "Easy-" / "Hard-" off
   // The name prefix is ours only on the player's own list: a community drill may be called "AI · …" too.
   const said = source ?? (typeof e.source === "string" && SOURCES.has(e.source) ? (e.source as DrillSource) : undefined);
   const own = said === undefined || said === "yours" || said === "ai", ai = own && isOurs(e.name);
   return {
-    code: e.code, name: e.name.slice(0, 80),
+    code: e.code, name: name.slice(0, 80),
     type: known ? (type as DrillRef["type"]) : null,
-    mapId: typeof e.mapId === "string" ? e.mapId : null, ai,
+    mapId: typeof e.mapId === "string" && e.mapId !== "range" ? e.mapId : null, ai,
     ...(said ? { source: own ? (ai ? "ai" : "yours") : said } : {}),
     ...(type && !known ? { skill: type.slice(0, 40) } : {}),
     ...(e.installed === false ? { installed: false } : {}),
@@ -79,7 +83,10 @@ export async function listDrills(): Promise<DrillRef[]> {
     }
   };
   add(await entries(studio()), "yours");
-  const catalog = await readList(() => win().__aimDrillCatalog?.list?.());
+  // Its first read goes over the network; past the wait we take what it knows so far.
+  const cat = win().__aimDrillCatalog;
+  const wait = new Promise<unknown>((done) => setTimeout(() => done(cat?.peek?.()), CATALOG_WAIT_MS));
+  const catalog = cat ? await readList(() => Promise.race([cat.list?.(), wait])) : [];
   if (catalog.length) add(catalog);
   else add(await readList(() => win().__aimLobby?.drills?.()), "training");
   return [...out.values()];

@@ -160,6 +160,7 @@ describe("playlists", () => {
     const game = installGame()!;
     expect(startPlaylist("ai000001")).toEqual({ started: true });
     expect(game.playlist.open).toHaveBeenCalledWith("ai000001");
+    game.live.value = { pid: "k3j2h1g0", name: "My morning", phase: "playing" };
     expect(() => startPlaylist("ai000001")).toThrow(/already running/);
     expect(() => startPlaylist("nope")).toThrow(/not found/);
   });
@@ -171,6 +172,9 @@ describe("playlists", () => {
     game.live.value = { pid: "ai000001", name: "AI · Train this", phase: "paused" };
     expect(startPlaylist("ai000001")).toEqual({ started: true });
     expect(game.playlist.stop).toHaveBeenCalledOnce();
+    // vAim shows the live name without the prefix: the stored playlist says whose it is.
+    game.live.value = { pid: "ai000001", name: "Train this", phase: "paused" };
+    expect(startPlaylist("ai000001")).toEqual({ started: true });
   });
 });
 
@@ -186,8 +190,9 @@ describe("drills", () => {
     const w = window as unknown as Record<string, unknown>;
     w.__aimDrillCatalog = { list: async () => [
       { code: "2222222222222222", name: "AI · Micro flicks", source: "ai", type: "basic", mapId: "ascent" },
-      { code: "aaaa000000000001", name: "Haven hold", source: "training", type: "hold", mapId: "triad", installed: true },
-      { code: "bbbb000000000001", name: "Small targets", source: "target", type: "Precision", mapId: null },
+      { code: "aaaa000000000001", name: "Haven hold", source: "training", type: "Angle holding", mapId: "triad", installed: true },
+      { code: "bbbb000000000001", name: "Small targets", source: "target", type: "Flicking", mapId: "range" },
+      { code: "aaaa000000000002", name: "A Main", level: "Hard", source: "training", type: "Pre-aim", mapId: "ascent", installed: true },
       { code: "cccc000000000001", name: "AI · not Coach's", source: "community", type: "basic", mapId: null, installed: false },
       { code: "x", name: "bad code", source: "training" }, null,
     ] };
@@ -195,9 +200,10 @@ describe("drills", () => {
       const refs = (await listDrills()).map((d) => DrillRef.parse(d));
       expect(refs.map((d) => [d.code.slice(0, 4), d.source, d.ai, d.skill, d.installed])).toEqual([
         ["1111", "yours", false, undefined, undefined], ["2222", "ai", true, undefined, undefined],
-        ["aaaa", "training", false, undefined, undefined], ["bbbb", "target", false, "Precision", undefined],
+        ["aaaa", "training", false, undefined, undefined], ["bbbb", "target", false, "Flicking", undefined], ["aaaa", "training", false, undefined, undefined],
         ["cccc", "community", false, undefined, false],
       ]);
+      expect(refs.slice(2, 5).map((d) => [d.name, d.type, d.mapId])).toEqual([["Haven hold", "hold", "triad"], ["Small targets", null, null], ["A Main (Hard)", "aim", "ascent"]]);
     } finally { delete w.__aimDrillCatalog; }
   });
 

@@ -19,7 +19,7 @@ const cleanup: (() => void)[] = [];
 beforeEach(() => {
   document.head.replaceChildren();
   document.body.replaceChildren();
-  for (const a of ["data-vc-native", "data-vc-skin", "data-vc-motion"]) html.removeAttribute(a);
+  for (const a of ["data-vc-coach", "data-vc-native", "data-vc-skin", "data-vc-motion"]) html.removeAttribute(a);
 });
 afterEach(() => { cleanup.splice(0).reverse().forEach((f) => f()); native(false); });
 
@@ -143,12 +143,15 @@ describe("Coach styles on a native page", () => {
     expect(NATIVE_CSS).toContain(":is(#vc-g,.vc-cp,.vc-rp,.vc-coach-btn){--es-head:var(--vc-font)}");
     expect(NATIVE_CSS).toContain(".vc-coach-label){text-transform:uppercase!important}");
     expect(NATIVE_CSS).not.toContain(":is(#vc-g,.vc-root)"); // no triple id-weight guard
-    expect(NATIVE_CSS).toContain(":is(#vc-g,.vc-coach-btn){--es-head:var(--vc-display);letter-spacing:.03em!important}");
+    expect(NATIVE_CSS).toContain(":is(#vc-g,.vc-coach-btn){--es-head:var(--vc-font-cond);letter-spacing:.12em!important}");
     expect(NATIVE_CSS).not.toMatch(/font-family:var\(--vc-[\w-]+\)!important/);
     expect(CSS).toMatch(/font-family:var\(--vc-display\)!important/);
     // the panel's own look is the same on both
     expect(NATIVE_CSS).toContain(".vc-panel.vc-cp{");
-    expect(NATIVE_CSS).toContain(".vc-coach-btn .vc-coach-bg::before{");
+    // the button: one of the bar's quiet items there, the slanted tab with its hover wipe only in the stock bar
+    expect(NATIVE_CSS).toContain("height:42px");
+    expect(NATIVE_CSS).not.toContain(".vc-coach-bg::before{content");
+    expect(CSS).toContain(".vc-coach-btn .vc-coach-bg::before{content");
   });
   it("the Coach button drops the bar's own button class on a native page (that class hides its label there)", async () => {
     document.body.innerHTML = `<div class="hall-root"><header class="hall-topnav"><div class="hall-topnav-right"></div></header></div>`;
@@ -157,6 +160,7 @@ describe("Coach styles on a native page", () => {
     const btn = document.querySelector(".vc-coach-btn");
     expect(btn?.classList.contains("es-bar-btn")).toBe(true);
     native(true);
+    html.setAttribute("data-vc-coach", "on");
     ensureButton();
     expect(btn?.classList.contains("es-bar-btn")).toBe(false);
     expect(document.querySelectorAll(".vc-coach-btn")).toHaveLength(1);
@@ -178,6 +182,6 @@ describe("Coach styles on a native page", () => {
     expect(document.getElementById(THEME_STYLE_ID)).toBeNull();
     panel.setState(EMPTY_STATE);
     expect(panel.toggle()).toBe(true);
-    expect(panel.element.querySelector(".vc-cta")).not.toBeNull();
+    expect(panel.element.querySelector(".vc-cp-warm")).not.toBeNull();
   });
 });

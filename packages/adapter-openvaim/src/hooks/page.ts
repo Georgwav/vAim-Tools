@@ -1,7 +1,7 @@
 // Which openVaim page we are on. openVaim serves its game and the Creator from its own local server.
 
-/** openVaim serves its pages from http://localhost:8000 (app/main.js isLocal). */
-export const OPENVAIM_ORIGINS = ["http://localhost:8000", "http://127.0.0.1:8000"] as const;
+/** openVaim serves its pages from http://localhost:8000 (app/main.js isLocal); a copy run from source uses 8137. */
+export const OPENVAIM_ORIGINS = ["http://localhost:8000", "http://127.0.0.1:8000", "http://localhost:8137", "http://127.0.0.1:8137"] as const;
 const STUDIO_PATH = /^\/(aim\/)?studio(\/|$)/;
 
 /** true on openVaim's own pages (local server), false anywhere else. */

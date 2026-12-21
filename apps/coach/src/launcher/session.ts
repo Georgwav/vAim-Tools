@@ -67,6 +67,11 @@ export class CoachSession extends EventEmitter<{
     await this.opts.supervisor.start();
   }
 
+  /** Links to the running game only; never starts, closes or restarts it. */
+  link(): Promise<boolean> {
+    return this.opts.supervisor.link();
+  }
+
   async stop(): Promise<void> {
     this.opts.supervisor.stop();
     await this.detach();

@@ -32,6 +32,8 @@ export const Replay = z.object({
   /** e.g. "13-9". */
   score: z.string().nullable(),
   rounds: z.number().int().nonnegative().nullable(),
+  /** Playing time, first round start to last round end. */
+  durationMs: z.number().int().positive().nullable().optional(),
 });
 export type Replay = z.infer<typeof Replay>;
 

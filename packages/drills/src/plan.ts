@@ -30,7 +30,7 @@ const notOurs = (catalog: readonly DrillRef[]) => catalog.filter((d) => !d.ai &&
  * "hard" for severe ones; otherwise the first by name.
  */
 export function pickPreAim(catalog: readonly DrillRef[], mapId: string, severity: number): DrillRef | null {
-  const hits = notOurs(catalog).filter((d) => d.mapId === mapId && /pre-?aim/i.test(d.name)).sort(bySource);
+  const hits = notOurs(catalog).filter((d) => d.mapId === mapId && (d.type === "aim" || /pre-?aim/i.test(d.name))).sort(bySource);
   const want = severity >= 0.5 ? /hard/i : /easy/i;
   return hits.find((d) => want.test(d.name)) ?? hits[0] ?? null;
 }

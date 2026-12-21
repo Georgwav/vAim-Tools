@@ -9,6 +9,8 @@ import {
   Calibration,
   Clip,
   Engagement,
+  MatchClip,
+  MatchSummary,
   MetricBaseline,
   MetricName,
   METRIC_NAMES,
@@ -91,12 +93,19 @@ export const MatchRow = z.object({
   score: z.string().nullable(),
   rounds: z.number().int().nonnegative().nullable(),
   status: ReplayStatus,
+  statusDetail: z.string().nullable(),
+  durationMs: z.number().int().positive().nullable(),
   /** players.agent where is_me: a display name, or the agent UUID when names were offline at ingest. */
   agent: z.string().nullable(),
   /** players.team where is_me (the replay's team id). */
   team: z.string().nullable(),
   clips: z.number().int().nonnegative(),
   unreviewed: z.number().int().nonnegative(),
+  /** Engagement outcomes and first bullets; null when the match has no measured duel. */
+  duels: MatchSummary.shape.duels.unwrap(),
+  firstBullets: MatchSummary.shape.firstBullets.unwrap(),
+  /** The match's clips, worst first. */
+  topClips: z.array(MatchClip),
 });
 export type MatchRow = z.infer<typeof MatchRow>;
 
@@ -149,6 +158,7 @@ function replayFromRow(r: Row): Replay {
     analyzedAt: numOrNull(r["analyzed_at"]),
     score: strOrNull(r["score"]),
     rounds: numOrNull(r["rounds"]),
+    durationMs: numOrNull(r["duration_ms"]),
   });
 }
 
@@ -185,6 +195,9 @@ const CLIP_SELECT = `SELECT c.*, r.reviewed_at, r.note FROM clips c LEFT JOIN re
  */
 export class CoachDb {
   private queue: Promise<unknown> = Promise.resolve();
+
+  /** Told after every pipeline status change of a file (progress tracking). */
+  onFileStatus: ((sha256: string, status: ReplayStatus, detail: string | null, matchId: string | null) => void) | null = null;
 
   private constructor(
     private readonly instance: DuckDBInstance,
@@ -284,8 +297,8 @@ export class CoachDb {
   }
 
   /** Pipeline progress for a file. `matchId` is set once vrfkit has read the header. */
-  setFileStatus(sha256: string, status: ReplayStatus, detail: string | null = null, matchId?: string): Promise<void> {
-    return this.write(async (t) => {
+  async setFileStatus(sha256: string, status: ReplayStatus, detail: string | null = null, matchId?: string): Promise<void> {
+    await this.write(async (t) => {
       await t.run(
         `UPDATE replay_files SET status = $status, status_detail = $detail, match_id = coalesce($match, match_id), updated_at = $at
          WHERE sha256 = $sha`,
@@ -297,6 +310,20 @@ export class CoachDb {
          WHERE match_id = (SELECT match_id FROM replay_files WHERE sha256 = $sha)`,
         { sha: sha256, status, detail },
       );
+    });
+    this.onFileStatus?.(sha256, status, detail, matchId ?? null);
+  }
+
+  /** Points a known file at another copy of the same content (the old one is gone). */
+  setFileSource(sha256: string, sourcePath: string): Promise<void> {
+    return this.write((t) => t.run("UPDATE replay_files SET source_path = $path WHERE sha256 = $sha", { sha: sha256, path: sourcePath }));
+  }
+
+  /** Files with one of these statuses, oldest first. */
+  listFiles(statuses: readonly ReplayStatus[]): Promise<ReplayFile[]> {
+    return this.read(async (t) => {
+      const rows = await t.all("SELECT * FROM replay_files ORDER BY added_at, sha256");
+      return rows.map(fileFromRow).filter((f) => statuses.includes(f.status));
     });
   }
 
@@ -326,7 +353,7 @@ export class CoachDb {
   async saveAnalysis(input: AnalysisResult): Promise<void> {
     const a = AnalysisResult.parse(input);
     const m = a.replay.matchId;
-    return this.write(async (t) => {
+    await this.write(async (t) => {
       for (const table of ["players", "calibrations", "clips"]) await t.run(`DELETE FROM ${table} WHERE match_id = $m`, { m });
       await t.run("DELETE FROM metrics WHERE engagement_id IN (SELECT id FROM engagements WHERE match_id = $m)", { m });
       await t.run("DELETE FROM engagements WHERE match_id = $m", { m });
@@ -334,11 +361,11 @@ export class CoachDb {
 
       const r = a.replay;
       await t.run(
-        `INSERT INTO replays VALUES ($m, $path, $sha, $status, $detail, $build, $map, $mode, $played, $added, $analyzed, $score, $rounds, $report)`,
+        `INSERT INTO replays VALUES ($m, $path, $sha, $status, $detail, $build, $map, $mode, $played, $added, $analyzed, $score, $rounds, $report, $duration)`,
         {
           m, path: r.sourcePath, sha: r.sourceSha256, status: r.status, detail: r.statusDetail, build: r.gameBuild,
           map: r.map, mode: r.mode, played: r.playedAt, added: r.addedAt, analyzed: r.analyzedAt ?? this.now(),
-          score: r.score, rounds: r.rounds, report: JSON.stringify(a.report),
+          score: r.score, rounds: r.rounds, report: JSON.stringify(a.report), duration: r.durationMs ?? null,
         },
       );
       for (const p of a.players) {
@@ -376,6 +403,7 @@ export class CoachDb {
         );
       }
     });
+    if (a.replay.sourceSha256) this.onFileStatus?.(a.replay.sourceSha256, a.replay.status, a.replay.statusDetail, m);
   }
 
   getReplay(matchId: string): Promise<Replay | null> {
@@ -473,19 +501,24 @@ export class CoachDb {
     return this.read(async (t) => {
       const rows = await t.all(
         `WITH m AS (
-           SELECT match_id, map, mode, played_at, added_at, score, rounds, status FROM replays
+           SELECT match_id, map, mode, played_at, added_at, score, rounds, status, status_detail, duration_ms FROM replays
            UNION ALL
            SELECT * FROM (
              SELECT coalesce(f.match_id, 'sha256:' || substr(f.sha256, 1, 16)) AS match_id, NULL, NULL, NULL, f.added_at,
-                    NULL, NULL, f.status
+                    NULL, NULL, f.status, f.status_detail, NULL
              FROM replay_files f
              WHERE f.match_id IS NULL OR f.match_id NOT IN (SELECT match_id FROM replays)
              QUALIFY row_number() OVER (PARTITION BY coalesce(f.match_id, f.sha256) ORDER BY f.updated_at DESC) = 1)),
          me AS (SELECT match_id, any_value(agent) AS agent, any_value(team) AS team FROM players WHERE is_me GROUP BY match_id),
-         c AS (SELECT c.match_id, count(*) AS n, count(*) FILTER (WHERE r.clip_id IS NULL) AS u
-               FROM clips c LEFT JOIN reviews r ON r.clip_id = c.id GROUP BY c.match_id)
-         SELECT m.*, me.agent, me.team, coalesce(c.n, 0) AS clips, coalesce(c.u, 0) AS unreviewed
-         FROM m LEFT JOIN me USING (match_id) LEFT JOIN c USING (match_id)
+         c AS (SELECT c.match_id, count(*) AS n, count(*) FILTER (WHERE r.clip_id IS NULL) AS u,
+                      to_json(list({round: c.round, metric: c.dominant, outcome: c.outcome, line: c.line, reviewed: r.clip_id IS NOT NULL} ORDER BY c.rank)[1:10]) AS top
+               FROM clips c LEFT JOIN reviews r ON r.clip_id = c.id GROUP BY c.match_id),
+         e AS (SELECT match_id, count(*) FILTER (WHERE outcome = 'won') AS won, count(*) FILTER (WHERE outcome = 'lost') AS lost,
+                      count(*) FILTER (WHERE outcome = 'traded') AS traded, count(first_shot_ms) AS shot,
+                      count(*) FILTER (WHERE first_shot_ms IS NOT NULL AND first_bullet = 'head') AS head
+               FROM engagements GROUP BY match_id)
+         SELECT m.*, me.agent, me.team, e.won, e.lost, e.traded, e.shot, e.head, c.top, coalesce(c.n, 0) AS clips, coalesce(c.u, 0) AS unreviewed
+         FROM m LEFT JOIN me USING (match_id) LEFT JOIN c USING (match_id) LEFT JOIN e USING (match_id)
          ORDER BY coalesce(m.played_at, m.added_at) DESC, m.match_id LIMIT $limit`,
         { limit },
       );
@@ -493,7 +526,11 @@ export class CoachDb {
         MatchRow.parse({
           matchId: r["match_id"], map: strOrNull(r["map"]), mode: strOrNull(r["mode"]), playedAt: numOrNull(r["played_at"]),
           addedAt: num(r["added_at"]), score: strOrNull(r["score"]), rounds: numOrNull(r["rounds"]), status: r["status"],
+          statusDetail: strOrNull(r["status_detail"]), durationMs: numOrNull(r["duration_ms"]),
           agent: strOrNull(r["agent"]), team: strOrNull(r["team"]), clips: num(r["clips"]), unreviewed: num(r["unreviewed"]),
+          duels: r["won"] === null ? null : { won: num(r["won"]), lost: num(r["lost"]), traded: num(r["traded"]) },
+          firstBullets: r["shot"] === null ? null : { shot: num(r["shot"]), head: num(r["head"]) },
+          topClips: r["top"] === null ? [] : json(r["top"]),
         }),
       );
     });
