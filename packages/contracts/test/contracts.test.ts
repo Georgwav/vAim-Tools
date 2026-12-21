@@ -163,6 +163,7 @@ describe("mcp + api", () => {
         "create_warmup",
         "start_playlist",
         "get_training_results",
+        "get_aim_profile",
         "train_fight",
         "train_deaths",
       ].sort(),

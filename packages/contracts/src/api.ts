@@ -2,6 +2,7 @@ import { z } from "zod";
 import { EpochMs, Id } from "./common.js";
 import { FeatureMatrix } from "./bridge.js";
 import { McpToolName } from "./mcp.js";
+import { ClaudeClientStatus } from "./connect.js";
 
 /**
  * Local API (ARCHITECTURE §1, §10). Bound to 127.0.0.1 only.
@@ -78,8 +79,6 @@ export type LogLine = z.infer<typeof LogLine>;
 export const MCP_SERVER_NAME = "vaim-coach";
 export const ClaudeClient = z.enum(["claude-desktop", "claude-code"]);
 export type ClaudeClient = z.infer<typeof ClaudeClient>;
-export const ClaudeClientStatus = z.enum(["added", "updated", "already", "removed", "not_installed", "failed"]);
-export type ClaudeClientStatus = z.infer<typeof ClaudeClientStatus>;
 export const ClaudeConnectResult = z.object({
   ok: z.boolean(),
   /** Short plain-English line for the user. */
@@ -87,3 +86,4 @@ export const ClaudeConnectResult = z.object({
   clients: z.array(z.object({ client: ClaudeClient, status: ClaudeClientStatus, detail: z.string().max(400).optional() })),
 });
 export type ClaudeConnectResult = z.infer<typeof ClaudeConnectResult>;
+

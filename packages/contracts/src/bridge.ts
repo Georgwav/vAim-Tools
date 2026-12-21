@@ -3,7 +3,8 @@ import { EpochMs, Id, ProbeResult } from "./common.js";
 import { GameLook } from "./look.js";
 import { MetricName } from "./metrics.js";
 import { ClipSummary } from "./replay.js";
-import { DrillRef, DrillTemplate, Playlist, RoundResult, AiDrill, AiPlaylist, WarmupFocus } from "./trainer.js";
+import { DrillRef, DrillTemplate, Playlist, RoundResult, AiDrill, AiPlaylist, WarmupFocus, AimRound } from "./trainer.js";
+import { AiConnectState, AiConnectTarget } from "./connect.js";
 
 /**
  * Messages between the in-page adapter and Coach over CDP (ARCHITECTURE §4).
@@ -34,6 +35,10 @@ export const Feature = z.enum([
   "skin",
   /** "Replays" in openVaim's home: every analysed match, filterable, opens in the match player. */
   "replaysHome",
+  /** Per-target aim data of each trainer round (vAim engine; else the round record only). */
+  "aimTelemetry",
+  /** "AI coach" section in openVaim's Settings: connect Claude / ChatGPT to the MCP server. */
+  "settingsSection",
 ]);
 export type Feature = z.infer<typeof Feature>;
 
@@ -126,6 +131,12 @@ export const PageToCoach = z.discriminatedUnion("type", [
   env("runWarmup", { focus: WarmupFocus }),
   env("updateAll", {}),
   env("roundResults", { results: z.array(RoundResult) }),
+  /** One finished trainer round with aim detail (live, after the round; never while pointer-locked). */
+  env("aimRound", { round: AimRound }),
+  /** The Settings "AI coach" section was shown: Coach answers with connectState. */
+  env("settingsOpened", {}),
+  /** "Connect" pressed for Claude or ChatGPT; Coach answers with an ack whose result is AiConnectResult. */
+  env("connectAi", { target: AiConnectTarget }),
   env("drills", { drills: z.array(DrillRef) }),
   env("playlists", { playlists: z.array(Playlist) }),
   /** Crosshair, aspect ratio and gun position from the game's settings; sent on start and when they change. */
@@ -160,5 +171,7 @@ export const CoachToPage = z.discriminatedUnion("type", [
   env("reprobe", {}),
   /** Turns Coach's openVaim skin on or off and sets its motion level. */
   env("setSkin", { enabled: z.boolean(), motion: UiMotion }),
+  /** State for the Settings "AI coach" section. */
+  env("connectState", { state: AiConnectState }),
 ]);
 export type CoachToPage = z.infer<typeof CoachToPage>;

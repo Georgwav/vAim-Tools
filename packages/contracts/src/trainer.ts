@@ -127,6 +127,8 @@ export const DrillTemplate = z.enum([
   "hold_swing",
   "calibration_flicks",
   "anti_flash",
+  /** Smooth tracking of a strafing target (trainer aim: tracking_on_target). */
+  "tracking",
 ]);
 export type DrillTemplate = z.infer<typeof DrillTemplate>;
 
@@ -162,3 +164,105 @@ export const UndoSnapshot = z.object({
   after: z.unknown().nullable(),
 });
 export type UndoSnapshot = z.infer<typeof UndoSnapshot>;
+
+// ── Trainer aim telemetry (vAim native engine) ─────────────────────────────
+
+/**
+ * One target ("life") of a trainer round, from the vAim engine's per-target recorder. Times are ms from the
+ * target appearing (seen) unless named otherwise; angles are degrees from the crosshair. null = not measured
+ * (e.g. never hit, or a tracking drill without flicks).
+ */
+export const AimTarget = z.object({
+  /** Crosshair-to-target angle when the target was first seen (the flick size). */
+  spawnAngleDeg: z.number().nonnegative().nullable(),
+  /** Seen → first mouse movement towards it (reaction). */
+  reactionMs: z.number().nonnegative().nullable(),
+  /** Seen → first hit. */
+  firstHitMs: z.number().nonnegative().nullable(),
+  /** Seen → kill. */
+  killMs: z.number().nonnegative().nullable(),
+  /** Where the first flick stopped: past the target, short of it, or on it. */
+  stop: z.enum(["over", "under", "on"]).nullable(),
+  /** How far past (over) or short (under) the flick stopped, degrees along the flick. */
+  stopErrDeg: z.number().nonnegative().nullable(),
+  /** 1 = straight line to the target, lower = curved or corrected path. */
+  straightness: z.number().min(0).max(1).nullable(),
+  shots: z.number().int().nonnegative(),
+  hits: z.number().int().nonnegative(),
+  /** Median crosshair error of missed shots, degrees. */
+  missErrDeg: z.number().nonnegative().nullable(),
+  /** Tracking: share of the target's time the crosshair was on it. */
+  onTarget: z.number().min(0).max(1).nullable(),
+});
+export type AimTarget = z.infer<typeof AimTarget>;
+
+/** One finished trainer round with aim detail. Sent by the adapter when the game reports a round. */
+export const AimRound = z.object({
+  /** Drill code (same as RoundResult.code). */
+  code: z.string(),
+  name: z.string().nullable(),
+  type: DrillType.nullable(),
+  at: EpochMs,
+  durationMs: z.number().nonnegative().nullable(),
+  /** "native" = full per-target data from the vAim engine; "record" = only the game's round record. */
+  source: z.enum(["native", "record"]),
+  score: z.number(),
+  shots: z.number().int().nonnegative().nullable(),
+  hits: z.number().int().nonnegative().nullable(),
+  headshots: z.number().int().nonnegative().nullable(),
+  kills: z.number().int().nonnegative().nullable(),
+  accuracy: z.number().min(0).max(1).nullable(),
+  firstShotHitRate: z.number().min(0).max(1).nullable(),
+  avgKillMs: z.number().nonnegative().nullable(),
+  overshootRatio: z.number().min(0).max(1).nullable(),
+  undershootRatio: z.number().min(0).max(1).nullable(),
+  /** Share of shots fired while moving too fast to be accurate. */
+  movingShotRatio: z.number().min(0).max(1).nullable(),
+  /** Tracking drills: share of time on target, and on the head. */
+  trackingOnTarget: z.number().min(0).max(1).nullable(),
+  trackingHead: z.number().min(0).max(1).nullable(),
+  targets: z.array(AimTarget).max(300),
+});
+export type AimRound = z.infer<typeof AimRound>;
+
+/** Aim metrics Coach computes from trainer rounds (deterministic, CLAUDE.md rule 4). */
+export const AimMetricName = z.enum([
+  "reaction_ms",
+  "kill_ms",
+  "first_shot_hit_rate",
+  "accuracy",
+  "headshot_share",
+  "overshoot_share",
+  "undershoot_share",
+  "flick_straightness",
+  "miss_err_deg",
+  "tracking_on_target",
+  "moving_shot_share",
+]);
+export type AimMetricName = z.infer<typeof AimMetricName>;
+
+export const AimMetric = z.object({
+  metric: AimMetricName,
+  /** Median over the recent rounds; null without data. */
+  value: z.number().nullable(),
+  /** Same metric over the rounds before them. */
+  previous: z.number().nullable(),
+  n: z.number().int().nonnegative(),
+  trend: z.enum(["better", "worse", "same"]).nullable(),
+  /** Plain sentence from a template, e.g. "You react in 245 ms (was 262 ms)". */
+  line: z.string().max(200),
+});
+export type AimMetric = z.infer<typeof AimMetric>;
+
+/** What get_aim_profile answers: the player's recent trainer aim, worst first, with the drill that trains it. */
+export const AimProfile = z.object({
+  rounds: z.number().int().nonnegative(),
+  /** Rounds with full per-target data. */
+  detailed: z.number().int().nonnegative(),
+  firstAt: EpochMs.nullable(),
+  lastAt: EpochMs.nullable(),
+  drills: z.array(z.object({ code: z.string(), name: z.string().nullable(), rounds: z.number().int().positive() })).max(10),
+  metrics: z.array(AimMetric).max(AimMetricName.options.length),
+  weaknesses: z.array(z.object({ metric: AimMetricName, line: z.string().max(200), template: DrillTemplate })).max(3),
+});
+export type AimProfile = z.infer<typeof AimProfile>;
