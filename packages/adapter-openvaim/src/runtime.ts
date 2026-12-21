@@ -16,6 +16,7 @@ import { listDrills, writeDrill, deleteDrill } from "./hooks/drills.js";
 import { readLook } from "./hooks/game-look.js";
 import { triggerUpdate, updaterInfo } from "./hooks/updater.js";
 import { applySkin } from "./hooks/skin.js";
+import { mountCollectionOverview } from "./hooks/collection-overview.js";
 import { mountReplaysTab, replaysTop, setReplaysActive, setReplaysCount } from "./hooks/replays-home.js";
 import { createPanel, type PanelAction, type PanelView } from "./ui/panel-view.js";
 import { createReplays, type ReplaysView } from "./ui/replays-view.js";
@@ -215,6 +216,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     });
     mountReplaysTab(openReplays, () => replays?.hide());
     watchPanelVisibility(() => { panel?.hide(); replays?.hide(); });
+    disposers.push(mountCollectionOverview(() => !!matrix.skin?.ok));
     resumeStart((e) => log("warn", `playlist not started after the reload: ${errText(e)}`));
   }
   disposers.push(onRound((result) => post({ type: "roundResults", results: [result] })));

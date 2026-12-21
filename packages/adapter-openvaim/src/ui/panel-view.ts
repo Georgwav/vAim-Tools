@@ -1,6 +1,8 @@
 // The Coach panel: last replay summary, up to 3 clip cards (Watch / Train this), warmup, health dot, update status.
 // Pure DOM from the PanelState contract; never uses innerHTML for data. Knows nothing about openVaim.
 // Motion: the intro (panel wipe + staggered parts) plays once per open; re-renders from setState stay still.
+// Controls use the kit's button family: Watch = CTA bar (strip grows, label fades in), Train this = notched secondary
+// (draws open), clip cards = chevron slots that drop in one after another (all entries gated by data-intro).
 import type { PanelState } from "@vaim-coach/contracts";
 import { ensureStyles } from "./styles.js";
 
@@ -33,6 +35,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
   if (e instanceof HTMLButtonElement) e.type = "button";
+  return e;
+}
+
+/** A control's own kit entry (class vc-in), at stagger index i. Plays only inside the panel intro (styles.ts). */
+function entry<T extends HTMLElement>(e: T, i: number): T {
+  e.classList.add("vc-in");
+  e.style.setProperty("--vc-i", String(i));
   return e;
 }
 
@@ -116,8 +125,12 @@ export function createPanel(host: HTMLElement, onAction: (action: PanelAction) =
   let state: PanelState = EMPTY_STATE;
   let introTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const button = (label: string, action: PanelAction, kind: "primary" | "ghost", extra = "") => {
-    const b = el("button", `vc-btn vc-btn-${kind}${extra ? ` ${extra}` : ""}`, label);
+  /** A kit button; `at` = entry index (stagger) when it should play an entry inside the intro. */
+  const button = (label: string, action: PanelAction, kind: "primary" | "ghost", at?: number) => {
+    const b = el("button", `vc-btn vc-btn-${kind}`);
+    b.append(el("span", undefined, label));
+    if (kind === "primary") b.append(el("i", "vc-chev"));
+    if (at !== undefined) entry(b, at);
     b.addEventListener("click", (e) => { e.stopPropagation(); try { onAction(action); } catch { /* never into the game */ } });
     return b;
   };
@@ -154,16 +167,16 @@ export function createPanel(host: HTMLElement, onAction: (action: PanelAction) =
   }
 
   function clipCard(clip: PanelState["clips"][number], n: number): HTMLElement {
-    const card = part(el("article", "vc-card vc-clip"), 2 + n, "vc-from-right");
+    const card = entry(el("article", "vc-slot vc-clip"), 3 + n * 2);
     card.dataset.clip = clip.id;
     card.dataset.outcome = clip.outcome;
-    const num = part(el("span", "vc-clip-num", String(n + 1).padStart(2, "0")), 3 + n, "vc-flash");
+    const num = part(el("span", "vc-clip-num", String(n + 1).padStart(2, "0")), 4 + n * 2, "vc-flash");
     num.setAttribute("aria-hidden", "true");
     const meta = el("div", "vc-clip-meta");
     const what = [clip.weapon, clip.enemy_agent && `vs ${clip.enemy_agent}`].filter(Boolean).join(" · ");
     meta.append(el("span", "vc-label", what || `Round ${clip.round} · ${clip.t_round}`), el("span", `vc-chip vc-clip-out`, OUTCOME[clip.outcome]));
     const row = el("div", "vc-row");
-    row.append(button("Watch", { type: "watchClip", clipId: clip.id }, "primary"), button("Train this", { type: "trainClip", clipId: clip.id }, "ghost"));
+    row.append(button("Watch", { type: "watchClip", clipId: clip.id }, "primary", 6 + n * 2), button("Train this", { type: "trainClip", clipId: clip.id }, "ghost", 7 + n * 2));
     const body = el("div", "vc-clip-body");
     body.append(meta, el("p", "vc-clip-line", clip.line), row);
     card.append(num, body);
@@ -175,7 +188,7 @@ export function createPanel(host: HTMLElement, onAction: (action: PanelAction) =
     const text = el("div", "vc-warm-text");
     text.append(el("span", "vc-label", "Warmup"), el("strong", "vc-warm-title", "In-game gap warmup"));
     const stripes = el("i", "vc-stripes vc-warm-stripes");
-    block.append(stripes, text, button("Start", { type: "runWarmup" }, "ghost"));
+    block.append(stripes, text, button("Start", { type: "runWarmup" }, "ghost", i + 2));
     return block;
   }
 
@@ -185,7 +198,7 @@ export function createPanel(host: HTMLElement, onAction: (action: PanelAction) =
     const text = el("span", "vc-foot-text", line ?? "Everything is up to date");
     foot.dataset.update = line ? "pending" : "current";
     foot.append(el("i", "vc-foot-mark"), text);
-    if (canUpdate(state.update)) foot.append(button("Update all", { type: "updateAll" }, "primary"));
+    if (canUpdate(state.update)) foot.append(button("Update all", { type: "updateAll" }, "primary", i + 2));
     return foot;
   }
 

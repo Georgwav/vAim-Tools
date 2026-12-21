@@ -30,6 +30,8 @@ export const FRESH_MS = 1400;
 const COL = ".es-col:not(.es-lb)";
 /** Full motion, lobby Collection only (the pause-dialog copy sits inside <dialog>, not straight under body). */
 const M = `html[data-vc-skin][data-vc-motion=full]:not(#vc):not(#es) body:not(.al-training-active) > ${COL}`;
+/** Full motion for one kind of pick (set by hooks/collection-overview.ts on the click that re-renders the page). */
+const MP = (pick: "skin" | "variant" | "weapon") => M.replace("[data-vc-motion=full]", `[data-vc-motion=full][data-vc-col-pick=${pick}]`);
 const MR = `html[data-vc-skin][data-vc-motion=reduced]:not(#vc):not(#es) body:not(.al-training-active) > ${COL}`;
 /** English UI (the category labels are CSS text, so other languages don't get them). */
 const EN = `html[data-vc-skin][data-aim-local]:not([data-aim-lang]:not([data-aim-lang^=en])):not(#vc):not(#es) body ${COL}`;
@@ -46,16 +48,8 @@ const CHAMFER = "polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 
 const DIAMOND = "polygon(50% 0,100% 50%,50% 100%,0 50%)";
 /** openVaim's base site forces `letter-spacing:normal`, button `text-transform:none`/`font-weight:600` (all !important). */
 const SPACED = (px: number | string, em: number) => `font-size:${typeof px === "number" ? `${px}px` : px};font-weight:600!important;letter-spacing:${em}em!important;text-transform:uppercase!important`;
-/** Four L-shaped corner brackets drawn with gradients on one pseudo-element (no extra DOM). */
-const brackets = (c: string, len = 12, w = 2) => {
-  const g = `linear-gradient(${c},${c})`;
-  return `background:${[
-    `${g} 0 0/${len}px ${w}px`, `${g} 0 0/${w}px ${len}px`,
-    `${g} 100% 0/${len}px ${w}px`, `${g} 100% 0/${w}px ${len}px`,
-    `${g} 0 100%/${len}px ${w}px`, `${g} 0 100%/${w}px ${len}px`,
-    `${g} 100% 100%/${len}px ${w}px`, `${g} 100% 100%/${w}px ${len}px`,
-  ].join(",")};background-repeat:no-repeat`;
-};
+/** Four corner brackets from one border, masked to its corners (cheaper than eight gradients). */
+const CORNERS = (c: string, w: number, len = 12) => `border:${w}px solid ${c};-webkit-mask:conic-gradient(at ${len}px ${len}px,#0000 75%,#000 0) 0 0/calc(100% - ${len}px) calc(100% - ${len}px);mask:conic-gradient(at ${len}px ${len}px,#0000 75%,#000 0) 0 0/calc(100% - ${len}px) calc(100% - ${len}px)`;
 /** Diagonal cascade index for the 3-wide tile grid: row (capped) + column. */
 const CASCADE = [
   ":nth-child(3n+2){--vc-cc:1}", ":nth-child(3n+3){--vc-cc:2}",
@@ -65,6 +59,137 @@ const CASCADE = [
 const IDX = [2, 3, 4, 5, 6, 7, 8, 9].map((n) => `&:nth-child(${n}){--vc-k:${n - 1}}`).join("") + "&:nth-child(n+10){--vc-k:9}";
 /** Weapon tab → category heading (English only, see EN). */
 const CATEGORY: Record<string, string> = { ghost: "Sidearms", vandal: "Rifles", operator: "Sniper", melee: "Melee" };
+
+
+/** Overview (hooks/collection-overview.ts): the weapon grid in front of the page, and the detail's back control. */
+const OV = "html[data-vc-skin]:not(#vc):not(#es) body > #vc-cov";
+const OVM = `html[data-vc-skin][data-vc-motion=full]:not(#vc):not(#es) body:not(.al-training-active) > #vc-cov`;
+const OVR = `html[data-vc-skin][data-vc-motion=reduced]:not(#vc):not(#es) body:not(.al-training-active) > #vc-cov`;
+/** Overview delays: column, then row inside it; a return from the detail runs at half the delay. */
+const OD = (base: number, row = 48) => `calc((${base}ms + var(--vc-c,0) * 70ms${row ? ` + var(--vc-r,0) * ${row}ms` : ""}) * var(--vc-s,1))`;
+const OVERVIEW_CSS = `
+html[data-vc-skin][data-vc-cov=overview]:not(#vc):not(#es) body > ${COL}{display:none!important}
+html[data-vc-skin][data-vc-cov=detail]:not(#vc):not(#es) body > ${COL}{
+ .es-col-head{padding-left:calc(var(--cx) + 48px)}
+ .es-col-kicker{cursor:pointer;transition:color var(--vc-t-fast) linear}
+ .es-col-kicker:hover{color:var(--vc-paper)}
+}
+${OV}{position:fixed;left:0;right:0;z-index:41;pointer-events:none;font-family:var(--vc-font);color:var(--vc-paper);
+ --px:clamp(24px,4.2vw,110px);--gx:clamp(12px,1.25vw,30px);--gg:clamp(8px,1.6vh,22px);--tg:clamp(6px,1vh,12px);--hh:clamp(26px,4.2vh,52px);
+ .vc-cov-back{position:absolute;z-index:2;left:clamp(14px,1.6vw,40px);top:clamp(14px,2vh,22px);width:38px;min-height:34px;height:34px;padding:0;pointer-events:auto;display:none;clip-path:var(--vc-chamfer-sm)}
+ .vc-cov-back > span:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .vc-cov-arrow{position:relative;width:14px;height:2px;background:currentColor}
+ .vc-cov-arrow::before{content:"";position:absolute;left:0;top:-4px;width:8px;height:8px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg);transform-origin:0 100%;translate:0 -1px}
+ &[data-mode=detail] .vc-cov-back{display:inline-flex}
+ &[data-mode=detail] .vc-cov-view{pointer-events:none}
+}
+${OV}{
+& .vc-cov-view{position:absolute;inset:0;pointer-events:auto;display:flex;flex-direction:column;overflow:hidden;
+ background:
+  linear-gradient(135deg,transparent 0 22%,rgba(120,170,220,.05) 22% 22.08%,transparent 22.08% 61%,rgba(120,170,220,.04) 61% 61.06%,transparent 61.06%),
+  linear-gradient(45deg,transparent 0 48%,rgba(120,170,220,.035) 48% 48.05%,transparent 48.05%),
+  radial-gradient(ellipse 70% 40% at 50% 108%,rgba(70,120,170,.22),transparent 70%),
+  radial-gradient(ellipse 80% 80% at 50% 30%,#172533,#0f1923 60%,#0b131b);
+ &.is-leaving{pointer-events:none}
+}
+& .vc-cov-head{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:clamp(14px,2.4vh,32px) var(--px) clamp(6px,1.4vh,18px)}
+& .vc-cov-crumb{display:inline-flex;align-items:center;gap:12px;${SPACED("clamp(12px,.66vw,17px)", .24)};color:var(--vc-paper)}
+& .vc-cov-crumb::before{content:"";width:3px;height:14px;background:var(--vc-coral);transform:skewX(-16deg)}
+& .vc-cov-meta{display:inline-flex;align-items:center;gap:8px;${SPACED("clamp(11px,.56vw,14px)", .16)};color:var(--vc-paper-faint);
+ b{color:var(--vc-paper);font-weight:700!important;letter-spacing:.04em!important}
+ i{width:5px;height:5px;margin:0 6px;background:var(--vc-gold);clip-path:${DIAMOND}}
+}
+& .vc-cov-grid{flex:1;min-height:0;box-sizing:border-box;width:min(100%,2300px);margin:0 auto;padding:0 var(--px) clamp(14px,2.6vh,40px);
+ display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,.82fr);column-gap:var(--gx);container-type:size;
+ --th:max(56px,calc((100cqh - 3 * var(--hh) - 2 * var(--gg) - 2 * var(--tg) - 12px) / 5))}
+& .vc-cov-col{display:flex;flex-direction:column;gap:var(--gg);min-width:0}
+& .vc-cov-group{display:flex;flex-direction:column;gap:var(--tg);min-width:0}
+& .vc-cov-h{position:relative;display:flex;align-items:flex-end;height:var(--hh);margin:0 0 calc(var(--tg) * -.4);padding:0 0 8px;box-sizing:border-box;
+ font-size:clamp(14px,.95vw,24px);font-weight:700!important;letter-spacing:.14em!important;text-transform:uppercase!important;line-height:1;color:var(--vc-paper);white-space:nowrap}
+& .vc-cov-h::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:linear-gradient(90deg,var(--vc-gold),rgba(200,170,110,.18) 30%,rgba(236,232,225,.06));transform-origin:left}
+
+/* tiles */
+& .vc-cov-tile{position:relative;display:block;flex:none;width:100%;height:var(--th);margin:0;padding:0;border:0;overflow:hidden;cursor:pointer;text-align:left;color:var(--vc-paper-dim);font-family:inherit;
+ background:linear-gradient(165deg,rgba(236,232,225,.085),rgba(236,232,225,.025) 55%,rgba(236,232,225,.04)),rgba(15,25,35,.72);
+ box-shadow:inset 0 0 0 1px rgba(236,232,225,.11);
+ transition:transform var(--vc-t) ${E},color var(--vc-t-fast) linear}
+& .vc-cov-tile::before{content:"";position:absolute;inset:3px;z-index:3;pointer-events:none;${CORNERS("var(--vc-gold)", 1.5)};opacity:0;transform:scale(1.05);transition:opacity var(--vc-t-fast) linear,transform var(--vc-t) ${E}}
+& .vc-cov-tile::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(100deg,rgba(61,213,176,.5),rgba(61,213,176,.16) 70%,rgba(61,213,176,.08));clip-path:inset(0 100% 0 0)}
+& .vc-cov-img{position:absolute;z-index:1;left:5%;top:7%;width:90%;height:72%;object-fit:contain;pointer-events:none;transition:transform var(--vc-t-slow) ${E}}
+& .vc-cov-name{position:absolute;z-index:2;left:12px;bottom:9px;max-width:calc(100% - 64px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ ${SPACED("clamp(10px,.6vw,15px)", .16)};color:inherit;transition:color var(--vc-t-fast) linear}
+& .vc-cov-skin{position:absolute;z-index:2;left:12px;top:8px;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ ${SPACED("clamp(9px,.48vw,12px)", .14)};color:var(--vc-gold);opacity:.8}
+& .vc-cov-count{position:absolute;z-index:2;right:11px;bottom:9px;display:flex;align-items:center;gap:6px;font-size:clamp(10px,.6vw,15px);font-weight:700!important;letter-spacing:.06em!important;color:var(--vc-paper-faint);font-variant-numeric:tabular-nums}
+& .vc-cov-count::before{content:"";width:6px;height:6px;background:currentColor;clip-path:${DIAMOND}}
+& .vc-cov-edge{position:absolute;z-index:2;left:0;right:0;bottom:0;height:2px;background:var(--vc-coral);transform:scaleX(0);transform-origin:left;transition:transform var(--vc-t) ${E}}
+& .vc-cov-sweep{position:absolute;z-index:2;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.13) 48%,rgba(255,255,255,.04) 56%,transparent 70%);transform:translateX(-100%)}
+& button.vc-cov-tile:hover,& button.vc-cov-tile:focus-visible{transform:translateY(-3px);color:var(--vc-paper);box-shadow:inset 0 0 0 1px rgba(200,170,110,.45);outline:0;
+ &::before{opacity:1;transform:none}
+ .vc-cov-img{transform:scale(1.07) translateX(-1.5%)}
+ .vc-cov-edge{transform:none}
+ .vc-cov-count{color:var(--vc-paper)}
+ .vc-cov-sweep{transform:translateX(100%);transition:transform 760ms ${E}}
+}
+& button.vc-cov-tile:active{transform:translateY(-1px) scale(.985)}
+& .vc-cov-tile.is-launch{color:#fff;&::after{clip-path:inset(0)}&::before{opacity:1;transform:none;border:2px solid #fff}}
+& .vc-cov-tile.is-locked{cursor:default;color:var(--vc-paper-faint);
+ background:repeating-linear-gradient(135deg,rgba(236,232,225,.022) 0 1px,transparent 1px 10px),rgba(11,19,27,.5);box-shadow:inset 0 0 0 1px rgba(236,232,225,.05)}
+& .vc-cov-tile.is-locked .vc-cov-name{color:rgba(236,232,225,.42)}
+& .vc-cov-soon{position:absolute;left:50%;top:42%;translate:-50% -50%;display:flex;align-items:center;gap:8px;white-space:nowrap;${SPACED("clamp(9px,.48vw,12px)", .2)};color:rgba(236,232,225,.3)}
+& .vc-cov-soon::before{content:"";width:9px;height:7px;border:1.5px solid currentColor;border-radius:1px;box-shadow:0 -3px 0 -1.5px currentColor}
+& .vc-cov-buddies{height:calc(var(--th) * 1.55)}
+& .vc-cov-charm{position:absolute;z-index:1;left:50%;top:44%;width:clamp(34px,3.2vw,76px);aspect-ratio:1;translate:-50% -50%;clip-path:${DIAMOND};
+ background:linear-gradient(135deg,var(--vc-coral) 10%,var(--vc-violet) 60%,var(--vc-indigo));transition:transform var(--vc-t-slow) ${E}}
+& .vc-cov-charm::after{content:"";position:absolute;inset:28%;clip-path:${DIAMOND};background:rgba(15,25,35,.75)}
+& button.vc-cov-buddies:hover .vc-cov-charm{transform:rotate(45deg) scale(1.08)}
+
+/* arsenal summary */
+& .vc-cov-stats{gap:10px}
+& .vc-cov-big{display:flex;align-items:baseline;gap:10px;margin-top:6px;
+ b{font-size:clamp(34px,3.4vw,84px);font-weight:700!important;line-height:.9;letter-spacing:-.01em!important;color:var(--vc-paper)}
+ span{${SPACED("clamp(10px,.55vw,14px)", .16)};color:var(--vc-paper-dim)}
+}
+& .vc-cov-ticks{display:flex;gap:3px;
+ i{flex:1;max-width:14px;height:clamp(14px,2vh,26px);background:rgba(236,232,225,.1);transform:skewX(-16deg)}
+ i.is-on{background:var(--vc-coral)}
+ i.is-first{margin-left:7px}
+ i:first-child{margin-left:0}
+}
+& .vc-cov-note{margin:2px 0 0;font-size:clamp(11px,.56vw,14px);letter-spacing:.02em!important;line-height:1.4;color:var(--vc-paper-faint)}
+}
+html[data-vc-skin]:not(#vc):not(#es) body > .vc-cov-ghost{position:fixed;z-index:42;margin:0;object-fit:contain;pointer-events:none;transform-origin:0 0;will-change:transform;filter:drop-shadow(0 24px 28px rgba(0,0,0,.5))}
+html[data-vc-skin]:not(#vc):not(#es) body > .vc-cov-streak{position:fixed;z-index:43;height:2px;margin-top:-1px;pointer-events:none;transform-origin:left center;
+ background:linear-gradient(90deg,transparent,rgba(255,255,255,.9) 40%,var(--vc-coral) 60%,transparent)}
+
+/* overview motion: columns, headings, then tiles cascade; each render slides into its slot behind a light sweep */
+${OVM}{
+ .vc-cov-back{${a("vc-col-fade", 300, 260, "linear")}}
+ .vc-cov-view.is-return{--vc-s:.45}
+ .vc-cov-crumb{${a("vc-col-left", 460, 60)}}
+ .vc-cov-meta{${a("vc-col-fade", 500, 360, "linear")}}
+ .vc-cov-h{${a("vc-col-wipe", 480, OD(80, 0), SNAP)}}
+ .vc-cov-h::after{${a("vc-col-grow", 700, OD(240, 0))}}
+ .vc-cov-tile{${a("vc-cov-in", 560, OD(150))}}
+ .vc-cov-img{animation:vc-cov-slot 700ms ${E} ${OD(260)} both}
+ .vc-cov-sweep{animation:vc-cov-sweep 900ms ${E} ${OD(330)} backwards}
+ .vc-cov-name,.vc-cov-count,.vc-cov-skin,.vc-cov-soon{${a("vc-col-fade", 400, OD(380), "linear")}}
+ .vc-cov-stats > :not(.vc-cov-h){${a("vc-col-rise", 520, OD(620, 0))}}
+ .vc-cov-ticks i{${a("vc-cov-tick", 260, "calc(var(--vc-s,1) * 760ms)", SNAP)}}
+ .is-leaving .vc-cov-tile:not(.is-launch){scale:.97;transition:scale 300ms ${E}}
+ .vc-cov-tile.is-launch::after{animation:vc-cov-wash 240ms ${SNAP} both}
+}
+${OVR} :is(.vc-cov-head,.vc-cov-grid){animation:vc-col-fade 180ms linear both}
+html[data-vc-skin][data-vc-motion=off] body > #vc-cov *{transition:none!important}
+@media (prefers-reduced-motion:reduce){
+ html[data-vc-skin] body > #vc-cov,html[data-vc-skin] body > #vc-cov *,html[data-vc-skin] body > #vc-cov ::before,html[data-vc-skin] body > #vc-cov ::after{animation:none!important;transition:none!important}
+}
+@keyframes vc-cov-in{from{opacity:0;translate:0 22px;scale:.95}55%{opacity:1}to{opacity:1;translate:none;scale:none}}
+@keyframes vc-cov-slot{from{opacity:0;translate:-16% 0}40%{opacity:1}to{opacity:1;translate:none}}
+@keyframes vc-cov-sweep{from{translate:0 0}to{translate:200% 0}}
+@keyframes vc-cov-tick{from{opacity:0;scale:1 0}to{opacity:1;scale:none}}
+@keyframes vc-cov-wash{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+`;
 
 export const COLLECTION_CSS = `
 @property --vc-col-fresh{syntax:"<number>";inherits:true;initial-value:0}
@@ -119,14 +244,14 @@ color:var(--vc-paper);font-family:var(--vc-font);
  img{left:0;right:0;top:7%;width:100%;height:68%;object-fit:cover;object-position:44% 52%;transition:transform var(--vc-t-slow) ${E};transform-origin:50% 55%}
  span{left:0;right:0;bottom:0;padding:16px 8px 0;border-bottom:7px solid rgba(12,20,28,.92);font-size:clamp(11px,.52vw,14px);font-weight:600;letter-spacing:.03em!important;line-height:1.15;color:inherit;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;background:linear-gradient(0deg,rgba(12,20,28,.92) 40%,rgba(12,20,28,0))}
  i{left:7px;top:7px;padding:3px 5px 2px;font-size:9px;letter-spacing:.14em!important;color:var(--vc-paper);background:rgba(10,18,25,.78);box-shadow:inset 0 0 0 1px var(--vc-line)}
- &::before{content:"";position:absolute;inset:4px;z-index:2;pointer-events:none;${brackets("var(--vc-gold)", 11, 1.5)};opacity:0;transform:scale(1.08);
+ &::before{content:"";position:absolute;inset:4px;z-index:2;pointer-events:none;${CORNERS("var(--vc-gold)", 1.5, 11)};opacity:0;transform:scale(1.08);
   transition:opacity var(--vc-t-fast) linear,transform var(--vc-t) ${E}}
  &:hover{transform:translateY(-3px)!important;color:var(--vc-paper);background:linear-gradient(155deg,#25384a,#16232f 70%);box-shadow:inset 0 0 0 1px rgba(200,170,110,.4),0 10px 18px -10px rgba(0,0,0,.8)}
  &:hover img{transform:scale(1.07)}
  &:hover::before{opacity:1;transform:none}
  &:active{transform:translateY(-1px) scale(.98)!important}
  &.is-on{color:#fff;background:linear-gradient(155deg,rgba(61,213,176,.24),rgba(61,213,176,.05) 60%,#121d28);box-shadow:inset 0 0 0 2px var(--vc-teal),inset 0 0 22px rgba(61,213,176,.16)}
- &.is-on::before{${brackets("#fff", 9, 2)};inset:-1px;opacity:1;transform:none}
+ &.is-on::before{border:2px solid #fff;inset:-1px;opacity:1;transform:none}
  &.is-eq::after{content:"\\2605";right:7px;top:5px;font-size:13px;line-height:1;letter-spacing:0!important;color:var(--vc-gold);text-shadow:0 1px 2px rgba(0,0,0,.8)!important}
  &.es-buddy-tile img{object-fit:contain;left:18%;right:auto;top:10%;width:64%;height:62%}
  &.es-buddy-tile .es-buddy-lock{top:6px;right:6px;left:auto;${SPACED(9, .12)};font-style:normal;background:rgba(10,18,25,.85);border:0;box-shadow:inset 0 0 0 1px var(--vc-line-2);color:var(--vc-paper-dim)}
@@ -142,15 +267,21 @@ color:var(--vc-paper);font-family:var(--vc-font);
 }
 
 /* ---------- stage: lit navy backdrop, hero render ---------- */
-.es-col-stage{grid-column:2 / 4;grid-row:1 / 7;z-index:0;overflow:hidden;padding:clamp(120px,17vh,190px) 5% clamp(120px,17vh,180px) 4%;
+.es-col-stage{grid-column:2 / 4;grid-row:1 / 7;z-index:auto;overflow:hidden;padding:clamp(120px,17vh,190px) 5% clamp(120px,17vh,180px) 4%;
  background:
   linear-gradient(118deg,transparent 0 31%,rgba(236,232,225,.035) 31% 31.15%,transparent 31.15% 64%,rgba(236,232,225,.03) 64% 64.1%,transparent 64.1%),
   radial-gradient(ellipse 52% 46% at 55% 50%,rgba(70,110,150,.28),transparent 70%),
   radial-gradient(ellipse 90% 70% at 60% 40%,#1a2b3c,#121f2b 55%,#0c151d);
- &::before{content:"";position:absolute;left:54%;top:50%;width:min(58vh,36vw);aspect-ratio:1;margin:calc(min(58vh,36vw) / -2) 0 0 calc(min(58vh,36vw) / -2);
-  transform:rotate(45deg);box-shadow:inset 0 0 0 1px rgba(236,232,225,.045),0 0 0 calc(min(58vh,36vw) * .09) rgba(236,232,225,.008),0 0 0 calc(min(58vh,36vw) * .092) rgba(200,170,110,.09);pointer-events:none}
+ /* light streak: sweeps across the stage once per pick (no ring, nothing rotates) */
+ &::before{content:"";position:absolute;z-index:2;left:0;top:12%;width:60%;height:76%;pointer-events:none;opacity:0;
+  mask-image:linear-gradient(180deg,transparent,#000 35%,#000 65%,transparent);
+  background:linear-gradient(100deg,transparent 20%,rgba(236,232,225,.05) 42%,rgba(255,255,255,.16) 50%,rgba(236,232,225,.05) 58%,transparent 80%);transform:skewX(-14deg)}
  &::after{content:"";position:absolute;left:18%;right:12%;bottom:15%;height:14%;background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,.45),transparent 70%);pointer-events:none}
 }
+/* the weapon's name, huge and outlined, behind the render (set by hooks/collection-overview.ts) */
+&::after{content:var(--vc-col-weapon,"");position:absolute;z-index:0;left:var(--cs);right:0;bottom:clamp(70px,13vh,190px);overflow:hidden;pointer-events:none;
+ text-align:center;white-space:nowrap;font-size:clamp(96px,10vw,280px);font-weight:700!important;line-height:.8;letter-spacing:.04em!important;text-transform:uppercase;
+ color:transparent;-webkit-text-stroke:1px rgba(236,232,225,.075);background:linear-gradient(180deg,rgba(236,232,225,.05),transparent 75%);-webkit-background-clip:text;background-clip:text}
 .es-col-hero{position:relative;z-index:1;width:min(100%,58vw,1100px);height:auto;filter:drop-shadow(0 26px 30px rgba(0,0,0,.55))}
 .es-buddy-canvas{position:relative;z-index:1}
 /* sidearms and knives sit smaller on stage, like the game's own detail view */
@@ -233,7 +364,7 @@ ${a("vc-col-fresh", FRESH_MS, 0, "steps(1,end)")},vc-col-fade 260ms linear both;
 /* every pick */
 .es-col-tile.is-on{${a("vc-col-snap", 300, 0, SNAP)}}
 .es-col-tile.is-on::before{${a("vc-col-bracket", 320, 40, SNAP)}}
-.es-col-stage::before{${a("vc-col-ring", 900, 60)}}
+.es-col-stage::before{${a("vc-col-streak", 760, 120, "cubic-bezier(.45,0,.2,1)")}}
 .es-col-stage::after{${a("vc-col-fade", 700, 200, "linear")}}
 .es-col-hero,.es-buddy-canvas{${a("vc-col-hero", 720, 80)}}
 .es-col-info > b{${a("vc-col-wipe", 560, 140, SNAP)}}
@@ -252,7 +383,21 @@ ${a("vc-col-fresh", FRESH_MS, 0, "steps(1,end)")},vc-col-fade 260ms linear both;
  .es-col-tile.is-on{animation:vc-col-tile 460ms ${E} ${TILE_DELAY} both,vc-col-snap 300ms ${SNAP} calc(${TILE_DELAY} + 380ms) both}
  .es-col-rail::after{${a("vc-col-fade", 600, 500, "linear")}}
  .es-col-stage{${a("vc-col-fade", 420, 0, "linear")}}
+ &::after{${a("vc-col-name", 900, 120)}}
 }
+}
+/* opened from the overview: the overview is the backdrop, so the page doesn't fade in over the lobby */
+html[data-vc-skin][data-vc-motion=full][data-vc-cov]:not(#vc):not(#es) body:not(.al-training-active) > ${COL}{${a("vc-col-fresh", FRESH_MS, 0, "steps(1,end)")}}
+/* variant pick: the name stays, the render is wiped in left to right with a band of the variant's colour */
+${MP("variant")}{
+.es-col-hero{${a("vc-col-colorwipe", 560, 0, SNAP)}}
+.es-col-stage::before{background:linear-gradient(100deg,transparent 22%,color-mix(in srgb,var(--vc-col-pick,#ece8e1) 30%,transparent) 44%,color-mix(in srgb,var(--vc-col-pick,#ece8e1) 70%,#fff) 50%,color-mix(in srgb,var(--vc-col-pick,#ece8e1) 30%,transparent) 56%,transparent 78%);${a("vc-col-band", 560, 0, SNAP)}}
+:is(.es-col-info > b,.es-col-info > b::after,.es-col-info > small,.es-col-swatches button:not(.is-on),.es-col-info > :is(.es-col-equip,.es-skin-download),.es-col-info > .es-skin-delete,.es-skin-status,.es-col-stage::after){animation:none}
+.es-col-swatches button.is-on{${a("vc-col-snap", 300, 0, SNAP)}}
+}
+/* weapon tab: the new gun rises onto the stage */
+${MP("weapon")}{
+.es-col-hero{${a("vc-col-hero-up", 640, 60)}}
 }
 /* reduced: one short fade per pick, nothing moves */
 ${MR}{animation:vc-col-fade 180ms linear both;
@@ -263,6 +408,7 @@ html[data-vc-skin][data-vc-motion=off] ${COL} *{transition:none!important}
  html[data-vc-skin] ${COL},html[data-vc-skin] ${COL} *,html[data-vc-skin] ${COL} ::before,html[data-vc-skin] ${COL} ::after{animation:none!important;transition:none!important}
 }
 
+${OVERVIEW_CSS}
 @keyframes vc-col-fresh{from{--vc-col-fresh:1}to{--vc-col-fresh:0}}
 @keyframes vc-col-fade{from{opacity:0}to{opacity:1}}
 @keyframes vc-col-left{from{opacity:0;translate:-28px 0}to{opacity:1;translate:none}}
@@ -271,8 +417,12 @@ html[data-vc-skin][data-vc-motion=off] ${COL} *{transition:none!important}
 @keyframes vc-col-tile{from{opacity:0;translate:-14px 18px;scale:.92}60%{opacity:1}to{opacity:1;translate:none;scale:none}}
 @keyframes vc-col-snap{0%{scale:.92}55%{scale:1.035}100%{scale:none}}
 @keyframes vc-col-bracket{from{opacity:0;scale:1.25}to{opacity:1;scale:none}}
-@keyframes vc-col-ring{from{opacity:0;scale:.78}to{opacity:1;scale:none}}
-@keyframes vc-col-hero{from{opacity:0;translate:7% 0;scale:.94}35%{opacity:1}to{opacity:1;translate:none;scale:none}}
+@keyframes vc-col-name{from{opacity:0;translate:0 18%;scale:1.04}to{opacity:1;translate:none;scale:none}}
+@keyframes vc-col-streak{from{opacity:0;translate:-60% 0}30%{opacity:1}to{opacity:0;translate:190% 0}}
+@keyframes vc-col-hero{from{opacity:0;translate:6% 0;scale:.96}30%{opacity:1}to{opacity:1;translate:none;scale:none}}
+@keyframes vc-col-hero-up{from{opacity:0;translate:0 5%;scale:.97}to{opacity:1;translate:none;scale:none}}
+@keyframes vc-col-colorwipe{from{clip-path:polygon(0 0,0 0,-12% 100%,-12% 100%)}to{clip-path:polygon(0 0,112% 0,100% 100%,-12% 100%)}}
+@keyframes vc-col-band{from{opacity:0;translate:-40% 0}25%{opacity:.9}to{opacity:0;translate:170% 0}}
 @keyframes vc-col-wipe{from{clip-path:polygon(0 0,0 0,-20% 100%,-20% 100%)}to{clip-path:polygon(0 0,120% 0,100% 100%,-20% 100%)}}
 @keyframes vc-col-grow{from{scale:0 1}to{scale:none}}
 @keyframes vc-col-pop{from{opacity:0;scale:.4;rotate:-45deg}to{opacity:1;scale:none;rotate:none}}
