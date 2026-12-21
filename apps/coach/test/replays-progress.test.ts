@@ -193,12 +193,17 @@ describe("controller: progress and queued imports", () => {
   });
 
   it("panelState names the newest match even while it is read or after it failed", async () => {
-    const { d, ops, file } = await start("slow");
+    const { d, ops, services, file } = await start();
+    // Held open until the state was seen: a timed analysis can end before a slow machine looks.
+    let finish = () => {};
+    const seen = new Promise<void>((r) => (finish = r)), analyze = services.analyzeReplay;
+    services.analyzeReplay = async (...args) => { await seen; return analyze(...args); };
     await d.db.saveAnalysis(analysis("m-1"));
     const { c } = setup(d);
     expect(await c.panelState()).toMatchObject({ lastReplay: { matchId: "m-1", status: "done" }, progress: null });
     await ops.importReplays([file("new.vrf"), file("new2.vrf")]);
-    await vi.waitFor(async () => expect(await c.panelState()).toMatchObject({ lastReplay: { status: "converting" }, progress: { ready: 0, total: 2 }, clips: [] }));
+    await vi.waitFor(async () => expect(await c.panelState()).toMatchObject({ lastReplay: { status: "converting" }, progress: { ready: 0, total: 2 }, clips: [] }), 5000);
+    finish();
     await ops.idle();
     expect((await c.panelState()).lastReplay?.status).toBe("done");
     c.stop();
