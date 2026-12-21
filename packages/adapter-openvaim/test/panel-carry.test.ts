@@ -21,27 +21,29 @@ beforeEach(() => {
 });
 
 describe("panel: training → matches", () => {
-  it("renders the sentence and a small chart: one bar per match with rounds, one point per match", () => {
+  it("names the metric and its trend, says it once in a sentence and draws one bar per match with its value", () => {
     panel.setState(PanelState.parse({ ...EMPTY_STATE, carryOver: [carry] }));
-    const card = document.querySelector<HTMLElement>(".vc-panel .vc-carry");
-    expect(card?.dataset.trend).toBe("better");
-    expect(card?.querySelector("p")?.textContent).toBe(carry.line);
-    const svg = card?.querySelector("svg");
-    expect(svg?.getAttribute("aria-label")).toBe(carry.line);
-    expect(svg?.querySelectorAll("rect.vc-bar")).toHaveLength(3);
-    expect(svg?.querySelectorAll("circle.vc-trend")).toHaveLength(6);
-    // Up = better: the last (lowest-error) match sits above the first.
-    const ys = [...(svg?.querySelectorAll("circle") ?? [])].map((c) => Number(c.getAttribute("cy")));
-    expect(ys[5]).toBeLessThan(ys[0] ?? 0);
-    expect([...document.querySelectorAll(".vc-panel .vc-psec")].map((h) => h.textContent)).toContain("Training → matches");
+    const box = document.querySelector<HTMLElement>(".vc-panel .vc-cp-trend");
+    expect(box?.dataset.trend).toBe("better");
+    expect(box?.querySelector(".vc-cp-say")?.textContent).toBe("Crosshair placement: getting better");
+    expect(box?.querySelector(".vc-cp-usual")?.textContent).toBe("Better in your last 3 matches, after 40 pre-aim rounds.");
+    const bars = box?.querySelector(".vc-cp-bars");
+    expect(bars?.getAttribute("aria-label")).toBe(carry.line);
+    const cols = [...(bars?.children ?? [])] as HTMLElement[];
+    expect(cols.map((c) => c.querySelector("b")?.textContent)).toEqual(["12°", "12°", "11°", "9.0°", "8.0°", "8.0°"]);
+    expect(cols.filter((c) => c.className === "is-new")).toHaveLength(3);
+    expect(cols[3]?.title).toBe("20 drill rounds before this match");
+    // shorter = better
+    const h = cols.map((c) => Number(c.querySelector("i")?.style.getPropertyValue("--h")));
+    expect(h[0]).toBe(1);
+    expect(h[5]).toBeLessThan(h[0] ?? 0);
   });
 
-  it("shows nothing when there is too little data", () => {
+  it("draws nothing when there is too little data", () => {
     panel.setState(EMPTY_STATE);
-    expect(document.querySelector(".vc-carry")).toBeNull();
+    expect(document.querySelector(".vc-cp-trend")).toBeNull();
     panel.setState({ ...EMPTY_STATE, carryOver: [] });
-    expect(document.querySelector(".vc-carry")).toBeNull();
-    expect([...document.querySelectorAll(".vc-panel .vc-psec")].map((h) => h.textContent)).not.toContain("Training → matches");
+    expect(document.querySelector(".vc-cp-trend")).toBeNull();
   });
 
   it("the contract refuses fewer than three matches", () => {

@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion -- test lookups on a panel we just built */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PanelState } from "@vaim-coach/contracts";
-import { ANSWER_MS, createPanel, EMPTY_STATE, INTRO_MS, panelMode, type PanelAction, type PanelMode, type PanelView } from "../src/ui/panel-view.js";
+import { ANSWER_MS, createPanel, EMPTY_STATE, INTRO_MS, METRIC_TEXT, panelMode, type PanelAction, type PanelMode, type PanelView } from "../src/ui/panel-view.js";
 import { CSS, NATIVE_CSS, STYLE_ID } from "../src/ui/styles.js";
 import { THEME_STYLE_ID } from "../src/theme.js";
 
@@ -11,8 +11,8 @@ const clip = (i: number, outcome: PanelState["clips"][number]["outcome"] = "lost
   dominant: "xhair_yaw_err" as const, value: 12, z: 2.4, outcome, line: `R7 1:23 · <b>crosshair</b> 12° left (${i})`,
 });
 const FULL: PanelState = {
-  unreviewed: 2, lastReplay: { matchId: "m1", map: "Ascent", score: "13–11", status: "Analysed" },
-  clips: [clip(1), clip(2, "traded"), clip(3, "won")], health: "degraded",
+  unreviewed: 2, lastReplay: { matchId: "m1", map: "Ascent", score: "13–11", status: "done", agent: "Sova", fights: 31 },
+  clips: [{ ...clip(1), dominant: "flick_err", value: 6.2, usual: 2.4, z: 3.1 }, clip(2, "traded"), { ...clip(3, "won"), dominant: "t_first_shot", value: 340, usual: 200, z: 1.6 }], health: "degraded",
   update: { coach: "available", openVaim: "current", parser: "current" },
 };
 
@@ -37,37 +37,49 @@ describe("Coach panel", () => {
     for (const css of [CSS, NATIVE_CSS]) expect(css).not.toContain("${"); // every short name in the template resolved
   });
 
-  it("renders the empty state", () => {
-    expect(panel.element.querySelector(".vc-cp-map")!.textContent).toBe("No match yet");
-    expect(panel.element.querySelector(".vc-cp-title")!.textContent).toBe("Coach");
-    expect(panel.element.querySelectorAll(".vc-cp-row")).toHaveLength(0);
-    expect(panel.element.querySelectorAll(".vc-clip")).toHaveLength(0);
-    expect(panel.element.querySelector(".vc-foot")!.textContent).toContain("Everything is up to date");
-    expect([...panel.element.querySelectorAll("button")].some((b) => b.textContent === "Update all")).toBe(false);
-    expect(EMPTY_STATE.clips).toHaveLength(0);
+  it("says it in plain words: the match, the one thing to fix with the usual value, then the others in the same shape", () => {
+    panel.setState(FULL);
+    const el = panel.element, text = (sel: string, from: ParentNode = el) => from.querySelector(sel)!.textContent;
+    expect(text(".vc-cp-map")).toBe("Ascent");
+    expect(text(".vc-cp-score")).toBe("Won 13–11");
+    expect(text(".vc-cp-meta")).toBe("Last match · as Sova · 31 fights measured");
+    const first = el.querySelector(".vc-cp-lead")!;
+    expect(text(".vc-cp-tag", first)).toBe("Fix this first");
+    expect(text(".vc-cp-say", first)).toBe("Your flick landed 6.2° off the head");
+    expect(text(".vc-cp-usual", first)).toBe("You usually miss by 2.4°.");
+    expect(text(".vc-cp-means", first)).toBe("Flick error: the gap between your crosshair and the head at your first shot. Lower is better.");
+    expect(text(".vc-cp-where", first)).toBe("Round 8 at 1:23, Vandal, against Jett. You lost this fight.");
+    expect(el.querySelector(".vc-cp-pic svg")).not.toBeNull();
+    const cols = [...el.querySelectorAll<HTMLElement>(".vc-cp-col")];
+    expect(cols.map((c) => text(".vc-cp-tag", c))).toEqual(["Then this", "After that", "Over time"]);
+    expect(text(".vc-cp-say", cols[0])).toBe("Your crosshair was 12° to the left of the enemy");
+    // no baseline yet: said so, and no scale is drawn against a made-up value
+    expect(text(".vc-cp-usual", cols[0])).toContain("needs more fights");
+    expect(cols[0]!.querySelector(".vc-cp-scale")).toBeNull();
+    expect(text(".vc-cp-say", cols[1])).toBe("You took 340 ms to shoot");
+    expect(cols[1]!.querySelector<HTMLElement>(".vc-cp-scale")!.style.getPropertyValue("--v")).toBe("56.6%"); // usual = a third
+    // every number that names a weakness is there once
+    for (const v of ["6.2°", "12°", "340 ms"]) expect(el.textContent.split(v)).toHaveLength(2);
+    expect(el.querySelector(".vc-dot")!.getAttribute("data-health")).toBe("degraded");
+    expect(text(".vc-cp-update")).toContain("Coach update available");
   });
 
-  it("renders map, score, numbered clips and health from state, with data as text only", () => {
-    panel.setState(FULL);
-    const el = panel.element;
-    expect(el.querySelector(".vc-cp-map")!.textContent).toBe("Ascent");
-    
-    expect([...el.querySelectorAll(".vc-clip-num")].map((n) => n.textContent)).toEqual(["01", "02", "03"]);
-    expect(el.querySelector(".vc-clip-line")!.textContent).toContain("<b>crosshair</b>");
-    expect(el.querySelector(".vc-clip-line b")).toBeNull();
-    expect(el.querySelector(".vc-dot")!.getAttribute("data-health")).toBe("degraded");
-    expect(el.querySelector(".vc-cp-new")!.textContent).toBe("2 new");
-    // Stats: to review (2 of 3) and the last score as big numbers.
-    expect([...el.querySelectorAll(".vc-cp-stat .vc-stat-num")].map((n) => n.textContent)).toEqual(["2/3", "13–11"]);
-    // One weakness row per dominant metric, worst first, with a severity chip from |z|.
-    const rows = [...el.querySelectorAll(".vc-cp-row")];
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.querySelector("strong")!.textContent).toBe("Crosshair yaw");
-    expect(rows[0]!.querySelector(".vc-cp-sev")!.textContent).toBe("mid");
-    // Clip slots: metric name and value from the clip, outcome chip.
-    expect(el.querySelector(".vc-clip-name")!.textContent).toBe("Crosshair yaw");
-    expect(el.querySelector(".vc-clip-val")!.textContent).toBe("12°");
-    expect(el.querySelector(".vc-foot")!.textContent).toContain("Coach update available");
+  it("keeps every clip of one weakness in reach, and data as text only", () => {
+    panel.setState({ ...FULL, clips: [clip(1), { ...clip(2), round: 11, z: 1.1 }], lastReplay: { ...FULL.lastReplay!, map: "<b>x</b>" } });
+    expect(panel.element.querySelector(".vc-cp-map")!.textContent).toBe("<b>x</b>");
+    expect(panel.element.querySelector(".vc-cp-map b")).toBeNull();
+    const more = panel.element.querySelector<HTMLButtonElement>(".vc-cp-more")!;
+    expect(more.textContent).toBe("Also round 12, 1:23");
+    more.click();
+    expect(actions).toEqual([{ type: "watchClip", clipId: "clip2" }]);
+  });
+
+  it("draws every metric without a broken number", () => {
+    for (const dominant of Object.keys(METRIC_TEXT) as (keyof typeof METRIC_TEXT)[]) for (const [value, usual] of [[0.4, 0.2], [-30, null], [0, 0], [900, 200]] as const) {
+      panel.setState({ ...FULL, clips: [{ ...clip(1), dominant, value, usual }] });
+      expect(panel.element.querySelector(".vc-cp-pic")!.outerHTML).not.toMatch(/NaN|Infinity|undefined/);
+      expect(panel.element.querySelector(".vc-cp-lead")!.textContent).not.toMatch(/NaN|undefined/);
+    }
   });
 
   it("sends every action and keeps events away from the game", () => {
@@ -77,19 +89,14 @@ describe("Coach panel", () => {
     document.body.addEventListener("click", outside);
     document.body.addEventListener("keydown", outside);
     const btn = (text: string, scope: ParentNode = panel.element) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === text)!;
-    const second = panel.element.querySelectorAll(".vc-clip")[1]!;
-    btn("Watch").click();
-    btn("Train this", second).click();
-    btn("Train now").click();
+    btn("Watch the moment").click();
+    btn("Train it", panel.element.querySelector(".vc-cp-col")!).click();
+    btn("Start a warmup").click();
     btn("Update all").click();
-    panel.element.querySelector<HTMLButtonElement>(".vc-cp-row-btn")!.click();
     panel.element.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "w" }));
-    expect(actions).toEqual([
-      { type: "watchClip", clipId: "clip1" }, { type: "trainClip", clipId: "clip2" }, { type: "runWarmup" }, { type: "updateAll" },
-      { type: "watchClip", clipId: "clip1" },
-    ]);
+    expect(actions).toEqual([{ type: "watchClip", clipId: "clip1" }, { type: "trainClip", clipId: "clip2" }, { type: "runWarmup" }, { type: "updateAll" }]);
     expect(outside).not.toHaveBeenCalled();
-    panel.element.querySelector<HTMLButtonElement>(".vc-close")!.click();
+    panel.element.querySelector<HTMLButtonElement>(".vc-cp-close")!.click();
     expect(panel.isOpen()).toBe(false);
   });
 
@@ -101,11 +108,10 @@ describe("Coach panel", () => {
     expect(el.dataset.intro).toBe("");
     expect(el.classList.contains("vc-in")).toBe(true);
     panel.setState(FULL);
-    // Parts are cued by the choreography: the CTA comes last.
-    const at = (sel: string) => parseInt(el.querySelector<HTMLElement>(sel)!.style.getPropertyValue("--vc-at"), 10);
-    expect(el.querySelector(".vc-cta")!.classList.contains("vc-in")).toBe(true);
-    expect(at(".vc-cta")).toBeGreaterThan(at(".vc-clip"));
-    expect(at(".vc-clip")).toBeGreaterThan(at(".vc-cp-stat"));
+    // Parts are cued in reading order: match, thing to fix, picture, the columns left to right.
+    const at = [".vc-cp-head", ".vc-cp-lead", ".vc-cp-pic", ".vc-cp-col", ".vc-cp-time"].map((sel) => parseInt(el.querySelector<HTMLElement>(sel)!.style.getPropertyValue("--vc-at"), 10));
+    expect(at).toEqual([...at].sort((x, y) => x - y));
+    expect(new Set(at).size).toBe(5);
     expect(el.dataset.intro).toBe("");
     vi.advanceTimersByTime(INTRO_MS);
     expect(el.dataset.intro).toBeUndefined();
@@ -153,7 +159,7 @@ describe("Coach screen states, Esc and outside clicks", () => {
     vi.advanceTimersByTime(ANSWER_MS);
     expect(panel.mode()).toBe("offline");
     expect(panel.element.dataset.mode).toBe("offline");
-    expect(panel.element.querySelector(".vc-pstatus-text")!.textContent).toBe("Not running");
+    expect(panel.element.querySelector(".vc-cp-status")!.textContent).toBe("Not connected");
     panel.setState(at("ingesting"));
     expect(panel.mode()).toBe("analyzing");
     expect([...panel.element.querySelectorAll(".vc-cp-steps li")].map((l) => (l as HTMLElement).dataset.step)).toEqual(["done", "done", "now", "next"]);
@@ -162,6 +168,24 @@ describe("Coach screen states, Esc and outside clicks", () => {
     panel.setState(at("done")); // an answer in time keeps the link
     vi.advanceTimersByTime(ANSWER_MS);
     expect(panel.mode()).toBe("ready");
+  });
+
+  it("fills the same places in every state: match line, stage, three columns", () => {
+    const say = () => panel.element.querySelector(".vc-cp-lead .vc-cp-say")!.textContent;
+    const shape = () => [".vc-cp-head", ".vc-cp-lead .vc-cp-tag", ".vc-cp-lead .vc-cp-usual", ".vc-cp-col"].map((s) => panel.element.querySelectorAll(s).length);
+    expect(say()).toBe("Connecting to Coach");
+    const states: [PanelState, string, boolean][] = [
+      [EMPTY_STATE, "Play a VALORANT match", true], [at("converting"), "Coach is reading your match", false], [at("failed"), "Coach couldn't read this match", true],
+      [at("waiting_for_parser"), "Coach can't read this patch yet", true], [at("done"), "Nothing stood out", true], [{ ...EMPTY_STATE, health: "down" }, "The Coach app is not running", false],
+    ];
+    for (const [state, headline, warmup] of states) {
+      panel.setState(state);
+      expect(say()).toBe(headline);
+      expect(shape()).toEqual([1, 1, 1, 3]);
+      expect(!!panel.element.querySelector(".vc-cp-warm")).toBe(warmup);
+      expect(panel.element.querySelector(".vc-cp-pic")).toBeNull(); // nothing measured, nothing drawn
+    }
+    expect(panel.element.querySelector(".vc-cp-update")).toBeNull(); // no "everything is up to date" filler
   });
 
   it("closes on Esc before the page sees it, and on a press outside it", () => {

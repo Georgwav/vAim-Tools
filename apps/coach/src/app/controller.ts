@@ -278,12 +278,20 @@ export class CoachController {
     ]);
     const r = last[0] ?? null;
     const clips = r ? await db.listClips({ matchId: r.matchId, status: "all", limit: 3 }) : [];
+    const report = r ? await db.getReport(r.matchId).catch((e: unknown) => {
+      this.o.log.warn("panel: report unreadable", { matchId: r.matchId, error: String(e).slice(0, 500) });
+      return null;
+    }) : null;
+    const usual = new Map((report?.metrics ?? []).map((m) => [m.metric, m.provisional ? null : m.baseline]));
+    const agent = report?.match.agent ?? null;
     const feats = Object.values(this.o.channel.features());
     const failing = feats.filter((f) => !f.ok).length;
     return {
       unreviewed: counts.unreviewed,
-      lastReplay: r ? { matchId: r.matchId, map: mapNameOf(mapIdOf(r.map) ?? r.map ?? "") || null, score: r.score, status: r.status } : null,
-      clips: clips.map((c) => summary(c)),
+      lastReplay: r ? { matchId: r.matchId, map: mapNameOf(mapIdOf(r.map) ?? r.map ?? "") || null, score: r.score, status: r.status,
+        // an agent id instead of a name (names were offline at ingest) is not shown
+        agent: agent && !/^[0-9a-f]{8}-/i.test(agent) ? agent.slice(0, 64) : null, playedAt: r.playedAt, fights: report?.match.engagements ?? null } : null,
+      clips: clips.map((c) => ({ ...summary(c), usual: usual.get(c.dominant) ?? null })),
       health: !this.o.channel.attached() || !feats.length ? "down" : failing ? "degraded" : "ok",
       update: {
         coach: this.o.updates?.coach() ?? "current",

@@ -6,7 +6,7 @@ import type { Hook } from "./types.js";
 import { guard, ok, fail } from "./types.js";
 import { watchPage } from "./page-watch.js";
 import { inRound } from "./page.js";
-import { nativeUi } from "./native.js";
+import { coachShown, nativeUi } from "./native.js";
 
 export const TOP_RIGHT = ".hall-topnav > .hall-topnav-right";
 const BUTTON_CLASS = "vc-coach-btn";
@@ -84,8 +84,9 @@ function build(): HTMLButtonElement {
   return button;
 }
 
-/** Puts the button in place if the lobby top bar is shown. Returns true when the button is on the page. */
+/** Puts the button in place if the lobby top bar is shown, or takes it away while the player has Coach hidden. True when it is there. */
 export function ensureButton(): boolean {
+  if (!coachShown()) { document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((b) => b.remove()); return false; }
   const host = document.querySelector(TOP_RIGHT);
   if (!host) return false;
   let button = host.querySelector<HTMLButtonElement>(`:scope > .${BUTTON_CLASS}`);
@@ -122,7 +123,7 @@ export function setButtonState(mode: string | null, isOpen?: boolean): void {
 
 export const lobbyButton: Hook = {
   feature: "lobbyButton",
-  probe: () => guard(() => document.querySelector(TOP_RIGHT)
+  probe: () => guard(() => !coachShown() ? ok("hidden: Coach is off in the page's settings") : document.querySelector(TOP_RIGHT)
     ? ok("lobby top bar found")
     : fail(`lobby top bar (${TOP_RIGHT}) not on this page`)),
 };
@@ -130,6 +131,7 @@ export const lobbyButton: Hook = {
 export const badge: Hook = {
   feature: "badge",
   probe: () => guard(() => {
+    if (!coachShown()) return ok("hidden with the Coach button");
     if (document.querySelector(`.${BUTTON_CLASS} .vc-badge`)) return ok("badge on the Coach button");
     return document.querySelector(TOP_RIGHT) ? ok("lobby top bar found (badge mounts with the button)") : fail("no lobby top bar for the badge");
   }),
