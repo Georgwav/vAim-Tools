@@ -202,7 +202,7 @@ export const REPLAYS_CSS = TYPE + minifyCss(`
   .vc-rp-stats{width:100%}.vc-rp-stat{flex:1}.vc-rp-grid{grid-template-columns:1fr}.vc-rp-count{margin-left:0}}
 ${OFF} .vc-rp *,${OFF} .vc-rp *::before,${OFF} .vc-rp *::after{animation:none!important;transition:none!important}
 ${OFF} .vc-rp{animation:none!important}
-html[data-vc-motion=reduced] .vc-rp :is(.vc-rp-deco *,.vc-rp-deco::before,.vc-rp-deco::after){animation:none!important}
+html[data-vc-motion=reduced] .vc-rp .vc-rp-deco *,html[data-vc-motion=reduced] .vc-rp .vc-rp-deco::before,html[data-vc-motion=reduced] .vc-rp .vc-rp-deco::after{animation:none!important}
 ${RM}{.vc-rp,.vc-rp *,.vc-rp *::before,.vc-rp *::after{animation:none!important;transition:none!important}}
 `);
 

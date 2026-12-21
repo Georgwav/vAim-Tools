@@ -4,12 +4,12 @@
 
 export const KEYFRAMES = [
   "vc-fade", "vc-rise", "vc-drop", "vc-from-left", "vc-from-right", "vc-scale", "vc-wipe", "vc-wipe-down", "vc-grow-x", "vc-flash", "vc-sweep",
-  "vc-strip", "vc-draw", "vc-notch-in", "vc-slot-drop", "vc-ready", "vc-pop", "vc-busy",
+  "vc-strip", "vc-draw", "vc-notch-in", "vc-slot-drop", "vc-ready", "vc-pop", "vc-busy", "vc-sheen", "vc-stripe-run",
 ] as const;
 /** Keyframes of the decoration / choreography layer. They ship with DECOR_CSS (THEME_FULL_CSS), not THEME_CSS. */
 export const DECOR_KEYFRAMES = [
   "vc-draw-up", "vc-draw-y", "vc-diag", "vc-glint", "vc-shard-l", "vc-shard-r", "vc-lock", "vc-settle", "vc-stripe-in", "vc-tip",
-  "vc-blink", "vc-unfold",
+  "vc-blink", "vc-unfold", "vc-open", "vc-drain",
 ] as const;
 export type Keyframe = (typeof KEYFRAMES)[number] | (typeof DECOR_KEYFRAMES)[number];
 
@@ -34,6 +34,8 @@ export const MOTION_CSS = `
 @keyframes vc-ready{0%{opacity:0;transform:scale(1.16)}45%{opacity:1;transform:scale(.97)}to{opacity:1;transform:none}}
 @keyframes vc-pop{from{opacity:0;transform:scale(.5) rotate(-45deg)}to{opacity:1;transform:none}}
 @keyframes vc-busy{0%{transform:scaleX(0);opacity:1}65%{transform:none;opacity:1}to{transform:none;opacity:0}}
+@keyframes vc-sheen{0%{transform:translate3d(-100%,0,0);clip-path:inset(0 0 0 100%)}50%{transform:none;clip-path:inset(0 0 0 0)}to{transform:translate3d(100%,0,0);clip-path:inset(0 100% 0 0)}}
+@keyframes vc-stripe-run{from{transform:translate3d(-12px,0,0);clip-path:inset(0 0 0 12px)}to{transform:none;clip-path:inset(0 12px 0 0)}}
 @keyframes vc-spin{to{transform:rotate(360deg)}}
 @keyframes vc-pulse{0%,100%{opacity:1}50%{opacity:.45}}
 .vc-anim{animation:var(--vc-a,vc-rise) var(--vc-dur,var(--vc-t-slow)) var(--vc-ease) both;animation-delay:calc(var(--vc-i,0) * var(--vc-stagger) + var(--vc-d,0ms))}
@@ -55,5 +57,7 @@ export const DECOR_MOTION_CSS = `
 @keyframes vc-stripe-in{from{opacity:0;transform:translate3d(-48px,48px,0)}to{opacity:1;transform:none}}
 @keyframes vc-tip{0%{clip-path:polygon(0 0,100% 0,100% 0,50% var(--vc-chev),0 0);transform:translate3d(0,-24px,0)}35%{clip-path:polygon(0 0,100% 0,100% 0,50% var(--vc-chev),0 0);transform:none}to{clip-path:polygon(0 0,100% 0,100% calc(100% - var(--vc-chev)),50% 100%,0 calc(100% - var(--vc-chev)))}}
 @keyframes vc-blink{0%,40%,80%{opacity:0}20%,60%,to{opacity:1}}
+@keyframes vc-open{0%{clip-path:inset(50% 0 50% 0);transform:scaleX(.92)}45%{clip-path:inset(50% 0 calc(50% - 2px) 0);transform:none}to{clip-path:inset(0 0 0 0);transform:none}}
+@keyframes vc-drain{from{transform:none}to{transform:scaleX(0)}}
 @keyframes vc-unfold{from{opacity:0;transform:perspective(600px) rotateX(-70deg)}to{opacity:1;transform:none}}
 `;

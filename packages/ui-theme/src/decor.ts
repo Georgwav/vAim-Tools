@@ -173,10 +173,11 @@ export const DECOR_CSS = DECOR_MOTION_CSS + `
 .vc-in .vc-p-glint::after{content:"";position:absolute;top:0;bottom:0;left:0;width:40%;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent);transform:translate3d(-130%,0,0) skewX(-20deg);animation:vc-glint 900ms var(--vc-ease) calc(var(--vc-at,0ms) + var(--vc-o-glint)) both}
 
 /* ---------- motion levels */
-html[data-vc-motion=reduced] :is(.vc-in::before,.vc-in::after,.vc-in .vc-p-frame,.vc-in .vc-p-fill,.vc-in .vc-p-stripes,.vc-in .vc-p-label,.vc-in .vc-p-flash,.vc-in .vc-p-lock,.vc-in .vc-p-grow,.vc-stat.vc-in *,.vc-levels.vc-in>*,.vc-swatches.vc-in>*){animation-name:vc-fade!important;animation-duration:var(--vc-t-fast)!important;animation-delay:0ms!important}
-html[data-vc-motion=off] :is(.vc-in::before,.vc-in::after,.vc-in .vc-p-frame,.vc-in .vc-p-fill,.vc-in .vc-p-stripes,.vc-in .vc-p-label,.vc-in .vc-p-flash,.vc-in .vc-p-lock,.vc-in .vc-p-grow,.vc-in .vc-p-glint::after,.vc-stat.vc-in *,.vc-levels.vc-in>*,.vc-swatches.vc-in>*,.vc-glint::after){animation:none!important}
-@media (prefers-reduced-motion:reduce){:is(.vc-in::before,.vc-in::after,.vc-in .vc-p-frame,.vc-in .vc-p-fill,.vc-in .vc-p-stripes,.vc-in .vc-p-label,.vc-in .vc-p-flash,.vc-in .vc-p-lock,.vc-in .vc-p-grow,.vc-in .vc-p-glint::after,.vc-stat.vc-in *,.vc-levels.vc-in>*,.vc-swatches.vc-in>*,.vc-glint::after){animation:none!important}}
+html[data-vc-motion=reduced] :is(.vc-in .vc-p-frame,.vc-in .vc-p-fill,.vc-in .vc-p-stripes,.vc-in .vc-p-label,.vc-in .vc-p-flash,.vc-in .vc-p-lock,.vc-in .vc-p-grow,.vc-stat.vc-in *,.vc-levels.vc-in>*,.vc-swatches.vc-in>*),html[data-vc-motion=reduced] .vc-in::before,html[data-vc-motion=reduced] .vc-in::after{animation-name:vc-fade!important;animation-duration:var(--vc-t-fast)!important;animation-delay:0ms!important}
+html[data-vc-motion=off] :is(.vc-in .vc-p-frame,.vc-in .vc-p-fill,.vc-in .vc-p-stripes,.vc-in .vc-p-label,.vc-in .vc-p-flash,.vc-in .vc-p-lock,.vc-in .vc-p-grow,.vc-stat.vc-in *,.vc-levels.vc-in>*,.vc-swatches.vc-in>*),html[data-vc-motion=off] .vc-in::before,html[data-vc-motion=off] .vc-in::after,html[data-vc-motion=off] .vc-in .vc-p-glint::after,html[data-vc-motion=off] .vc-glint::after{animation:none!important}
+@media (prefers-reduced-motion:reduce){:is(.vc-in .vc-p-frame,.vc-in .vc-p-fill,.vc-in .vc-p-stripes,.vc-in .vc-p-label,.vc-in .vc-p-flash,.vc-in .vc-p-lock,.vc-in .vc-p-grow,.vc-stat.vc-in *,.vc-levels.vc-in>*,.vc-swatches.vc-in>*),.vc-in::before,.vc-in::after,.vc-in .vc-p-glint::after,.vc-glint::after{animation:none!important}}
 `;
 
-/** THEME_CSS plus the decoration layer and the part choreography (DECOR_CSS). For Coach windows and showcases. */
-export const THEME_FULL_CSS = THEME_CSS + minifyCss(DECOR_CSS);
+/** THEME_CSS plus the decoration layer and the part choreography (DECOR_CSS): what Coach injects into a stock openVaim page. */
+export const THEME_PAGE_CSS = THEME_CSS + minifyCss(DECOR_CSS);
+

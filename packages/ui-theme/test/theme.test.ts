@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  CHEVRON, COLOR, DECOR_CSS, DECOR_KEYFRAMES, DECOR_MOTION_CSS, KEYFRAMES, KIT_CSS, MOTION_CSS, NOTCH, NOTCH_EDGE, THEME_CSS, THEME_FULL_CSS, TOKENS_CSS,
-  choreograph, cueOf, minifyCss,
+  CHEVRON, COLOR, CONTROLS_CSS, DECOR_CSS, DECOR_KEYFRAMES, DECOR_MOTION_CSS, KEYFRAMES, KIT_CSS, MOTION_CSS, NOTCH, NOTCH_EDGE, THEME_CSS, THEME_FULL_CSS, TOKENS_CSS,
+  WIPE, choreograph, cueOf, minifyCss,
 } from "../src/index.js";
 import { FONTS_CSS } from "../src/fonts.js";
 
@@ -26,8 +26,11 @@ describe("ui-theme", () => {
   });
   it("minifies without breaking calc() or selectors", () => {
     expect(minifyCss("a > b {\n  width: calc(100% - 6px);\n}\n/* x */")).toBe("a>b{width:calc(100% - 6px)}");
-    // The button family (CTA, secondary, slot, tab, seg, toggle) roughly doubled the kit; still one small static sheet.
-    expect(THEME_CSS.length).toBeLessThan(26_000);
+    // The button family (CTA, secondary, slot, tab, seg, toggle) roughly doubled the kit, the layered hover states
+    // (wipe + edge + sweep, brackets, stripe edge, gold tip, press flash, host guard) added ~5 KB; one small static sheet.
+    // v3 furniture (bar bevel / index ticks / sheen bands, secondary tick + bevel, ghost brackets, paper EQUIP, tab glow +
+    // index, seg foot, toggle hatch, chip marker, slot dash, card ticks) added ~3 KB; --vc-ne is shared, not repeated.
+    expect(THEME_CSS.length).toBeLessThan(34_500);
   });
 
   it("ships the lobby-load button family and keeps the old class names", () => {
@@ -41,10 +44,37 @@ describe("ui-theme", () => {
     const entries = [...KIT_CSS.matchAll(/animation:(vc-[\w-]+) [^;}]*/g)].map((m) => m[0]);
     expect(entries.length).toBeGreaterThan(10);
     for (const e of entries) {
-      if (e.includes("infinite")) expect(e).toMatch(/vc-(busy|pulse)/);
+      if (e.includes("infinite")) expect(e).toMatch(/vc-(busy|pulse|stripe-run)/);
+      else if (e.startsWith("animation:vc-sheen")) expect(e).toMatch(/ 1$/); // one sweep per hover
       else if (!e.includes("vc-pulse")) expect(e).toMatch(/backwards$/);
     }
     for (const k of entries.map((e) => (e.split(" ")[0] ?? "").slice(10))) expect(MOTION_CSS).toContain(`@keyframes ${k}{`);
+  });
+  it("layers every button state, compositor-only, with motion fallbacks", () => {
+    // secondary: wipe (one transform) carrying the coral edge and the sweep, brackets on the square corners, press flash, gold focus
+    expect(KIT_CSS).toContain(".vc-btn:hover::before{transform:none}");
+    expect(KIT_CSS).toContain(".vc-btn:hover::after{opacity:1;scale:1}");
+    expect(KIT_CSS).toContain(".vc-btn:active::before{--vc-wipe:#fff");
+    expect(KIT_CSS).toContain(".vc-btn:focus-visible{--vc-edge:var(--vc-gold);--vc-bk:var(--vc-gold)}");
+    expect(WIPE).toContain("var(--vc-wipe-edge,var(--vc-coral))");
+    // CTA: stripe edge runs only while hovered, one sheen per hover, both on the label's pseudos
+    expect(KIT_CSS).toMatch(/:is\(\.vc-cta,\.vc-btn-primary\):hover>:first-child::before\{opacity:1;animation:vc-stripe-run [^}]*infinite\}/);
+    expect(KIT_CSS).toMatch(/:is\(\.vc-cta,\.vc-btn-primary\):hover>:first-child::after\{animation:vc-sheen [^}]* 1\}/);
+    expect(KIT_CSS).toContain(":is(.vc-cta,.vc-btn-primary):is([disabled],[aria-disabled=true])::before{background:");
+    // slot: lift + the gold tip underline drawing out from the point
+    expect(KIT_CSS).toContain(".vc-slot:is(:hover,:focus-visible)::after{opacity:.85;scale:1}");
+    // a host page's button transition / focus outline / press transform never wins (id-weight guard)
+    expect(KIT_CSS).toMatch(/:is\([^)]*\.vc-btn,[^)]*\):not\(#vc-g\):not\(#vc-h\)\{transition:var\(--vc-tr,none\)\}/);
+    expect(KIT_CSS).toMatch(/:is\([^)]*\.vc-cta,[^)]*\):not\(#vc-g\):not\(#vc-h\):focus-visible\{outline:none!important\}/);
+    // the hover keyframes move only compositor properties, and their clip keeps them inside the bar (paired inset)
+    for (const k of ["vc-sheen", "vc-stripe-run"]) expect(MOTION_CSS).toContain(`@keyframes ${k}{`);
+    // motion levels: off kills transitions, reduced / OS setting make the wipes instant and stop the hover loops
+    expect(KIT_CSS).toMatch(/html\[data-vc-motion=off\] :is\([^)]*\.vc-btn[^)]*\)::before[^{]*\{transition:none!important\}/);
+    expect(KIT_CSS).toMatch(/html\[data-vc-motion=reduced\] :is\([^)]*\)::before[^{]*\{transition-duration:1ms!important\}/);
+    expect(KIT_CSS).toMatch(/prefers-reduced-motion:reduce\)\{[^}]*>:first-child::before[^}]*\{animation:none!important\}/);
+  });
+  it("never puts a pseudo-element inside :is() (it would be dropped, and the rule with it)", () => {
+    for (const css of [KIT_CSS, DECOR_CSS]) expect(css).not.toMatch(/:is\([^(){}]*::/);
   });
   it("respects motion levels for control entries", () => {
     expect(KIT_CSS).toContain("html[data-vc-motion=off] :is(.vc-in");
@@ -80,7 +110,24 @@ describe("ui-theme", () => {
     expect(TOKENS_CSS).toContain("--vc-display:");
     expect(TOKENS_CSS).toContain("--vc-accent:");
     expect(TOKENS_CSS).toContain("--vc-font-cond:");
-    expect(THEME_FULL_CSS.length).toBeLessThan(44_000);
+    // decor ≈ 16 KB + surfaces / form controls (CONTROLS_CSS) ≈ 13.5 KB on top of THEME_CSS.
+    expect(THEME_FULL_CSS.length).toBeLessThan(64_500);
+  });
+  it("ships the surfaces and form controls, one-shot and compositor-only", () => {
+    for (const c of [".vc-field{", ".vc-input{", ".vc-range{", ".vc-check{", ".vc-list{", ".vc-row{", ".vc-tile{", ".vc-scrim{", ".vc-modal{", ".vc-toast{",
+      ".vc-progress{", ".vc-loader{", ".vc-empty{", ".vc-tip{", ".vc-head{"]) expect(CONTROLS_CSS).toContain(c);
+    expect(THEME_FULL_CSS).toContain(minifyCss(".vc-modal-foot{display:flex"));
+    for (const c of [".vc-btn-paper{", ".vc-ix{", ".vc-tab>small{"]) expect(KIT_CSS).toContain(c);
+    const entries = [...CONTROLS_CSS.matchAll(/animation:(vc-[\w-]+) [^;}]*/g)].map((m) => m[0]);
+    expect(entries.length).toBeGreaterThan(10);
+    for (const e of entries) {
+      if (e.includes("infinite")) expect(e).toMatch(/^animation:vc-pulse /); // the loader's three tiny dots only
+      else expect(e).toMatch(/(backwards|both)$/);
+      expect(MOTION_CSS + DECOR_MOTION_CSS).toContain(`@keyframes ${(e.split(" ")[0] ?? "").slice(10)}{`);
+    }
+    expect(CONTROLS_CSS).not.toMatch(/:is\([^(){}]*::/);
+    expect(CONTROLS_CSS).not.toContain("backdrop-filter");
+    expect(CONTROLS_CSS).not.toContain("${");
   });
   it("inlines fonts as data: URLs only (openVaim and the viewer CSP allow no network)", () => {
     expect(FONTS_CSS).not.toMatch(/https?:/i);
