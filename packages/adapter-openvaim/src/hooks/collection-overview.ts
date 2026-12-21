@@ -27,7 +27,7 @@ import type { ProbeResult } from "@vaim-coach/contracts";
 import { guard, ok, fail, win, isFn } from "./types.js";
 import { inRound } from "./page.js";
 import { watchPage } from "./page-watch.js";
-import { registerBack } from "./back-nav.js";
+import { registerBack, foreignModal } from "./back-nav.js";
 
 /** VALORANT's Collection columns. Ids match openVaim's weapon ids where openVaim has the gun. */
 export const CATEGORIES: readonly { id: string; label: string; column: number; weapons: readonly [string, string][] }[] = [
@@ -52,6 +52,7 @@ const PICK_ATTR = "data-vc-col-pick";
 const PICK_VAR = "--vc-col-pick";
 const NAME_VAR = "--vc-col-weapon";
 const ROOT_ID = "vc-cov";
+const INSPECT_ATTR = "data-vc-cov-inspect";
 const FILTER_ID = "vc-cov-filter";
 const FLY_MS = 620;
 const BACK_MS = 520;
@@ -222,34 +223,53 @@ function wheel(lit: boolean[]): string {
   return `conic-gradient(from ${(-seg / 2).toFixed(2)}deg,${stops.join(",")})`;
 }
 
+/** Collection depth, the tile's corner flag and diamond (openVaim has no rarity tiers; finishes per gun stand in). */
+export function tier(skins: number): number { return skins >= 20 ? 4 : skins >= 10 ? 3 : skins >= 5 ? 2 : skins >= 2 ? 1 : 0; }
+/** Singular category label for a weapon id ("Rifle"), for the detail's kicker and chips. */
+export function categoryOf(id: string): string {
+  const c = CATEGORIES.find((k) => k.weapons.some(([w]) => w === id));
+  return c ? ({ smgs: "SMG", mgs: "Machine gun", snipers: "Sniper rifle", melee: "Melee" } as Record<string, string>)[c.id] ?? c.label.replace(/s$/, "") : "Weapon";
+}
+/** The weapon's number in VALORANT's order (01..), as the detail's kicker shows it. */
+const indexOf = (id: string) => { const i = CATEGORIES.flatMap((c) => c.weapons.map(([w]) => w)).indexOf(id); return String(i < 0 ? 0 : i + 1).padStart(2, "0"); };
+
+/** A spaced-caps edge label: "02 // A ▪ B ▪ C" (decor's .vc-edge-label). */
+function edge(doc: Document, cls: string, num: string, parts: string[]): HTMLElement {
+  const e = el(doc, "span", `vc-edge-label ${cls}`);
+  if (num) e.append(el(doc, "b", "", num));
+  parts.forEach((t, i) => { if (i) e.append(el(doc, "i", "vc-sep")); e.append(doc.createTextNode(t)); });
+  return e;
+}
+
 /** Builds the overview (DOM only, no data in markup). */
 export function buildView(doc: Document, data: Scan, onPick: (id: string, tile: HTMLElement) => void): HTMLElement {
   const view = el(doc, "div", "vc-cov-view");
   const head = el(doc, "div", "vc-cov-head");
   const crumb = el(doc, "span", "vc-cov-crumb", "Collection");
   const total = [...data.weapons.values()].reduce((n, w) => n + w.skins, 0);
-  const meta = el(doc, "span", "vc-cov-meta");
-  meta.append(el(doc, "b", "", String(total)), doc.createTextNode(" skins"), el(doc, "i", ""), el(doc, "b", "", String(data.weapons.size)), doc.createTextNode(" weapons"));
-  head.append(crumb, meta);
+  head.append(crumb);
 
   const grid = el(doc, "div", "vc-cov-grid");
   const cols = [0, 1, 2, 3, 4].map((c) => { const col = el(doc, "div", "vc-cov-col"); col.style.setProperty("--vc-c", String(c)); grid.append(col); return col; });
   const rows = [0, 0, 0, 0, 0];
   const nextRow = (column: number) => { const r = rows[column] ?? 0; rows[column] = r + 1; return String(r); };
+  let n = 0;
   const tile = (id: string, name: string, info: WeaponInfo | undefined, column: number) => {
     const t = el(doc, info ? "button" : "div", info ? "vc-cov-tile" : "vc-cov-tile is-locked");
     t.style.setProperty("--vc-r", nextRow(column));
     t.dataset.weapon = id;
     t.append(el(doc, "span", "vc-cov-sweep"));
     const label = info?.label || name;
+    const idx = String(++n).padStart(2, "0");
     if (info) {
       (t as HTMLButtonElement).type = "button";
+      t.dataset.tier = String(tier(info.skins));
       const img = el(doc, "img", "vc-cov-img");
       img.alt = "";
       img.decoding = "async";
       img.draggable = false;
       if (info.src) img.src = info.src;
-      t.append(img, el(doc, "span", "vc-cov-name", label));
+      t.append(el(doc, "span", "vc-cov-flag"), img, el(doc, "span", "vc-cov-name", label), el(doc, "span", "vc-cov-idx", idx));
       if (info.skin && info.skin.toLowerCase() !== label.toLowerCase()) {
         t.classList.add("is-skinned");
         t.append(el(doc, "span", "vc-cov-skin", info.skin));
@@ -287,7 +307,8 @@ export function buildView(doc: Document, data: Scan, onPick: (id: string, tile: 
     const g = group("More", 4, extra.length);
     for (const id of extra) g.append(tile(id, data.weapons.get(id)?.label ?? id, data.weapons.get(id), 4));
   }
-  // right column, where VALORANT has player cards + expressions: the buddies card and the loadout wheel
+  // right column, where VALORANT has player cards + expressions: the buddies card (the lobby clip's ready slot:
+  // chevron, paper outline, level hex on top) and the loadout wheel
   if (data.buddies) {
     const g = group("Buddies", 4, 3.4, "vc-cov-side");
     const b = el(doc, "button", "vc-cov-card");
@@ -295,9 +316,12 @@ export function buildView(doc: Document, data: Scan, onPick: (id: string, tile: 
     b.dataset.weapon = "buddies";
     b.style.setProperty("--vc-r", nextRow(4));
     b.setAttribute("aria-label", "Gun buddies");
+    const body = el(doc, "span", "vc-cov-card-body");
     const art = el(doc, "span", "vc-cov-card-art");
-    art.append(el(doc, "span", "vc-cov-charm"));
-    b.append(el(doc, "span", "vc-cov-sweep"), art, el(doc, "span", "vc-cov-card-name", "Gun buddies"), el(doc, "span", "vc-cov-card-sub", "One charm per gun"), el(doc, "span", "vc-cov-card-chev"));
+    art.append(el(doc, "span", "vc-cov-sweep"), el(doc, "span", "vc-cov-charm"), el(doc, "span", "vc-cov-card-name", "Gun buddies"), el(doc, "span", "vc-cov-card-sub", "One charm per gun"),
+      el(doc, "span", "vc-cov-card-band", "Buddies"), el(doc, "span", "vc-cov-card-chev"));
+    body.append(art);
+    b.append(body, el(doc, "span", "vc-hex vc-cov-hex", String(data.weapons.size).padStart(2, "0")));
     b.addEventListener("click", () => onPick("buddies", b));
     g.append(b);
   }
@@ -312,7 +336,10 @@ export function buildView(doc: Document, data: Scan, onPick: (id: string, tile: 
   ring.append(mid);
   stats.append(ring, el(doc, "p", "vc-cov-note", "Weapons in openVaim. New guns appear here as openVaim adds them."));
 
-  view.append(head, grid);
+  // footer: edge label, tick ruler, hint (the key art's edge furniture)
+  const foot = el(doc, "div", "vc-cov-foot");
+  foot.append(edge(doc, "vc-cov-meta", "02", ["Collection", `${have} weapons`, `${total} finishes`]), el(doc, "span", "vc-ruler"), edge(doc, "", "", ["Click a weapon", "Esc back one step"]));
+  view.append(head, grid, foot);
   return view;
 }
 
@@ -327,12 +354,15 @@ export function mountCollectionOverview(enabled: () => boolean, doc: Document = 
   let query = "";
   let flight: (() => void) | null = null;
   let filterKey = "";
+  let chipKey = "";
+  let inspecting = false;
+  let scanned: Scan | null = null;
   const html = doc.documentElement;
 
   const land = () => { const f = flight; flight = null; f?.(); };
   const teardown = () => {
     land();
-    root?.remove(); root = null; page = null; query = ""; filterKey = "";
+    root?.remove(); root = null; page = null; query = ""; filterKey = ""; chipKey = ""; scanned = null; setInspect(false);
     doc.getElementById(FILTER_ID)?.remove();
     html.removeAttribute(MODE_ATTR); html.removeAttribute(PICK_ATTR); html.style.removeProperty(PICK_VAR); html.style.removeProperty(NAME_VAR); shownName = null;
     doc.querySelectorAll(".vc-cov-ghost,.vc-cov-streak").forEach((g) => g.remove());
@@ -344,6 +374,37 @@ export function mountCollectionOverview(enabled: () => boolean, doc: Document = 
     const cs = doc.defaultView?.getComputedStyle(page);
     root.style.top = cs?.top && cs.top !== "auto" ? cs.top : "64px";
     root.style.bottom = cs?.bottom && cs.bottom !== "auto" ? cs.bottom : "0px";
+    placeActions();
+  }
+
+  /** INSPECT and the star sit left of openVaim's EQUIP, wherever its grid put it (layout box, not the animated one). */
+  function placeActions(): void {
+    const act = root?.querySelector<HTMLElement>(".vc-cov-act");
+    if (!act || !root || mode !== "detail") return;
+    const eq = page?.querySelector<HTMLElement>(".es-col-info > :is(.es-col-equip,.es-skin-download)");
+    const parent = eq?.offsetParent;
+    if (!eq || !parent || !eq.offsetWidth) { act.hidden = true; return; }
+    const p = parent.getBoundingClientRect(), r = root.getBoundingClientRect();
+    act.hidden = false;
+    act.style.right = `${Math.round(r.right - (p.left + eq.offsetLeft) + 8)}px`;
+    act.style.top = `${Math.round(p.top + eq.offsetTop - r.top)}px`;
+    act.style.height = `${eq.offsetHeight}px`;
+  }
+
+  /** Inspect: the chrome steps aside and the render takes the stage (F or the button; Esc or F leaves). */
+  function setInspect(on: boolean): void {
+    inspecting = on && mode === "detail" && !!page && !isBuddies();
+    if (inspecting) html.setAttribute(INSPECT_ATTR, ""); else html.removeAttribute(INSPECT_ATTR);
+    root?.querySelector(".vc-cov-inspect")?.setAttribute("aria-pressed", String(inspecting));
+  }
+
+  /** The shuffle tile (the skin grid's first cell, drawn by the skin): shows a random other skin of this gun. */
+  function shuffle(row: Element): void {
+    const tiles = [...row.querySelectorAll<HTMLElement>(".es-col-tile:not(.is-on):not(.is-locked)")].filter((t) => t.getClientRects().length);
+    const pick = tiles[Math.floor(Math.random() * tiles.length)];
+    if (!pick) return;
+    html.setAttribute(PICK_ATTR, "skin");
+    pick.click();
   }
 
   const isBuddies = () => page?.dataset.view === "buddies" || page?.querySelector<HTMLElement>(`${TABS}.is-on`)?.dataset.weapon === "buddies";
@@ -393,7 +454,22 @@ export function mountCollectionOverview(enabled: () => boolean, doc: Document = 
       e.stopPropagation(); // typing here never reaches openVaim's lobby shortcuts
     });
     search.append(el(doc, "span", "vc-cov-q-ico"), input);
-    root.append(bar, search);
+    // detail furniture over the stage: kicker, chips, circuit traces + tick ruler, INSPECT / star beside EQUIP
+    const deco = el(doc, "div", "vc-cov-deco");
+    deco.setAttribute("aria-hidden", "true");
+    deco.append(el(doc, "span", "vc-trace vc-trace-j vc-cov-tr1"), el(doc, "span", "vc-trace vc-trace-l vc-bar vc-cov-tr2"), el(doc, "span", "vc-ruler vc-cov-ruler"));
+    const act = el(doc, "div", "vc-cov-act");
+    const inspect = el(doc, "button", "vc-cov-inspect");
+    inspect.type = "button";
+    inspect.title = "Inspect (F)";
+    inspect.append(el(doc, "span", "vc-cov-eye"), doc.createTextNode("Inspect"), el(doc, "span", "vc-kbd", "F"));
+    inspect.addEventListener("click", safe(() => setInspect(!inspecting)));
+    const star = el(doc, "span", "vc-cov-star");
+    star.title = "Equipped";
+    act.append(inspect, star);
+    const esc = el(doc, "span", "vc-cov-esc");
+    esc.append(el(doc, "span", "vc-kbd", "Esc"), doc.createTextNode("Back one step"));
+    root.append(deco, bar, search, el(doc, "div", "vc-cov-kick"), el(doc, "div", "vc-cov-chips"), act, esc);
     doc.body.append(root);
     return root;
   }
@@ -447,6 +523,26 @@ export function mountCollectionOverview(enabled: () => boolean, doc: Document = 
     const where = root.querySelector(".vc-cov-where");
     const name = buddies ? "Buddies" : clean(on?.textContent ?? "");
     if (where && where.textContent !== name) where.textContent = name;
+    // kicker + chips follow the shown skin: category, finishes, variants, equipped
+    const id = buddies ? "buddies" : on?.dataset.weapon ?? "";
+    const variants = page.querySelectorAll(".es-col-swatches > button").length;
+    const finishes = scanned?.weapons.get(id)?.skins ?? page.querySelectorAll(".es-col-row > .es-col-tile").length;
+    const eq = !!page.querySelector(".es-col-equip.is-equipped");
+    root.querySelector(".vc-cov-star")?.classList.toggle("is-on", eq);
+    const key = `${id}|${variants}|${finishes}|${eq}`;
+    if (key !== chipKey) {
+      chipKey = key;
+      const cat = buddies ? "Buddies" : categoryOf(id);
+      root.querySelector(".vc-cov-kick")?.replaceChildren(buddies ? edge(doc, "", "", ["Buddies", "One charm per gun"]) : edge(doc, "", indexOf(id), [cat, `${finishes} finishes`, "F to inspect"]));
+      const chips: HTMLElement[] = [];
+      if (!buddies) {
+        chips.push(el(doc, "span", "vc-chip vc-chip-line", cat), el(doc, "span", "vc-chip vc-chip-gold", variants > 1 ? `${variants} variants` : "Base"));
+        if (eq) chips.push(el(doc, "span", "vc-chip vc-chip-teal", "Equipped"));
+      }
+      chips.forEach((c, i) => c.style.setProperty("--vc-k", String(i)));
+      root.querySelector(".vc-cov-chips")?.replaceChildren(...chips);
+    }
+    placeActions();
   }
 
   const clean = (raw: string) => [...raw.trim()].filter((ch) => ch >= " " && ch !== "\u007f").join("").slice(0, 40);
@@ -455,6 +551,7 @@ export function mountCollectionOverview(enabled: () => boolean, doc: Document = 
     const open = openFn();
     if (!page || !open) return;
     land();
+    setInspect(false);
     // where the detail's render is now (for the flight back), before the page hides
     const hero = fromDetail && !isBuddies() ? page.querySelector<HTMLImageElement>(".es-col-hero") : null;
     const from = hero ? drawn(hero) : null;
@@ -463,6 +560,7 @@ export function mountCollectionOverview(enabled: () => boolean, doc: Document = 
     html.setAttribute(MODE_ATTR, "overview");
     const data = scan(page, open);
     if (!data) { teardown(); return; }
+    scanned = data;
     const r = ensureRoot();
     place();
     r.querySelector(".vc-cov-view")?.remove();
@@ -563,6 +661,11 @@ export function mountCollectionOverview(enabled: () => boolean, doc: Document = 
     } else if (t.closest(".es-col-tile")) html.setAttribute(PICK_ATTR, "skin");
     else if (t.closest(".es-col-tabs button")) html.setAttribute(PICK_ATTR, "weapon");
     else if (t.closest(".es-col-kicker") && mode === "detail") safe(() => showOverview(true))();
+    else if (mode === "detail" && t.classList.contains("es-col-row") && !isBuddies() && e instanceof MouseEvent) {
+      // the row's ::before is the shuffle tile: the grid's first cell, left of the first skin
+      const first = t.querySelector(".es-col-tile")?.getBoundingClientRect();
+      if (first && e.clientX < first.left && e.clientY >= first.top && e.clientY <= first.bottom) safe(() => shuffle(t))();
+    }
   }
 
   const sync = safe(() => {
@@ -587,6 +690,21 @@ export function mountCollectionOverview(enabled: () => boolean, doc: Document = 
     active: () => mode === "detail" && !!page?.isConnected && !!root?.isConnected && html.getAttribute(MODE_ATTR) === "detail",
     back: safe(() => showOverview(true)),
   });
+  // Inspect is a level above the detail: Esc leaves it first
+  const unregisterInspect = registerBack({
+    id: "collection-inspect",
+    active: () => inspecting && mode === "detail" && !!root?.isConnected,
+    back: safe(() => setInspect(false)),
+  });
+  const onKey = (e: KeyboardEvent) => {
+    if ((e.key !== "f" && e.key !== "F") || e.repeat || e.ctrlKey || e.altKey || e.metaKey || mode !== "detail" || !root?.isConnected || inRound() || foreignModal(doc)) return;
+    const t = e.target;
+    if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    safe(() => setInspect(!inspecting))();
+  };
+  doc.defaultView?.addEventListener("keydown", onKey, true);
   const onResize = () => place();
   doc.defaultView?.addEventListener("resize", onResize);
   // Runs in the observer's microtask, before the next paint: the overview covers the page in the same frame it opens.
@@ -599,6 +717,8 @@ export function mountCollectionOverview(enabled: () => boolean, doc: Document = 
   return () => {
     observer.disconnect();
     unregister();
+    unregisterInspect();
+    doc.defaultView?.removeEventListener("keydown", onKey, true);
     doc.defaultView?.removeEventListener("resize", onResize);
     teardown();
   };

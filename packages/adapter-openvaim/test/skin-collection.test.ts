@@ -68,6 +68,18 @@ describe("collection skin css", () => {
     expect(CSS).toContain(".vc-cov-img.is-hold{opacity:0!important}");
   });
 
+  it("speaks design system v2: display headings, tier flags, ready-slot card, inspect, shuffle cell, EQUIP strip-to-bar", () => {
+    expect(CSS).toContain("font-family:var(--vc-display)!important;font-weight:900!important");
+    expect(CSS).toMatch(/\.vc-cov-tile\[data-tier="4"\]\{--tc:/);
+    expect(CSS).toContain("vc-cov-unfold"); // openVaim forces clip-path:none on buttons, so gun tiles unfold by transform
+    expect(CSS).toContain("animation:vc-tip");
+    expect(CSS).toContain("[data-vc-cov-inspect]");
+    expect(CSS).toMatch(/\.es-col-row::before\{content:""/);
+    expect(CSS).toContain("animation:vc-strip");
+    // openVaim forces text-stroke off on everything: the outlined names need !important
+    expect(CSS).toMatch(/-webkit-text-stroke:1px rgba\([^)]*\)!important/);
+  });
+
   it("has no rotating ring: nothing on the stage rotates, and the ring keyframes are gone", () => {
     expect(CSS).not.toContain("vc-col-ring");
     expect(CSS).not.toMatch(/\.es-col-stage[^{]*\{[^}]*rotate\(45deg\)/);

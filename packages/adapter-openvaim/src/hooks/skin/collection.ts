@@ -33,8 +33,6 @@ const M = `html[data-vc-skin][data-vc-motion=full]:not(#vc):not(#es) body:not(.a
 /** Full motion for one kind of pick (set by hooks/collection-overview.ts on the click that re-renders the page). */
 const MP = (pick: "skin" | "variant" | "weapon") => M.replace("[data-vc-motion=full]", `[data-vc-motion=full][data-vc-col-pick=${pick}]`);
 const MR = `html[data-vc-skin][data-vc-motion=reduced]:not(#vc):not(#es) body:not(.al-training-active) > ${COL}`;
-/** English UI (the category labels are CSS text, so other languages don't get them). */
-const EN = `html[data-vc-skin][data-aim-local]:not([data-aim-lang]:not([data-aim-lang^=en])):not(#vc):not(#es) body ${COL}`;
 
 const E = "var(--vc-ease)";
 const SNAP = "var(--vc-ease-snap)";
@@ -57,8 +55,6 @@ const CASCADE = [
 ].map((r) => `&${r}`).join("");
 /** Sibling index for short rows (tabs, swatches, chips), capped at 9. */
 const IDX = [2, 3, 4, 5, 6, 7, 8, 9].map((n) => `&:nth-child(${n}){--vc-k:${n - 1}}`).join("") + "&:nth-child(n+10){--vc-k:9}";
-/** Weapon tab → category heading (English only, see EN). */
-const CATEGORY: Record<string, string> = { ghost: "Sidearms", vandal: "Rifles", operator: "Sniper", melee: "Melee" };
 
 
 /** Overview (hooks/collection-overview.ts): VALORANT's Collection screen in front of the page, and the detail chrome. */
@@ -79,7 +75,10 @@ const GEOM = "--hd:clamp(64px,11.5vh,128px);--sh:clamp(36px,4.6vh,50px);--cx:cla
 const TIER = "polygon(evenodd,0 0,100% 0,50% 92%,0 0,22% 13%,50% 66%,78% 13%,22% 13%)";
 /** The lobby clip's slot shape: flat top, chevron bottom. */
 const CHEV = "polygon(0 0,100% 0,100% calc(100% - var(--ch)),50% 100%,0 calc(100% - var(--ch)))";
-const DISPLAY = "var(--vc-font-display,var(--vc-font))";
+const DISPLAY = "var(--vc-display)";
+const COND = "var(--vc-font-cond)";
+/** Big condensed display type (Big Shoulders Display 900, the showcase's headings). */
+const BIG = (size: string, lh = 1) => `font-size:${size};line-height:${lh};font-family:${DISPLAY}!important;font-weight:900!important;letter-spacing:.01em!important;text-transform:uppercase!important`;
 
 /** Navy backdrop with VALORANT's faint diagonal lines (overview and detail share it). */
 const BACKDROP = `
@@ -97,7 +96,8 @@ ${CD}{--cx:inherit;--cs:inherit;
  grid-template-columns:var(--cs) minmax(0,1fr) var(--ca);
  grid-template-rows:var(--hd) var(--sh) minmax(0,1fr) auto auto clamp(20px,4.4vh,60px);
  background:
-linear-gradient(90deg,transparent calc(var(--cs) - 1px),rgba(236,232,225,.07) calc(var(--cs) - 1px) var(--cs),transparent var(--cs)),var(--vc-cov-bg);
+linear-gradient(90deg,transparent calc(var(--cs) - 1px),rgba(236,232,225,.07) calc(var(--cs) - 1px) var(--cs),transparent var(--cs)),
+radial-gradient(circle at calc(var(--cs) + (100% - var(--cs)) * .5) 47%,transparent 0 calc(min(30vw,40vh) - 1px),rgba(236,232,225,.07) calc(min(30vw,40vh) - 1px) min(30vw,40vh),transparent min(30vw,40vh)),var(--vc-cov-bg);
  /* the overview's chrome replaces openVaim's head and weapon tabs (same navigation: back to the overview, pick a gun) */
  .es-col-head,.es-col-strip > .es-col-tabs:not(.es-buddy-guns){display:none}
  .es-col-stage{grid-row:1 / 7;background:none;padding:calc(var(--hd) + var(--sh)) 5% clamp(110px,16vh,170px) 3%}
@@ -113,23 +113,39 @@ linear-gradient(90deg,transparent calc(var(--cs) - 1px),rgba(236,232,225,.07) ca
  .es-buddy-tile img{object-fit:contain;top:12%;height:64%}
  .es-buddy-guns{grid-column:2 / 4;grid-row:1;align-self:end;padding:0 var(--cx) 8px var(--gx)}
  /* title: tier mark + heavy name, level with the search box */
- .es-col-info > b{grid-row:2;align-self:center;margin:0 var(--cx) 0 var(--gx);gap:.32em;font-family:${DISPLAY};font-size:clamp(22px,1.9vw,52px);font-weight:800!important;letter-spacing:.01em!important}
- .es-col-info > b::before{width:.72em;height:.62em;background:linear-gradient(160deg,#ff6b8b,var(--vc-coral) 45%,var(--vc-violet));clip-path:${TIER}}
- .es-col-info > b::after{bottom:-10px;left:1.05em}
- /* LEVELS: openVaim skins have one level, shown as VALORANT shows a base level (English: see EN) */
+ .es-col-info > b{grid-row:2;align-self:center;margin:0 var(--cx) 0 var(--gx);gap:.24em;${BIG("clamp(30px,2.45vw,68px)", .9)};text-shadow:none!important}
+ .es-col-info > b::before{width:.7em;height:.62em;background:linear-gradient(160deg,#5ff0c8,var(--vc-teal) 45%,#1d8e72);clip-path:${TIER}}
+ .es-col-info > b::after{display:none}
+ /* the gun's emblem behind the render, a faint hairline ring, the shuffle tile as the grid's first cell */
+ &:not([data-view=buddies])::before{content:"";position:absolute;z-index:0;left:calc(var(--cs) + (100% - var(--cs)) * .5);top:47%;width:clamp(220px,20vw,560px);aspect-ratio:22 / 26;translate:-50% -50%;pointer-events:none;
+  clip-path:polygon(0 0,40% 0,50% 14%,60% 0,100% 0,100% 30%,78% 62%,62% 62%,50% 100%,38% 62%,22% 62%,0 30%);background:linear-gradient(180deg,rgba(61,213,176,.13),rgba(61,213,176,.03))}
+ &:not([data-view=buddies]) .es-col-row::before{content:"";aspect-ratio:1;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(236,232,225,.09);
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ece8e1' stroke-width='2'%3E%3Cpath d='M3 7h4l10 10h4M3 17h4l3-3m4-4 3-3h4M18 4l3 3-3 3M18 14l3 3-3 3'/%3E%3C/svg%3E") 50%/38% no-repeat,linear-gradient(160deg,#1b2a38,#111c27 75%);
+  transition:background-color var(--vc-t-fast) linear}
+ &:not([data-view=buddies]) .es-col-row:hover::before{box-shadow:inset 0 0 0 1px rgba(200,170,110,.5)}
+ /* LEVELS: openVaim skins have one level, shown as VALORANT shows a base level (English only) */
  .es-col-info:has(> .es-col-equip)::before,.es-col-info:has(> .es-col-equip)::after{grid-column:2;grid-row:3;align-self:end;justify-self:start;margin-left:var(--gx);position:relative;z-index:1}
- .es-col-info:has(> .es-col-equip)::after{content:"";width:clamp(16px,1.15vw,26px);aspect-ratio:1;margin-bottom:clamp(14px,2vh,24px);margin-left:calc(var(--gx) + 3px);clip-path:${DIAMOND};
-  background:linear-gradient(135deg,rgba(61,213,176,.95),rgba(61,213,176,.55));box-shadow:inset 0 0 0 2px rgba(15,25,35,.55)}
+ .es-col-info:has(> .es-col-equip)::after{content:"";width:clamp(110px,7vw,180px);height:clamp(16px,1.15vw,26px);margin-bottom:clamp(14px,2vh,24px);margin-left:calc(var(--gx) + 1px);
+  clip-path:polygon(0 50%,7% 0,14% 50%,100% calc(50% - .5px),100% calc(50% + .5px),14% 50%,7% 100%);
+  background:linear-gradient(90deg,var(--vc-teal) 14%,rgba(236,232,225,.3) 14%,transparent)}
  .es-col-info > small{grid-row:4;margin:0 var(--cx) 8px var(--gx);gap:8px;color:var(--vc-paper)}
  .es-col-info > small::before{width:10px;background:var(--vc-teal)}
  .es-col-swatches{margin:0 var(--cx) 0 var(--gx);gap:6px}
  .es-col-swatches button{width:clamp(34px,2.3vw,58px);height:clamp(34px,2.3vw,58px);clip-path:none!important}
  .es-col-swatches button.is-on{outline:2px solid var(--vc-teal);outline-offset:2px}
- .es-col-info > :is(.es-col-equip,.es-skin-download){width:clamp(170px,11.5vw,300px);height:clamp(38px,4.4vh,54px)}
+ .es-col-info > :is(.es-col-equip,.es-skin-download){width:clamp(170px,10.5vw,300px);height:clamp(40px,4.2vh,58px);clip-path:none!important;${BIG("clamp(19px,1.2vw,30px)")};letter-spacing:.05em!important;
+  box-shadow:inset 0 0 0 3px var(--vc-paper),inset 0 0 0 4px rgba(15,25,35,.5)}
+ .es-col-info > .es-col-equip.is-equipped{background:transparent;color:var(--vc-paper-dim);box-shadow:inset 0 0 0 1px var(--vc-line-2)}
+ .es-col-info > .es-col-equip.is-equipped::before{content:none}
  &::after{left:var(--cs);bottom:clamp(60px,11vh,170px)}
 }
 html[data-vc-skin][data-aim-local][data-vc-cov=detail]:not([data-aim-lang]:not([data-aim-lang^=en])):not(#vc):not(#es) body > ${COL} .es-col-info:has(> .es-col-equip)::before{
  content:"Levels";margin-bottom:calc(clamp(14px,2vh,24px) + clamp(16px,1.15vw,26px) + 10px);${SPACED("clamp(11px,.62vw,15px)", .14)};color:var(--vc-paper)}
+
+/* inspect: the chrome steps aside, the render takes the stage */
+${CD}{.es-col-rail{transition:opacity 240ms linear}.es-col-hero{transition:transform 520ms ${E}}}
+${CD.replace("[data-vc-cov=detail]", "[data-vc-cov=detail][data-vc-cov-inspect]")}{:is(.es-col-rail,.es-col-info > *),.es-col-info::before,.es-col-info::after,&::after{visibility:hidden!important}.es-col-hero{transform:translate(-4%,2%) scale(1.14)}}
+html[data-vc-skin][data-vc-cov-inspect]:not(#vc) body > #vc-cov{:is(.vc-cov-search,.vc-cov-tabs,.vc-cov-kick,.vc-cov-chips,.vc-cov-deco,.vc-cov-star){visibility:hidden}}
 
 /* ---------- the overview's own nodes ---------- */
 ${OV}{position:fixed;left:0;right:0;z-index:41;pointer-events:none;font-family:var(--vc-font);color:var(--vc-paper);
@@ -163,6 +179,37 @@ ${OV}{position:fixed;left:0;right:0;z-index:41;pointer-events:none;font-family:v
  .vc-cov-q::placeholder{color:var(--vc-paper-faint)}
  .vc-cov-q::-webkit-search-cancel-button{display:none}
  &[data-empty] .vc-cov-search::after{content:"No skins match";position:absolute;left:0;top:calc(100% + 16px);${SPACED(11, .16)};color:var(--vc-paper-faint);pointer-events:none}
+ /* ESC hint (both modes), detail furniture (detail only) */
+ .vc-cov-esc{position:absolute;z-index:2;right:var(--px);top:clamp(10px,1.7vh,24px);display:flex;align-items:center;gap:9px;font-family:${COND}!important;${SPACED("clamp(9px,.5vw,13px)", .2)};color:var(--vc-paper-faint)}
+ .vc-kbd{font-size:clamp(9px,.48vw,12px);letter-spacing:.08em}
+ .vc-cov-deco,.vc-cov-kick,.vc-cov-chips,.vc-cov-act{display:none}
+ &[data-mode=detail]{
+  .vc-cov-kick,.vc-cov-chips,.vc-cov-act{display:flex}
+  .vc-cov-deco{display:block}
+  .vc-cov-act[hidden]{display:none}
+ }
+ .vc-cov-deco{position:absolute;inset:0 0 0 var(--cs);z-index:0;
+  .vc-trace{--vc-trace-c:rgba(110,96,255,.6);--vc-tw:1.5px}
+  .vc-trace::after{width:6px;height:6px}
+  .vc-cov-tr1{left:12%;top:30%;width:14%;height:15%}
+  .vc-cov-tr2{right:11%;bottom:19%;width:13%;height:14%;scale:-1 1}
+ }
+ .vc-cov-ruler{position:absolute;left:var(--gx);right:var(--cx);bottom:clamp(8px,1.4vh,20px);color:rgba(236,232,225,.13)}
+ .vc-cov-kick{position:absolute;z-index:2;left:calc(var(--cs) + var(--gx));top:calc(var(--hd) - clamp(14px,2.2vh,26px));
+  .vc-edge-label{color:var(--vc-paper-dim);font-size:clamp(9px,.5vw,13px);font-family:${COND}!important;letter-spacing:.42em!important;b{font-family:${DISPLAY}!important}}
+  .vc-edge-label > b{color:var(--vc-teal)}
+ }
+ .vc-cov-chips{position:absolute;z-index:2;left:calc(var(--cs) + var(--gx) + clamp(28px,2.4vw,64px));top:calc(var(--hd) + var(--sh) + 2px);gap:6px;
+  .vc-chip{height:clamp(18px,2vh,24px);font-size:clamp(9px,.48vw,12px);font-family:${COND}!important;letter-spacing:.16em!important}
+ }
+ .vc-cov-act{position:absolute;z-index:2;gap:8px;pointer-events:auto}
+ .vc-cov-inspect{display:flex;align-items:center;gap:9px;margin:0;padding:0 14px;border:0;cursor:pointer;color:var(--vc-paper-dim);background:rgba(15,25,35,.7);box-shadow:inset 0 0 0 1px var(--vc-line-2);
+  font-family:${COND}!important;${SPACED("clamp(10px,.56vw,14px)", .2)};transition:color var(--vc-t-fast) linear,box-shadow var(--vc-t-fast) linear}
+ .vc-cov-inspect:hover,.vc-cov-inspect:focus-visible,.vc-cov-inspect[aria-pressed=true]{color:var(--vc-paper);box-shadow:inset 0 0 0 1px var(--vc-paper-dim);outline:0}
+ .vc-cov-eye{width:14px;height:8px;border:1.5px solid currentColor;border-radius:50%/60%;background:radial-gradient(circle,currentColor 2px,transparent 2.5px)}
+ .vc-cov-star{display:grid;place-items:center;aspect-ratio:1;height:100%;color:var(--vc-paper-faint);background:rgba(15,25,35,.7);box-shadow:inset 0 0 0 1px var(--vc-line-2);font-size:clamp(16px,1vw,24px)}
+ .vc-cov-star::before{content:"\\2605"}
+ .vc-cov-star.is-on{color:var(--vc-gold)}
 }
 ${OV}{
 & .vc-cov-view{position:absolute;inset:0;pointer-events:auto;display:flex;flex-direction:column;overflow:hidden;
@@ -170,38 +217,38 @@ ${OV}{
  &.is-leaving{pointer-events:none}
 }
 & .vc-cov-head{display:flex;align-items:center;justify-content:space-between;gap:20px;height:clamp(30px,4.6vh,52px);padding:0 var(--px)}
-& .vc-cov-crumb{display:inline-flex;align-items:center;gap:11px;${SPACED("clamp(11px,.66vw,16px)", .14)};color:var(--vc-paper-dim)}
+& .vc-cov-crumb{display:inline-flex;align-items:center;gap:11px;font-family:${COND}!important;${SPACED("clamp(12px,.72vw,18px)", .18)};color:var(--vc-paper-dim)}
 & .vc-cov-crumb::before{content:"";width:6px;height:8px;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
-& .vc-cov-meta{display:inline-flex;align-items:center;gap:8px;${SPACED("clamp(10px,.56vw,14px)", .16)};color:var(--vc-paper-faint);
- b{color:var(--vc-paper);font-weight:700!important;letter-spacing:.04em!important}
- i{width:5px;height:5px;margin:0 6px;background:var(--vc-gold);clip-path:${DIAMOND}}
-}
+& .vc-cov-foot{flex:none;display:flex;align-items:center;gap:clamp(14px,1.4vw,32px);height:clamp(28px,4vh,52px);padding:0 var(--px) clamp(4px,1vh,14px);color:var(--vc-paper-faint)}
+& .vc-cov-foot .vc-ruler{flex:1;color:rgba(236,232,225,.16)}
+& .vc-cov-foot .vc-edge-label{color:var(--vc-paper-faint);font-size:clamp(9px,.5vw,13px);font-family:${COND}!important;letter-spacing:.42em!important;b{font-family:${DISPLAY}!important}}
+& .vc-cov-meta{color:var(--vc-paper-dim)!important;b{color:var(--vc-coral)}}
 & .vc-cov-grid{flex:1;min-height:0;box-sizing:border-box;width:min(100% - 2 * var(--px),2400px);margin:0 auto;padding:0 0 clamp(16px,3.6vh,52px);counter-reset:vc-h;
  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));column-gap:var(--gx2)}
 & .vc-cov-col{display:flex;flex-direction:column;gap:var(--gg);min-width:0;min-height:0}
 & .vc-cov-group{display:flex;flex-direction:column;gap:var(--tg);min-width:0;min-height:0;flex:var(--vc-n,1) 1 calc(var(--hh) + var(--vc-n,1) * var(--tg))}
-& .vc-cov-h{position:relative;flex:none;display:flex;align-items:center;justify-content:center;height:var(--hh);margin:0;padding:0 0 4px;box-sizing:border-box;counter-increment:vc-h;
- font-family:${DISPLAY};font-size:clamp(16px,1.45vw,36px);font-weight:800!important;letter-spacing:.03em!important;text-transform:uppercase!important;line-height:1;color:var(--vc-paper);white-space:nowrap}
-/* index number at the left edge, gold tick under the name */
-& .vc-cov-h::before{content:counter(vc-h,decimal-leading-zero);position:absolute;left:0;bottom:8px;font:700 clamp(9px,.46vw,12px)/1 var(--vc-font);letter-spacing:.14em;color:var(--vc-paper-faint)}
-& .vc-cov-side .vc-cov-h::before{content:none}
-& .vc-cov-h::after{content:"";position:absolute;left:50%;bottom:0;width:22px;height:2px;margin-left:-11px;background:var(--vc-gold)}
+& .vc-cov-h{position:relative;flex:none;display:flex;align-items:center;justify-content:center;height:var(--hh);margin:0;padding:0 0 2px;box-sizing:border-box;
+ ${BIG("clamp(20px,1.62vw,46px)")};color:var(--vc-paper);white-space:nowrap}
 
 /* tiles */
-& .vc-cov-tile{position:relative;display:block;flex:1 1 0;min-height:clamp(44px,6.4vh,64px);width:100%;margin:0;padding:0;border:0;overflow:hidden;cursor:pointer;text-align:left;color:var(--vc-paper-dim);font-family:inherit;
- background:linear-gradient(180deg,rgba(236,232,225,.055),rgba(236,232,225,.02) 70%),rgba(19,31,43,.7);
+& .vc-cov-tile{--tc:#7d8794;position:relative;display:block;flex:1 1 0;min-height:clamp(44px,6.4vh,64px);width:100%;margin:0;padding:0;border:0;overflow:hidden;cursor:pointer;text-align:left;color:var(--vc-paper-faint);font-family:inherit;
+ background:linear-gradient(155deg,rgba(255,255,255,.06),transparent 45%),linear-gradient(180deg,#2c303d,#232733);
  box-shadow:inset 0 0 0 1px rgba(236,232,225,.1);
  transition:translate var(--vc-t) ${E},color var(--vc-t-fast) linear,box-shadow var(--vc-t-fast) linear}
 & .vc-cov-tile::before{content:"";position:absolute;inset:3px;z-index:3;pointer-events:none;${CORNERS("var(--vc-gold)", 1.5)};opacity:0;scale:1.05;transition:opacity var(--vc-t-fast) linear,scale var(--vc-t) ${E}}
 & .vc-cov-tile::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(100deg,rgba(61,213,176,.5),rgba(61,213,176,.16) 70%,rgba(61,213,176,.08));clip-path:inset(0 100% 0 0)}
 & .vc-cov-img{position:absolute;z-index:1;left:7%;top:9%;width:86%;height:66%;object-fit:contain;pointer-events:none;transition:scale var(--vc-t-slow) ${E},translate var(--vc-t-slow) ${E}}
 & .vc-cov-img.is-hold{opacity:0!important}
-& .vc-cov-name{position:absolute;z-index:2;left:clamp(8px,.7vw,16px);bottom:clamp(7px,1vh,13px);max-width:calc(100% - 56px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
- ${SPACED("clamp(9px,.52vw,13px)", .12)};color:inherit;transition:color var(--vc-t-fast) linear}
-& .vc-cov-skin{position:absolute;z-index:2;left:clamp(8px,.7vw,16px);top:7px;max-width:calc(100% - 20px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+& .vc-cov-name{position:absolute;z-index:2;left:clamp(8px,.5vw,14px);bottom:clamp(7px,1vh,13px);max-width:calc(100% - 56px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ font-family:${COND}!important;${SPACED("clamp(9px,.52vw,13px)", .2)};color:inherit;transition:color var(--vc-t-fast) linear}
+/* collection depth: corner flag + diamond in the tier colour, index number on hover */
+& .vc-cov-tile[data-tier="1"]{--tc:var(--vc-teal)}& .vc-cov-tile[data-tier="2"]{--tc:#5b6cff}& .vc-cov-tile[data-tier="3"]{--tc:#a35cff}& .vc-cov-tile[data-tier="4"]{--tc:#f2a33a}
+& .vc-cov-flag{position:absolute;z-index:2;left:0;top:0;width:clamp(10px,.72vw,18px);aspect-ratio:1;background:var(--tc);clip-path:polygon(0 0,100% 0,0 100%)}
+& .vc-cov-idx{position:absolute;z-index:2;right:clamp(8px,.6vw,14px);top:clamp(6px,.9vh,12px);${BIG("clamp(10px,.62vw,15px)")};letter-spacing:.06em!important;opacity:0;transition:opacity var(--vc-t-fast) linear}
+& .vc-cov-skin{position:absolute;z-index:2;left:clamp(14px,1vw,24px);top:7px;font-family:${COND}!important;max-width:calc(100% - 20px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
  ${SPACED("clamp(8px,.46vw,12px)", .14)};color:var(--vc-gold);opacity:0;translate:0 -4px;transition:opacity var(--vc-t-fast) linear,translate var(--vc-t) ${E}}
-& .vc-cov-count{position:absolute;z-index:2;right:clamp(8px,.7vw,14px);bottom:clamp(7px,1vh,13px);display:flex;align-items:center;gap:5px;font-size:clamp(9px,.52vw,13px);font-weight:700!important;letter-spacing:.06em!important;color:var(--vc-paper-faint);font-variant-numeric:tabular-nums}
-& .vc-cov-count::before{content:"";width:5px;height:5px;background:currentColor;clip-path:${DIAMOND}}
+& .vc-cov-count{position:absolute;z-index:2;right:clamp(8px,.6vw,14px);bottom:clamp(6px,.9vh,12px);display:flex;align-items:center;gap:7px;font:700 clamp(9px,.52vw,13px)/1 ${COND};font-family:${COND}!important;letter-spacing:.06em!important;color:var(--vc-paper-faint);font-variant-numeric:tabular-nums}
+& .vc-cov-count::after{content:"";width:clamp(9px,.6vw,15px);aspect-ratio:1;background:var(--tc);clip-path:${DIAMOND}}
 /* VALORANT's tile foot: a brighter segment on the bottom edge */
 & .vc-cov-rule{position:absolute;z-index:2;left:26%;right:26%;bottom:0;height:2px;background:rgba(236,232,225,.24);transform-origin:center}
 & .vc-cov-edge{position:absolute;z-index:2;left:0;right:0;bottom:0;height:2px;background:var(--vc-coral);scale:0 1;transform-origin:left;transition:scale var(--vc-t) ${E}}
@@ -211,41 +258,40 @@ ${OV}{
  .vc-cov-img{scale:1.07;translate:-1.5% 0}
  .vc-cov-edge{scale:none}
  .vc-cov-skin{opacity:.9;translate:none}
- .vc-cov-count{color:var(--vc-paper)}
+ .vc-cov-count,.vc-cov-idx{color:var(--vc-paper);opacity:1}
  .vc-cov-sweep{translate:100% 0;transition:translate 760ms ${E}}
 }
 & button.vc-cov-tile:active{translate:0 -1px;scale:.985}
 & .vc-cov-tile.is-launch{color:#fff;&::after{clip-path:inset(0)}&::before{opacity:1;scale:none;border:2px solid #fff}}
 & .vc-cov-tile.is-locked{cursor:default;color:var(--vc-paper-faint);
  background:repeating-linear-gradient(135deg,rgba(236,232,225,.02) 0 1px,transparent 1px 9px),rgba(11,19,27,.42);box-shadow:inset 0 0 0 1px rgba(236,232,225,.05)}
-& .vc-cov-tile.is-locked .vc-cov-name{color:rgba(236,232,225,.34)}
+& .vc-cov-tile.is-locked .vc-cov-name{left:0;right:0;bottom:auto;top:50%;max-width:none;translate:0 -50%;text-align:center;${BIG("clamp(28px,2.6vw,72px)")};letter-spacing:.04em!important;color:transparent;-webkit-text-stroke:1px rgba(236,232,225,.16)!important}
 & .vc-cov-tile.is-locked .vc-cov-rule{background:rgba(236,232,225,.08)}
-& .vc-cov-lock{position:absolute;left:50%;top:42%;width:10px;height:8px;translate:-50% -50%;border:1.5px solid rgba(236,232,225,.22);border-radius:1px;box-shadow:0 -3.5px 0 -1.5px rgba(236,232,225,.22)}
+& .vc-cov-lock{position:absolute;left:clamp(10px,.7vw,16px);bottom:clamp(10px,1.3vh,16px);width:10px;height:8px;border:1.5px solid rgba(236,232,225,.22);border-radius:1px;box-shadow:0 -3.5px 0 -1.5px rgba(236,232,225,.22)}
 
 /* right column: the buddies card (the lobby clip's chevron slot) and the loadout wheel (VALORANT's expressions wheel) */
-& .vc-cov-card{--ch:clamp(18px,3.4vh,44px);position:relative;flex:1 1 0;min-height:120px;width:min(100%,clamp(150px,11.6vw,300px));align-self:center;margin:0;padding:0;border:0;cursor:pointer;overflow:hidden;color:#fff;font-family:inherit;
- clip-path:${CHEV};
- background:
-  linear-gradient(180deg,rgba(255,255,255,.18) 0 2px,transparent 2px),
-  radial-gradient(ellipse 80% 46% at 50% 40%,rgba(180,108,255,.5),transparent 70%),
-  linear-gradient(170deg,#2c2156,#4a2780 52%,#2a1a4f);
+& .vc-cov-card{--ch:clamp(22px,4vh,52px);--vc-chev:var(--ch);position:relative;flex:1 1 0;min-height:150px;width:min(100%,clamp(150px,10.2vw,280px));align-self:center;margin:clamp(8px,1.2vh,16px) 0 0;padding:0;border:0;background:none;cursor:pointer;color:#fff;font-family:inherit;
  transition:translate var(--vc-t) ${E}}
-& .vc-cov-card::before{content:"";position:absolute;inset:6px 6px calc(var(--ch) * .5 + 6px);border:1px solid rgba(255,255,255,.16);pointer-events:none}
-& .vc-cov-card-art{position:absolute;left:0;right:0;top:12%;height:44%;display:grid;place-items:center}
-& .vc-cov-charm{position:relative;width:clamp(40px,3.6vw,90px);aspect-ratio:1;clip-path:${DIAMOND};background:linear-gradient(135deg,var(--vc-coral) 10%,var(--vc-violet) 60%,var(--vc-indigo));transition:scale var(--vc-t-slow) ${E}}
+& .vc-cov-card-body{position:absolute;inset:0;clip-path:${CHEV};background:var(--vc-paper)}
+& .vc-cov-card-art{--ch:calc(var(--vc-chev) - 3px);position:absolute;inset:3px;overflow:hidden;clip-path:${CHEV};
+ background:radial-gradient(ellipse 70% 40% at 50% 36%,rgba(61,213,176,.4),transparent 70%),linear-gradient(170deg,#2c2156,#4a2780 52%,#2a1a4f)}
+& .vc-cov-charm{position:absolute;left:50%;top:22%;width:clamp(44px,3.6vw,100px);aspect-ratio:1;translate:-50% 0;clip-path:${DIAMOND};background:linear-gradient(135deg,var(--vc-coral) 10%,var(--vc-violet) 60%,var(--vc-indigo));transition:scale var(--vc-t-slow) ${E}}
 & .vc-cov-charm::after{content:"";position:absolute;inset:28%;clip-path:${DIAMOND};background:rgba(20,14,40,.8)}
-& .vc-cov-card-name{position:absolute;left:8px;right:8px;top:60%;text-align:center;font-family:${DISPLAY};font-size:clamp(15px,1.1vw,28px);font-weight:800!important;letter-spacing:.03em!important;text-transform:uppercase!important;line-height:1}
-& .vc-cov-card-sub{position:absolute;left:8px;right:8px;top:calc(60% + clamp(20px,1.6vw,38px));text-align:center;${SPACED("clamp(8px,.46vw,11px)", .16)};color:rgba(255,255,255,.6)}
-& .vc-cov-card-chev{position:absolute;left:50%;bottom:calc(var(--ch) * .5);width:44%;height:clamp(12px,2vh,24px);translate:-50% 0;background:var(--vc-gold);clip-path:polygon(0 0,16% 0,50% 62%,84% 0,100% 0,50% 100%)}
+& .vc-cov-card-name{position:absolute;left:8%;right:4%;top:7%;${BIG("clamp(22px,1.9vw,54px)", .84)};text-align:left;rotate:-5deg;transform-origin:0 0;text-shadow:0 2px 0 rgba(20,10,40,.6)!important}
+& .vc-cov-card-sub{position:absolute;left:8%;top:47%;padding:3px 8px;font-family:${COND}!important;${SPACED("clamp(8px,.46vw,11px)", .16)};color:var(--vc-navy);background:var(--vc-teal);clip-path:var(--vc-slant);rotate:-5deg;transform-origin:0 0}
+& .vc-cov-card-band{position:absolute;left:0;right:0;top:60%;height:15%;display:grid;place-items:center;background:#0f1923;box-shadow:inset 0 2px 0 var(--vc-teal);${BIG("clamp(14px,1.05vw,28px)")}}
+& .vc-cov-card-chev{position:absolute;left:50%;bottom:calc(var(--vc-chev) * .45);width:44%;height:clamp(12px,2vh,24px);translate:-50% 0;background:var(--vc-gold);clip-path:polygon(0 0,16% 0,50% 62%,84% 0,100% 0,50% 100%)}
+& .vc-cov-hex{position:absolute;z-index:2;left:50%;top:-10px;translate:-50% 0;min-width:44px;height:20px;font-size:11px}
 & .vc-cov-card:hover,& .vc-cov-card:focus-visible{translate:0 -4px;outline:0;.vc-cov-charm{scale:1.1}.vc-cov-sweep{translate:100% 0;transition:translate 760ms ${E}}}
 & .vc-cov-card.is-launch{translate:0 -4px}
 & .vc-cov-stats{align-items:center;container-type:size}
-& .vc-cov-wheel{--wd:max(60px,min(92cqw,100cqh - var(--hh) - var(--tg) * 2 - 34px));position:relative;flex:none;width:var(--wd);height:var(--wd);border-radius:50%;box-shadow:inset 0 0 0 1px rgba(236,232,225,.14)}
+& .vc-cov-wheel{--wd:max(60px,min(92cqw,100cqh - var(--hh) - var(--tg) * 2 - 34px));position:relative;flex:none;width:var(--wd);height:var(--wd);border-radius:50%;box-shadow:inset 0 0 0 1px rgba(236,232,225,.3),inset 0 0 0 calc(var(--wd) * .17) rgba(255,255,255,.02);
+ background:linear-gradient(45deg,transparent calc(50% - .5px),rgba(236,232,225,.22) 0 calc(50% + .5px),transparent 0),linear-gradient(-45deg,transparent calc(50% - .5px),rgba(236,232,225,.22) 0 calc(50% + .5px),transparent 0)}
 & .vc-cov-wheel::before{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--vc-wheel);
  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 9px),#000 calc(100% - 8px));mask:radial-gradient(farthest-side,transparent calc(100% - 9px),#000 calc(100% - 8px))}
-& .vc-cov-wheel::after{content:"";position:absolute;inset:33%;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(236,232,225,.16)}
-& .vc-cov-wheel-mid{position:absolute;inset:33%;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;
- b{font-family:${DISPLAY};font-size:clamp(20px,1.9vw,46px);font-weight:800!important;color:var(--vc-paper)}
+& .vc-cov-wheel::after{content:"";position:absolute;inset:33%;border-radius:50%;background:#1a1f2b;box-shadow:inset 0 0 0 1px rgba(236,232,225,.3)}
+& .vc-cov-wheel-mid{position:absolute;z-index:1;inset:33%;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;
+ b{${BIG("clamp(22px,2vw,52px)")};color:var(--vc-paper)}
  span{margin-top:2px;${SPACED("clamp(8px,.44vw,11px)", .14)};color:var(--vc-paper-faint)}
 }
 & .vc-cov-note{flex:none;max-width:100%;margin:0;text-align:center;font-size:clamp(10px,.52vw,13px);letter-spacing:.02em!important;line-height:1.35;color:var(--vc-paper-faint)}
@@ -263,44 +309,64 @@ html[data-vc-skin]:not(#vc):not(#es) body > .vc-cov-streak{position:fixed;z-inde
 ${OVM}{
  .vc-cov-view.is-return{--vc-s:.4}
  .vc-cov-crumb{${a("vc-col-left", 460, 60)}}
- .vc-cov-meta{${a("vc-col-fade", 500, 360, "linear")}}
+ .vc-cov-meta{${a("vc-fade", 500, 360, "linear")}}
  .vc-cov-h{${a("vc-col-wipe", 480, OD(80, 0), SNAP)}}
- .vc-cov-h::before{${a("vc-col-fade", 400, OD(360, 0), "linear")}}
+ .vc-cov-h::before{${a("vc-fade", 400, OD(360, 0), "linear")}}
  .vc-cov-h::after{${a("vc-col-grow", 520, OD(300, 0), SNAP)}}
  .vc-cov-tile{${a("vc-cov-frame", 520, OD(150), SNAP)}}
+ /* openVaim forces clip-path:none on buttons: the gun tiles unfold from the top instead */
+ button.vc-cov-tile{transform-origin:50% 0;${a("vc-cov-unfold", 520, OD(150), SNAP)}}
+ .vc-cov-flag{${a("vc-flash", 420, OD(480), SNAP)}}
+ .vc-cov-count::after{${a("vc-pop", 380, OD(520), SNAP)}}
+ .vc-cov-foot{${a("vc-fade", 400, "calc(var(--vc-s,1) * 500ms)", "linear")}}
+ .vc-cov-foot .vc-ruler{${a("vc-draw", 1000, "calc(var(--vc-s,1) * 560ms)", SNAP)}}
+ .vc-cov-esc{${a("vc-fade", 400, 300, "linear")}}
+ .vc-cov-card{${a("vc-fade", 120, "calc(var(--vc-s,1) * 600ms)", "linear")}}
+ .vc-cov-card-body{${a("vc-tip", 640, "calc(var(--vc-s,1) * 620ms)", "var(--vc-ease-drop,cubic-bezier(.2,.9,.3,1.2))")}}
+ .vc-cov-hex{${a("vc-flash", 420, "calc(var(--vc-s,1) * 1180ms)", SNAP)}}
  .vc-cov-img{animation:vc-cov-slot 700ms ${E} ${OD(260)} both}
  .vc-cov-sweep{animation:vc-cov-sweep 900ms ${E} ${OD(330)} backwards}
- :is(.vc-cov-name,.vc-cov-count,.vc-cov-lock){${a("vc-col-fade", 360, OD(400), "linear")}}
+ :is(.vc-cov-name,.vc-cov-count,.vc-cov-lock){${a("vc-fade", 360, OD(400), "linear")}}
  .vc-cov-rule{${a("vc-col-grow", 460, OD(420), SNAP)}}
- .vc-cov-card{${a("vc-cov-rise", 620, "calc(var(--vc-s,1) * 620ms)", SNAP)}}
  .vc-cov-charm{${a("vc-col-pop", 480, "calc(var(--vc-s,1) * 900ms)", SNAP)}}
  :is(.vc-cov-card-name,.vc-cov-card-sub){${a("vc-col-rise", 420, "calc(var(--vc-s,1) * 980ms)")}}
  .vc-cov-card-chev{${a("vc-col-grow", 420, "calc(var(--vc-s,1) * 1080ms)", SNAP)}}
  .vc-cov-wheel{${a("vc-cov-wheel", 640, "calc(var(--vc-s,1) * 760ms)")}}
- .vc-cov-wheel-mid{${a("vc-col-fade", 400, "calc(var(--vc-s,1) * 1100ms)", "linear")}}
- .vc-cov-note{${a("vc-col-fade", 400, "calc(var(--vc-s,1) * 1200ms)", "linear")}}
+ .vc-cov-wheel-mid{${a("vc-fade", 400, "calc(var(--vc-s,1) * 1100ms)", "linear")}}
+ .vc-cov-note{${a("vc-fade", 400, "calc(var(--vc-s,1) * 1200ms)", "linear")}}
  /* the tile the render flies home to is already there: it doesn't play its entrance */
- .is-dock,.is-dock :is(.vc-cov-img,.vc-cov-sweep,.vc-cov-name,.vc-cov-count,.vc-cov-rule){animation:none}
+ button.vc-cov-tile.is-dock,.is-dock :is(.vc-cov-img,.vc-cov-sweep,.vc-cov-name,.vc-cov-count,.vc-cov-flag,.vc-cov-rule),.is-dock .vc-cov-count::after{animation:none}
  .is-leaving .vc-cov-tile:not(.is-launch){scale:.97;transition:scale 300ms ${E}}
  .vc-cov-tile.is-launch::after{animation:vc-cov-wash 240ms ${SNAP} both}
  /* detail chrome: arrow slides in, crumb fades, tabs drop, the search box wipes open */
  &[data-mode=detail]{
   .vc-cov-back{${a("vc-col-left", 420, 120)}}
-  .vc-cov-where{${a("vc-col-fade", 360, 220, "linear")}}
+  .vc-cov-where{${a("vc-fade", 360, 220, "linear")}}
   .vc-cov-tab{${a("vc-col-drop", 380, "calc(200ms + var(--vc-k,0) * 60ms)")}}
   .vc-cov-tab + .vc-cov-tab{--vc-k:1}
   .vc-cov-tab.is-on::after{${a("vc-col-grow", 420, 420, SNAP)}}
   .vc-cov-search{${a("vc-cov-frame", 480, 160, SNAP)}}
+  /* the stage furniture follows the flight: kicker, chips flash in one by one, traces draw, INSPECT / star slide in */
+  .vc-cov-kick{${a("vc-col-left", 420, 380)}}
+  .vc-chip{${a("vc-flash", 380, "calc(480ms + var(--vc-k,0) * 80ms)", SNAP)}}
+  .vc-trace{${a("vc-wipe-down", 620, 520, SNAP)}}
+  .vc-trace::after{${a("vc-pop", 300, 1000, SNAP)}}
+  .vc-cov-ruler{${a("vc-draw", 900, 360, SNAP)}}
+  .vc-cov-act > *{${a("vc-from-right", 420, "calc(560ms + var(--vc-k,0) * 70ms)")}}
+  .vc-cov-star{--vc-k:1}
  }
 }
-${OVR} :is(.vc-cov-head,.vc-cov-grid,.vc-cov-bar,.vc-cov-search){animation:vc-col-fade 180ms linear both}
+${OVR} :is(.vc-cov-head,.vc-cov-grid,.vc-cov-bar,.vc-cov-search){animation:vc-fade 180ms linear both}
 /* the detail's tiles, title and controls when opened from the overview: the page's own open choreography, re-timed
    so it follows the render's flight onto the stage */
 ${CDM}{
  .es-col-info > b{animation-delay:300ms}
- .es-col-info:has(> .es-col-equip)::before{${a("vc-col-fade", 360, 420, "linear")}}
- .es-col-info:has(> .es-col-equip)::after{${a("vc-col-pop", 420, 480, SNAP)}}
+ .es-col-info:has(> .es-col-equip)::before{${a("vc-fade", 360, 420, "linear")}}
+ .es-col-info:has(> .es-col-equip)::after{transform-origin:0 50%;${a("vc-grow-x", 520, 480, SNAP)}}
+ .es-col-info > :is(.es-col-equip,.es-skin-download){${a("vc-strip", 620, 420, SNAP)}}
+ .es-col-info > b::before{${a("vc-lock", 600, 260)}}
 }
+@container style(--vc-col-fresh: 1){${CDM}::before{${a("vc-settle", 900, 200)}}}
 html[data-vc-skin][data-vc-motion=off] body > #vc-cov *{transition:none!important}
 @media (prefers-reduced-motion:reduce){
  html[data-vc-skin] body > #vc-cov,html[data-vc-skin] body > #vc-cov *,html[data-vc-skin] body > #vc-cov ::before,html[data-vc-skin] body > #vc-cov ::after{animation:none!important;transition:none!important}
@@ -308,7 +374,7 @@ html[data-vc-skin][data-vc-motion=off] body > #vc-cov *{transition:none!importan
 @keyframes vc-cov-frame{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 @keyframes vc-cov-slot{from{opacity:0;translate:-18% 0}40%{opacity:1}to{opacity:1;translate:none}}
 @keyframes vc-cov-sweep{from{translate:0 0}to{translate:200% 0}}
-@keyframes vc-cov-rise{from{opacity:0;translate:0 26px;scale:.86}50%{opacity:1}to{opacity:1;translate:none;scale:none}}
+@keyframes vc-cov-unfold{from{opacity:0;transform:scaleY(.08)}35%{opacity:1}to{opacity:1;transform:none}}
 @keyframes vc-cov-wheel{from{opacity:0;scale:.82}to{opacity:1;scale:none}}
 @keyframes vc-cov-wash{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 `;
@@ -402,8 +468,8 @@ color:var(--vc-paper);font-family:var(--vc-font);
 }
 /* the weapon's name, huge and outlined, behind the render (set by hooks/collection-overview.ts) */
 &::after{content:var(--vc-col-weapon,"");position:absolute;z-index:0;left:var(--cs);right:0;bottom:clamp(70px,13vh,190px);overflow:hidden;pointer-events:none;
- text-align:center;white-space:nowrap;font-size:clamp(96px,10vw,280px);font-weight:700!important;line-height:.8;letter-spacing:.04em!important;text-transform:uppercase;
- color:transparent;-webkit-text-stroke:1px rgba(236,232,225,.075);background:linear-gradient(180deg,rgba(236,232,225,.05),transparent 75%);-webkit-background-clip:text;background-clip:text}
+ text-align:center;white-space:nowrap;font:900 clamp(120px,13vw,360px)/.8 ${DISPLAY};letter-spacing:.02em!important;text-transform:uppercase;
+ color:transparent;-webkit-text-stroke:1px rgba(236,232,225,.09)!important;background:linear-gradient(180deg,rgba(236,232,225,.035),transparent 70%);-webkit-background-clip:text;background-clip:text}
 .es-col-hero{position:relative;z-index:1;width:min(100%,58vw,1100px);height:auto;filter:drop-shadow(0 26px 30px rgba(0,0,0,.55))}
 .es-buddy-canvas{position:relative;z-index:1}
 /* sidearms and knives sit smaller on stage, like the game's own detail view */
@@ -474,37 +540,31 @@ color:var(--vc-paper);font-family:var(--vc-font);
 }
 }
 
-${EN}{
-.es-col-strip > .es-col-tabs:not(.es-buddy-guns){padding-top:30px}
-${Object.entries(CATEGORY).map(([id, label]) => `.es-col-strip > .es-col-tabs:not(.es-buddy-guns) [data-weapon=${id}]::before{content:"${label}"}`).join("\n")}
-.es-col-strip > .es-col-tabs:not(.es-buddy-guns) :is(${Object.keys(CATEGORY).map((k) => `[data-weapon=${k}]`).join(",")})::before{position:absolute;left:14px;top:-16px;${SPACED(10, .22)};font-weight:700!important;color:var(--vc-gold);white-space:nowrap;pointer-events:none}
-}
-
 /* ---------- motion: full ---------- */
 ${M}{
-${a("vc-col-fresh", FRESH_MS, 0, "steps(1,end)")},vc-col-fade 260ms linear both;
+${a("vc-col-fresh", FRESH_MS, 0, "steps(1,end)")},vc-fade 260ms linear both;
 /* every pick */
 .es-col-tile.is-on{${a("vc-col-snap", 300, 0, SNAP)}}
 .es-col-tile.is-on::before{${a("vc-col-bracket", 320, 40, SNAP)}}
 .es-col-stage::before{${a("vc-col-streak", 760, 120, "cubic-bezier(.45,0,.2,1)")}}
-.es-col-stage::after{${a("vc-col-fade", 700, 200, "linear")}}
+.es-col-stage::after{${a("vc-fade", 700, 200, "linear")}}
 .es-col-hero,.es-buddy-canvas{${a("vc-col-hero", 720, 80)}}
 .es-col-info > b{${a("vc-col-wipe", 560, 140, SNAP)}}
 .es-col-info > b::after{transform-origin:left;${a("vc-col-grow", 600, 420)}}
 .es-col-info > small{${a("vc-col-rise", 420, 260)}}
 .es-col-swatches button{${a("vc-col-pop", 380, "calc(320ms + var(--vc-k,0) * 55ms)", SNAP)}}
-.es-col-info > :is(.es-col-equip,.es-skin-download){transform-origin:right center;${a("vc-col-bar", 460, 300, SNAP)}}
+.es-col-info > :is(.es-col-equip,.es-skin-download){${a("vc-strip", 600, 300, SNAP)}}
 .es-col-info > .es-skin-delete,.es-buddy-goal,.es-skin-status{${a("vc-col-rise", 420, 380)}}
 /* only while just opened: a style query on the stepped property (an animated custom property can't feed animation-* values directly) */
 @container style(--vc-col-fresh: 1){
  .es-col-head{${a("vc-col-left", 520, 120)}}
  .es-col-strip > .es-col-tabs:not(.es-buddy-guns) button{${a("vc-col-drop", 420, "calc(160ms + var(--vc-k,0) * 40ms)")};${IDX}}
- .es-col-strip > .es-col-tabs:not(.es-buddy-guns) button::before{${a("vc-col-fade", 400, "calc(420ms + var(--vc-k,0) * 40ms)", "linear")}}
+ .es-col-strip > .es-col-tabs:not(.es-buddy-guns) button::before{${a("vc-fade", 400, "calc(420ms + var(--vc-k,0) * 40ms)", "linear")}}
  .es-buddy-guns button{${a("vc-col-drop", 360, "calc(200ms + var(--vc-k,0) * 30ms)")};${IDX}}
  .es-col-tile{${a("vc-col-tile", 460, TILE_DELAY)}}
  .es-col-tile.is-on{animation:vc-col-tile 460ms ${E} ${TILE_DELAY} both,vc-col-snap 300ms ${SNAP} calc(${TILE_DELAY} + 380ms) both}
- .es-col-rail::after{${a("vc-col-fade", 600, 500, "linear")}}
- .es-col-stage{${a("vc-col-fade", 420, 0, "linear")}}
+ .es-col-rail::after{${a("vc-fade", 600, 500, "linear")}}
+ .es-col-stage{${a("vc-fade", 420, 0, "linear")}}
  &::after{${a("vc-col-name", 900, 120)}}
 }
 }
@@ -522,8 +582,8 @@ ${MP("weapon")}{
 .es-col-hero{${a("vc-col-hero-up", 640, 60)}}
 }
 /* reduced: one short fade per pick, nothing moves */
-${MR}{animation:vc-col-fade 180ms linear both;
- :is(.es-col-hero,.es-buddy-canvas,.es-col-info > b){animation:vc-col-fade 180ms linear both}
+${MR}{animation:vc-fade 180ms linear both;
+ :is(.es-col-hero,.es-buddy-canvas,.es-col-info > b){animation:vc-fade 180ms linear both}
 }
 html[data-vc-skin][data-vc-motion=off] ${COL} *{transition:none!important}
 @media (prefers-reduced-motion:reduce){
@@ -532,7 +592,6 @@ html[data-vc-skin][data-vc-motion=off] ${COL} *{transition:none!important}
 
 ${OVERVIEW_CSS}
 @keyframes vc-col-fresh{from{--vc-col-fresh:1}to{--vc-col-fresh:0}}
-@keyframes vc-col-fade{from{opacity:0}to{opacity:1}}
 @keyframes vc-col-left{from{opacity:0;translate:-28px 0}to{opacity:1;translate:none}}
 @keyframes vc-col-drop{from{opacity:0;translate:0 -12px}to{opacity:1;translate:none}}
 @keyframes vc-col-rise{from{opacity:0;translate:0 12px}to{opacity:1;translate:none}}
@@ -548,5 +607,4 @@ ${OVERVIEW_CSS}
 @keyframes vc-col-wipe{from{clip-path:polygon(0 0,0 0,-20% 100%,-20% 100%)}to{clip-path:polygon(0 0,120% 0,100% 100%,-20% 100%)}}
 @keyframes vc-col-grow{from{scale:0 1}to{scale:none}}
 @keyframes vc-col-pop{from{opacity:0;scale:.4;rotate:-45deg}to{opacity:1;scale:none;rotate:none}}
-@keyframes vc-col-bar{from{opacity:0;scale:0 1}40%{opacity:1}to{opacity:1;scale:none}}
 `;

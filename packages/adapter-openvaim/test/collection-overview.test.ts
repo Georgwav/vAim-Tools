@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { CATEGORIES, bezier, buildView, drawn, fly, mountCollectionOverview, probe, scan } from "../src/hooks/collection-overview.js";
+import { CATEGORIES, bezier, buildView, categoryOf, drawn, fly, mountCollectionOverview, probe, scan, tier } from "../src/hooks/collection-overview.js";
 import { mountBackNav } from "../src/hooks/back-nav.js";
 
 // A made-up openVaim Collection: one weapon at a time in body > section.es-col, re-rendered by open(id).
@@ -66,7 +66,7 @@ afterEach(() => {
   stop?.(); stop = null;
   document.body.replaceChildren();
   document.body.className = "";
-  for (const a of ["data-vc-skin", "data-vc-motion", "data-vc-cov", "data-vc-col-pick", "style"]) document.documentElement.removeAttribute(a);
+  for (const a of ["data-vc-skin", "data-vc-motion", "data-vc-cov", "data-vc-col-pick", "data-vc-cov-inspect", "style"]) document.documentElement.removeAttribute(a);
   delete (globalThis as unknown as Record<string, unknown>).__aimOpenCollection;
 });
 
@@ -128,7 +128,22 @@ describe("collection overview: the grid", () => {
     expect(ghost.querySelector(".vc-cov-skin")?.textContent).toBe("Smite Ghost");
     expect(ghost.querySelector(".vc-cov-count")?.textContent).toBe("2");
     expect(view.querySelector('.vc-cov-tile[data-weapon="vandal"] .vc-cov-skin')).toBeNull();
-    expect(view.querySelector(".vc-cov-meta")?.textContent).toBe("7 skins4 weapons");
+    // footer edge label: "02 // Collection ▪ 4 weapons ▪ 7 finishes", then the tick ruler
+    expect(view.querySelector(".vc-cov-meta")?.textContent).toBe("02Collection4 weapons7 finishes");
+    expect(view.querySelector(".vc-cov-foot .vc-ruler")).not.toBeNull();
+  });
+
+  it("flags each gun by collection depth (finishes) and numbers it; locked guns get no flag", () => {
+    expect([1, 2, 5, 10, 20, 55].map(tier)).toEqual([0, 1, 2, 3, 4, 4]);
+    const view = buildView(document, data(), () => {});
+    const vandal = view.querySelector<HTMLElement>('.vc-cov-tile[data-weapon="vandal"]')!;
+    expect(vandal.dataset.tier).toBe("1");
+    expect(vandal.querySelector(".vc-cov-flag")).not.toBeNull();
+    expect(vandal.querySelector(".vc-cov-idx")?.textContent).toBe("16");
+    expect(view.querySelector('.vc-cov-tile[data-weapon="odin"] .vc-cov-flag')).toBeNull();
+    // the buddies card is the lobby's ready slot: a level hex on top of the chevron body
+    expect(view.querySelector(".vc-cov-card .vc-hex")?.textContent).toBe("04");
+    expect(["vandal", "odin", "marshal", "stinger", "melee", "raygun"].map(categoryOf)).toEqual(["Rifle", "Machine gun", "Sniper rifle", "SMG", "Melee", "Weapon"]);
   });
 
   it("puts openVaim's text in as text, never markup", () => {
@@ -264,6 +279,49 @@ describe("collection overview: detail chrome", () => {
     expect(input.value).toBe("");
     expect(document.getElementById("vc-cov-filter")).toBeNull();
     expect(document.documentElement.getAttribute("data-vc-cov")).toBe("detail");
+  });
+
+  it("labels the stage: kicker (index, category, finishes), chips (category, variants, equipped)", () => {
+    const { root } = detail("vandal");
+    expect(root.querySelector(".vc-cov-kick")?.textContent).toBe("16Rifle3 finishesF to inspect");
+    expect([...root.querySelectorAll(".vc-cov-chips .vc-chip")].map((c) => c.textContent)).toEqual(["Rifle", "Base"]);
+    expect(root.querySelector(".vc-cov-inspect")).not.toBeNull();
+  });
+
+  it("F toggles inspect; Esc leaves inspect first, then the detail; never while typing in the search", () => {
+    const stopNav = mountBackNav();
+    try {
+      const { root } = detail("vandal");
+      const html = document.documentElement;
+      const key = (k: string, target: EventTarget = document.body) => { const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }); target.dispatchEvent(e); return e; };
+      key("f");
+      expect(html.hasAttribute("data-vc-cov-inspect")).toBe(true);
+      expect(root.querySelector(".vc-cov-inspect")?.getAttribute("aria-pressed")).toBe("true");
+      key("Escape");
+      expect(html.hasAttribute("data-vc-cov-inspect")).toBe(false);
+      expect(html.getAttribute("data-vc-cov")).toBe("detail");
+      key("f", root.querySelector(".vc-cov-q")!);
+      expect(html.hasAttribute("data-vc-cov-inspect")).toBe(false);
+      root.querySelector<HTMLElement>(".vc-cov-inspect")!.click();
+      expect(html.hasAttribute("data-vc-cov-inspect")).toBe(true);
+      key("Escape");
+      key("Escape");
+      expect(html.getAttribute("data-vc-cov")).toBe("overview");
+      expect(html.hasAttribute("data-vc-cov-inspect")).toBe(false);
+    } finally { stopNav(); }
+  });
+
+  it("the shuffle cell (left of the first skin) shows a random other skin through openVaim's own tile", () => {
+    const { page } = detail("vandal");
+    const row = page()!.querySelector<HTMLElement>(".es-col-row")!;
+    const tiles = [...row.querySelectorAll<HTMLElement>(".es-col-tile")];
+    const picked = vi.fn();
+    tiles.forEach((t) => t.addEventListener("click", picked));
+    tiles[0]!.getBoundingClientRect = () => ({ left: 100, top: 10, right: 160, bottom: 70, width: 60, height: 60, x: 100, y: 10, toJSON: () => ({}) });
+    row.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 40, clientY: 40 }));
+    expect(picked).toHaveBeenCalledTimes(1);
+    row.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 40, clientY: 200 })); // below the cell: nothing
+    expect(picked).toHaveBeenCalledTimes(1);
   });
 
   it("Esc in the detail returns to the overview (openVaim's own Esc would close Collection); on the overview Esc is openVaim's", () => {

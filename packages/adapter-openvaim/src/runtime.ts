@@ -19,6 +19,7 @@ import { applySkin } from "./hooks/skin.js";
 import { mountCollectionOverview } from "./hooks/collection-overview.js";
 import { mountBackNav } from "./hooks/back-nav.js";
 import { mountReplaysEntry, replaysArt, replaysStage, setReplaysActive, setReplaysSummary } from "./hooks/replays-home.js";
+import { ensureStyles } from "./ui/styles.js";
 import { createPanel, type PanelAction, type PanelView } from "./ui/panel-view.js";
 import { createReplays, type ReplaysView } from "./ui/replays-view.js";
 import { AdapterError } from "./errors.js";
@@ -213,6 +214,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     .then(() => { post({ type: "features", features: matrix }); sendLook(); });
 
   if (!isStudioPage()) {
+    ensureStyles(); // the Coach button is styled before the panel's first open
     mountLobbyButton(() => {
       const p = ensurePanel();
       if (p?.toggle()) { sendLook(); post({ type: "panelOpened" }); }
