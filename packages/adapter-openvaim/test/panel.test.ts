@@ -1,0 +1,102 @@
+// @vitest-environment happy-dom
+/* eslint-disable @typescript-eslint/no-non-null-assertion -- test lookups on a panel we just built */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PanelState } from "@vaim-coach/contracts";
+import { createPanel, EMPTY_STATE, INTRO_MS, type PanelAction, type PanelView } from "../src/ui/panel-view.js";
+import { STYLE_ID } from "../src/ui/styles.js";
+import { THEME_STYLE_ID } from "../src/theme.js";
+
+const clip = (i: number, outcome: PanelState["clips"][number]["outcome"] = "lost") => ({
+  id: `clip${i}`, round: 7, t_round: "1:23", t_replay_ms: 1000, enemy_agent: "Jett", weapon: "Vandal",
+  dominant: "xhair_yaw_err" as const, value: 12, z: 2.4, outcome, line: `R7 1:23 · <b>crosshair</b> 12° left (${i})`,
+});
+const FULL: PanelState = {
+  unreviewed: 2, lastReplay: { matchId: "m1", map: "Ascent", score: "13–11", status: "Analysed" },
+  clips: [clip(1), clip(2, "traded"), clip(3, "won")], health: "degraded",
+  update: { coach: "available", openVaim: "current", parser: "current" },
+};
+
+describe("Coach panel", () => {
+  let actions: PanelAction[];
+  let panel: PanelView;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    document.head.replaceChildren();
+    document.body.replaceChildren();
+    actions = [];
+    panel = createPanel(document.body, (a) => actions.push(a));
+  });
+  afterEach(() => { panel.destroy(); vi.useRealTimers(); });
+
+  it("injects the shared theme and its own styles once, inside a .vc-root dialog", () => {
+    createPanel(document.body, () => undefined).destroy();
+    expect(document.querySelectorAll(`#${THEME_STYLE_ID}`)).toHaveLength(1);
+    expect(document.querySelectorAll(`#${STYLE_ID}`)).toHaveLength(1);
+    expect(panel.element.classList.contains("vc-root")).toBe(true);
+    expect(panel.element.getAttribute("role")).toBe("dialog");
+  });
+
+  it("renders the empty state", () => {
+    expect(panel.element.querySelector(".vc-title")!.textContent).toBe("No match yet");
+    expect(panel.element.querySelectorAll(".vc-clip")).toHaveLength(0);
+    expect(panel.element.querySelector(".vc-foot")!.textContent).toContain("Everything is up to date");
+    expect([...panel.element.querySelectorAll("button")].some((b) => b.textContent === "Update all")).toBe(false);
+    expect(EMPTY_STATE.clips).toHaveLength(0);
+  });
+
+  it("renders map, score, numbered clips and health from state, with data as text only", () => {
+    panel.setState(FULL);
+    const el = panel.element;
+    expect(el.querySelector(".vc-title")!.textContent).toBe("Ascent");
+    expect(el.querySelector(".vc-ph-score")!.textContent).toBe("13–11");
+    expect([...el.querySelectorAll(".vc-clip-num")].map((n) => n.textContent)).toEqual(["01", "02", "03"]);
+    expect(el.querySelector(".vc-clip-line")!.textContent).toContain("<b>crosshair</b>");
+    expect(el.querySelector(".vc-clip-line b")).toBeNull();
+    expect(el.querySelector(".vc-dot")!.getAttribute("data-health")).toBe("degraded");
+    expect(el.querySelector(".vc-chip-coral")!.textContent).toBe("2 new");
+    expect(el.querySelector(".vc-foot")!.textContent).toContain("Coach update available");
+  });
+
+  it("sends every action and keeps events away from the game", () => {
+    panel.setState(FULL);
+    panel.show();
+    const outside = vi.fn();
+    document.body.addEventListener("click", outside);
+    document.body.addEventListener("keydown", outside);
+    const btn = (text: string, scope: ParentNode = panel.element) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === text)!;
+    const second = panel.element.querySelectorAll(".vc-clip")[1]!;
+    btn("Watch").click();
+    btn("Train this", second).click();
+    btn("Start").click();
+    btn("Update all").click();
+    panel.element.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "w" }));
+    expect(actions).toEqual([
+      { type: "watchClip", clipId: "clip1" }, { type: "trainClip", clipId: "clip2" }, { type: "runWarmup" }, { type: "updateAll" },
+    ]);
+    expect(outside).not.toHaveBeenCalled();
+    panel.element.querySelector<HTMLButtonElement>(".vc-close")!.click();
+    expect(panel.isOpen()).toBe(false);
+  });
+
+  it("plays the intro once per open, not on re-renders, and hides at once", () => {
+    const el = panel.element;
+    expect(el.hidden).toBe(true);
+    panel.show();
+    expect(el.hidden).toBe(false);
+    expect(el.dataset.intro).toBe("");
+    panel.setState(FULL);
+    expect(el.dataset.intro).toBe("");
+    vi.advanceTimersByTime(INTRO_MS);
+    expect(el.dataset.intro).toBeUndefined();
+    panel.setState({ ...FULL, unreviewed: 1 });
+    expect(el.dataset.intro).toBeUndefined();
+    panel.hide();
+    expect(el.hidden).toBe(true);
+    expect(el.dataset.state).toBe("closed");
+    expect(panel.toggle()).toBe(true);
+    expect(el.dataset.intro).toBe("");
+    expect(panel.toggle()).toBe(false);
+    expect(el.hidden).toBe(true);
+    expect(el.dataset.intro).toBeUndefined();
+  });
+});

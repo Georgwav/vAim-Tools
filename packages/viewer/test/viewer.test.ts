@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClipTrack, MinimapTransform, RoundTrack } from "@vaim-coach/contracts";
-import { Playback, TrackIndex, errorText, fitTransform, fmtTime, keyAction, rayError, timelineTime, layout, worldToMap, buildScene } from "../src/index.js";
+import { Playback, TrackIndex, errorText, fitTransform, fmtTime, keyAction, rayError, timelineTime, layout, worldToMap, buildScene, metricReadout, timelineEvents, stageLayout, timelineLayout, drawTimelineBase, drawPlayhead, COLORS, type Ctx2D } from "../src/index.js";
 
 const track = (over: Partial<RoundTrack> = {}): RoundTrack => ({
   matchId: "m",
@@ -168,5 +168,54 @@ describe("keys + scene + layout", () => {
     const l = layout(1000, 600);
     expect(timelineTime(l, s, l.timeline.x + l.timeline.w / 2)).toBe(5000);
     expect(timelineTime(l, s, -50)).toBe(0);
+  });
+});
+
+describe("viewer window helpers", () => {
+  it("formats the dominant metric for the rail", () => {
+    expect(metricReadout("xhair_yaw_err", -12.4, 2.31)).toEqual({ label: "Crosshair yaw error", value: "12", unit: "°", z: "+2.3σ" });
+    expect(metricReadout("flick_err", 3.14, -0.5).value).toBe("3.1");
+    expect(metricReadout("t_first_shot", 412.4, 1)).toMatchObject({ value: "412", unit: "ms" });
+    expect(metricReadout("moving_shot_share", 0.642, 1)).toMatchObject({ value: "64", unit: "%", z: "+1.0σ" });
+  });
+
+  it("timeline markers keep only my events", () => {
+    const t = track({
+      events: [
+        { t: 1, kind: "shot", from: "me", to: null, bone: null },
+        { t: 2, kind: "shot", from: "en", to: null, bone: null },
+        { t: 3, kind: "damage", from: "en", to: "me", bone: "head" },
+      ],
+    });
+    expect(timelineEvents(t).map((e) => e.t)).toEqual([1, 3]);
+    expect(timelineEvents({ ...t, players: [] })).toHaveLength(3);
+  });
+
+  it("stage keeps a centred square; timeline layout seeks across its width", () => {
+    const s = stageLayout(1000, 600);
+    expect(s.map.size).toBe(600 - 68);
+    expect(s.map.x).toBe((1000 - s.map.size) / 2);
+    const ct = clipTrack("c", 0, 2000);
+    const scene = buildScene(ct, new TrackIndex(ct.track), 0, fitTransform(ct.track.samples), { coneHalfAngleDeg: 51.5 });
+    expect(scene.replayT).toBe(90_000);
+    const l = timelineLayout(400, 50);
+    expect(timelineTime(l, scene, l.timeline.x + l.timeline.w)).toBe(10_000);
+  });
+
+  it("timeline markers are paths, so only top-3 engagement ticks fill in coral", () => {
+    const rects: unknown[] = [];
+    const noop = () => {};
+    const ctx = {
+      fillStyle: "", strokeStyle: "", lineWidth: 1, globalAlpha: 1, font: "", textAlign: "left", textBaseline: "alphabetic",
+      save: noop, restore: noop, clearRect: noop, strokeRect: noop, beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop, arc: noop,
+      fill: noop, stroke: noop, fillText: noop, drawImage: noop, setLineDash: noop, rect: noop, clip: noop,
+      fillRect(this: { fillStyle: unknown }) { rects.push(this.fillStyle); },
+    } as unknown as Ctx2D;
+    const ct = clipTrack("c", 0, 2000);
+    const scene = buildScene(ct, new TrackIndex(ct.track), 0, fitTransform(ct.track.samples), { coneHalfAngleDeg: 51.5 });
+    const l = timelineLayout(400, 50);
+    drawTimelineBase(ctx, scene, l, [{ t: 100, kind: "kill", from: "me", to: "en", bone: "head" }, { t: 50, kind: "shot", from: "me", to: null, bone: null }]);
+    drawPlayhead(ctx, scene, l);
+    expect(rects.filter((r) => r === COLORS.top)).toHaveLength(1);
   });
 });

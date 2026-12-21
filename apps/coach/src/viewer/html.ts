@@ -11,6 +11,8 @@ export function viewerHtml(bundleJs: string, title = "Coach · Clip viewer"): st
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${VIEWER_CSP}">
-<title>${esc(title)}</title></head>
+<meta name="color-scheme" content="dark">
+<title>${esc(title)}</title>
+<style>html,body{margin:0;height:100%;background:#0f1923;overflow:hidden}</style></head>
 <body><script>${js}</script></body></html>`;
 }

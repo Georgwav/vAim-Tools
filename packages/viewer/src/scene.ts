@@ -1,4 +1,4 @@
-import type { ClipTrack, MinimapTransform, TrackEvent } from "@vaim-coach/contracts";
+import { METRIC_UNITS, type ClipTrack, type MetricName, type MinimapTransform, type TrackEvent } from "@vaim-coach/contracts";
 import type { TrackIndex} from "./interp.js";
 import { rayError } from "./interp.js";
 import { add, dist, viewDir, worldToMap, type MapPoint } from "./minimap.js";
@@ -42,6 +42,8 @@ export interface Scene {
   timeline: { durationMs: number; playhead: number; loop: { fromT: number; toT: number }; ticks: SceneTick[] };
   /** "R7 1:23 · replay 12:34.5" */
   stamp: string;
+  /** VALORANT replay time at t, ms (for jumping in the game's own replay viewer). */
+  replayT: number;
   line: string;
 }
 
@@ -132,6 +134,7 @@ export function buildScene(ct: ClipTrack, index: TrackIndex, t: number, map: Min
       ticks: track.ticks.map((k) => ({ t: k.t, endT: k.endT, top: k.top, current: k.clipId === clip.id, clipId: k.clipId })),
     },
     stamp: `R${clip.round + 1} ${fmtTime(t)} · replay ${fmtTime(t + offset, 1)}`,
+    replayT: t + offset,
     line: clip.line,
   };
 }
@@ -141,4 +144,41 @@ export function errorText(yawErr: number, pitchErr: number): string {
   const h = `${Math.abs(yawErr).toFixed(0)}° ${yawErr > 0 ? "left" : "right"}`;
   const v = `${Math.abs(pitchErr).toFixed(0)}° ${pitchErr > 0 ? "low" : "high"}`;
   return `${h} · ${v}`;
+}
+
+/** My shots, damage dealt/taken and kills, for the timeline markers (everything when "me" is unknown). */
+export function timelineEvents(track: ClipTrack["track"]): TrackEvent[] {
+  const me = track.players.find((p) => p.isMe)?.guid;
+  return me ? track.events.filter((e) => e.from === me || e.to === me) : [...track.events];
+}
+
+const METRIC_LABELS: Record<MetricName, string> = {
+  xhair_yaw_err: "Crosshair yaw error",
+  xhair_pitch_err: "Crosshair pitch error",
+  flick_err: "Flick error",
+  overshoot: "Overshoot",
+  t_first_shot: "Time to first shot",
+  t_first_dmg: "Time to damage",
+  moving_shot_share: "Moving shots",
+  off_head_share: "Off head level",
+  settle_ms: "Settle time",
+};
+
+export interface MetricReadout {
+  label: string;
+  /** Big number, already formatted ("12.4", "412", "64"). */
+  value: string;
+  /** "°", "ms", "%". */
+  unit: string;
+  /** "+2.1σ" vs the player's baseline. */
+  z: string;
+}
+
+/** Rail readout for a clip's dominant metric (deterministic, template only). */
+export function metricReadout(metric: MetricName, value: number, z: number): MetricReadout {
+  const unit = METRIC_UNITS[metric];
+  const v = Math.abs(value);
+  const text = unit === "deg" ? v.toFixed(v < 10 ? 1 : 0) : unit === "ms" ? Math.round(v).toString() : Math.round(v * 100).toString();
+  const sign = z >= 0 ? "+" : "−";
+  return { label: METRIC_LABELS[metric], value: text, unit: unit === "deg" ? "°" : unit === "ms" ? "ms" : "%", z: `${sign}${Math.abs(z).toFixed(1)}σ` };
 }

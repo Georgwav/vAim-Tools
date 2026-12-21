@@ -145,6 +145,9 @@ importers:
       '@vaim-coach/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@vaim-coach/ui-theme':
+        specifier: workspace:*
+        version: link:../ui-theme
     devDependencies:
       '@types/three':
         specifier: 0.187.0

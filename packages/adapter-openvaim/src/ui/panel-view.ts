@@ -1,5 +1,6 @@
 // The Coach panel: last replay summary, up to 3 clip cards (Watch / Train this), warmup, health dot, update status.
 // Pure DOM from the PanelState contract; never uses innerHTML for data. Knows nothing about openVaim.
+// Motion: the intro (panel wipe + staggered parts) plays once per open; re-renders from setState stay still.
 import type { PanelState } from "@vaim-coach/contracts";
 import { ensureStyles } from "./styles.js";
 
@@ -24,11 +25,22 @@ export const EMPTY_STATE: PanelState = {
   update: { coach: "current", openVaim: "unknown", parser: "current" },
 };
 
+/** How long the open intro may run before the panel drops its animations (longest delay + duration, with margin). */
+export const INTRO_MS = 1200;
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
   if (e instanceof HTMLButtonElement) e.type = "button";
+  return e;
+}
+
+/** A part of the intro: kit motion class, keyframe and stagger index. */
+function part<T extends HTMLElement>(e: T, i: number, keyframe?: string): T {
+  e.classList.add("vc-anim");
+  e.style.setProperty("--vc-i", String(i));
+  if (keyframe) e.style.setProperty("--vc-a", keyframe);
   return e;
 }
 
@@ -86,9 +98,15 @@ export function sparkline(doc: Document, c: CarryOver): SVGSVGElement {
 
 const canUpdate = (u: PanelState["update"]) => u.openVaim === "available" || u.coach === "available" || u.parser === "available";
 
+const HEALTH_TITLE: Record<PanelState["health"], string> = {
+  ok: "All Coach features work", degraded: "Some Coach features are off", down: "Coach is not connected",
+};
+const HEALTH_SHORT: Record<PanelState["health"], string> = { ok: "Online", degraded: "Partial", down: "Offline" };
+const OUTCOME: Record<PanelState["clips"][number]["outcome"], string> = { won: "Won", lost: "Lost", traded: "Traded", disengaged: "Disengaged" };
+
 export function createPanel(host: HTMLElement, onAction: (action: PanelAction) => void): PanelView {
   ensureStyles(host.ownerDocument);
-  const root = el("section", "vc-panel");
+  const root = el("section", "vc-root vc-panel vc-brackets vc-scroll");
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-label", "Coach");
   root.hidden = true;
@@ -96,70 +114,136 @@ export function createPanel(host: HTMLElement, onAction: (action: PanelAction) =
   for (const type of ["keydown", "keyup", "keypress", "pointerdown"]) root.addEventListener(type, (e) => e.stopPropagation());
   host.appendChild(root);
   let state: PanelState = EMPTY_STATE;
+  let introTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const button = (label: string, action: PanelAction, primary = false) => {
-    const b = el("button", primary ? "vc-primary" : undefined, label);
+  const button = (label: string, action: PanelAction, kind: "primary" | "ghost", extra = "") => {
+    const b = el("button", `vc-btn vc-btn-${kind}${extra ? ` ${extra}` : ""}`, label);
     b.addEventListener("click", (e) => { e.stopPropagation(); try { onAction(action); } catch { /* never into the game */ } });
     return b;
   };
 
-  function render(): void {
-    const header = el("header");
-    const dot = el("span", "vc-dot");
-    dot.dataset.health = state.health;
-    dot.title = state.health === "ok" ? "All Coach features work" : state.health === "degraded" ? "Some Coach features are off" : "Coach is not connected";
-    const close = el("button", "vc-close", "×");
+  function header(): HTMLElement {
+    const head = part(el("header", "vc-ph"), 0, "vc-from-right");
+    const top = el("div", "vc-ph-top");
+    const close = el("button", "vc-icon-btn vc-close", "×");
     close.setAttribute("aria-label", "Close");
     close.addEventListener("click", (e) => { e.stopPropagation(); hide(); });
-    header.append(dot, el("h2", undefined, "Coach"), close);
+    top.append(el("span", "vc-label vc-label-gold", "Coach"), el("span", "vc-ph-sep"), el("span", "vc-label", "Last match"), close);
 
-    const body: HTMLElement[] = [header];
     const r = state.lastReplay;
-    body.push(el("p", "vc-summary", r
-      ? [r.map, r.score, r.status].filter(Boolean).join(" · ")
-      : "No replay analysed yet. Play a VALORANT match and Coach picks it up."));
-    if (state.clips.length) {
-      body.push(el("h3", undefined, state.unreviewed ? `Review these (${state.unreviewed} new)` : "Review these"));
-      for (const clip of state.clips.slice(0, 3)) {
-        const card = el("div", "vc-clip");
-        card.dataset.clip = clip.id;
-        const row = el("div", "vc-row");
-        row.append(button("Watch", { type: "watchClip", clipId: clip.id }, true), button("Train this", { type: "trainClip", clipId: clip.id }));
-        card.append(el("p", undefined, clip.line), row);
-        body.push(card);
-      }
+    const title = el("div", "vc-ph-title");
+    const h2 = el("h2", "vc-title", r ? (r.map ?? "Unknown map") : "No match yet");
+    title.append(h2);
+    if (r?.score) title.append(el("span", "vc-num vc-ph-score", r.score));
+    const sub = el("p", "vc-ph-sub", r ? r.status : "Play a VALORANT match and Coach picks it up.");
+    head.append(top, part(el("i", "vc-ph-bar"), 1, "vc-grow-x"), title, sub);
+    return head;
+  }
+
+  function status(): HTMLElement {
+    const strip = part(el("div", "vc-pstatus"), 1);
+    const dot = el("span", "vc-dot");
+    dot.dataset.health = state.health;
+    dot.title = HEALTH_TITLE[state.health];
+    const text = el("span", "vc-pstatus-text", HEALTH_SHORT[state.health]);
+    text.title = dot.title;
+    strip.append(dot, text);
+    if (state.unreviewed > 0) strip.append(el("span", "vc-chip vc-chip-coral", `${state.unreviewed} new`));
+    else if (state.clips.length) strip.append(el("span", "vc-chip", "Reviewed"));
+    return strip;
+  }
+
+  function clipCard(clip: PanelState["clips"][number], n: number): HTMLElement {
+    const card = part(el("article", "vc-card vc-clip"), 2 + n, "vc-from-right");
+    card.dataset.clip = clip.id;
+    card.dataset.outcome = clip.outcome;
+    const num = part(el("span", "vc-clip-num", String(n + 1).padStart(2, "0")), 3 + n, "vc-flash");
+    num.setAttribute("aria-hidden", "true");
+    const meta = el("div", "vc-clip-meta");
+    const what = [clip.weapon, clip.enemy_agent && `vs ${clip.enemy_agent}`].filter(Boolean).join(" · ");
+    meta.append(el("span", "vc-label", what || `Round ${clip.round} · ${clip.t_round}`), el("span", `vc-chip vc-clip-out`, OUTCOME[clip.outcome]));
+    const row = el("div", "vc-row");
+    row.append(button("Watch", { type: "watchClip", clipId: clip.id }, "primary"), button("Train this", { type: "trainClip", clipId: clip.id }, "ghost"));
+    const body = el("div", "vc-clip-body");
+    body.append(meta, el("p", "vc-clip-line", clip.line), row);
+    card.append(num, body);
+    return card;
+  }
+
+  function warmup(i: number): HTMLElement {
+    const block = part(el("div", "vc-card vc-warm"), i, "vc-from-right");
+    const text = el("div", "vc-warm-text");
+    text.append(el("span", "vc-label", "Warmup"), el("strong", "vc-warm-title", "In-game gap warmup"));
+    const stripes = el("i", "vc-stripes vc-warm-stripes");
+    block.append(stripes, text, button("Start", { type: "runWarmup" }, "ghost"));
+    return block;
+  }
+
+  function footer(i: number): HTMLElement {
+    const foot = part(el("footer", "vc-foot"), i, "vc-fade");
+    const line = updateLine(state.update);
+    const text = el("span", "vc-foot-text", line ?? "Everything is up to date");
+    foot.dataset.update = line ? "pending" : "current";
+    foot.append(el("i", "vc-foot-mark"), text);
+    if (canUpdate(state.update)) foot.append(button("Update all", { type: "updateAll" }, "primary"));
+    return foot;
+  }
+
+  function carryCard(c: CarryOver, i: number): HTMLElement {
+    const card = part(el("div", "vc-card vc-carry"), i, "vc-from-right");
+    card.dataset.metric = c.metric;
+    card.dataset.trend = c.trend;
+    card.append(el("p", "vc-carry-line", c.line), sparkline(host.ownerDocument, c));
+    return card;
+  }
+
+  function render(): void {
+    const body: HTMLElement[] = [header(), status()];
+    const clips = state.clips.slice(0, 3);
+    if (clips.length) {
+      body.push(part(el("h3", "vc-label vc-psec", "Review these"), 2, "vc-fade"));
+      clips.forEach((c, n) => body.push(clipCard(c, n)));
     }
+    let i = 2 + clips.length + 1;
     const carry = state.carryOver ?? [];
     if (carry.length) {
-      body.push(el("h3", undefined, "Training → matches"));
-      for (const c of carry) {
-        const card = el("div", "vc-carry");
-        card.dataset.metric = c.metric;
-        card.dataset.trend = c.trend;
-        card.append(el("p", undefined, c.line), sparkline(host.ownerDocument, c));
-        body.push(card);
-      }
+      body.push(part(el("h3", "vc-label vc-psec", "Training → matches"), i, "vc-fade"));
+      carry.forEach((c) => body.push(carryCard(c, ++i)));
     }
-    body.push(el("h3", undefined, "Warmup"));
-    const warm = el("div", "vc-row");
-    warm.append(button("In-game gap warmup", { type: "runWarmup" }));
-    body.push(warm);
-    const foot = el("div", "vc-foot");
-    foot.append(el("span", undefined, updateLine(state.update) ?? "Everything is up to date"));
-    if (canUpdate(state.update)) foot.append(button("Update all", { type: "updateAll" }, true));
-    body.push(foot);
+    body.push(warmup(++i), footer(++i));
     root.replaceChildren(...body);
   }
 
-  function show(): void { root.hidden = false; }
-  function hide(): void { root.hidden = true; }
+  function endIntro(): void {
+    if (introTimer !== null) clearTimeout(introTimer);
+    introTimer = null;
+    delete root.dataset.intro;
+  }
+
+  function show(): void {
+    if (!root.hidden) return;
+    root.hidden = false;
+    root.dataset.state = "open";
+    // Restart the one-shot intro: drop the attribute, force a style flush, set it again.
+    delete root.dataset.intro;
+    void root.offsetWidth;
+    root.dataset.intro = "";
+    if (introTimer !== null) clearTimeout(introTimer);
+    introTimer = setTimeout(endIntro, INTRO_MS);
+  }
+  function hide(): void {
+    endIntro();
+    root.hidden = true;
+    root.dataset.state = "closed";
+  }
   render();
+  root.dataset.state = "closed";
   return {
     element: root,
     setState(next) { state = next; render(); },
     show, hide,
-    toggle() { root.hidden = !root.hidden; return !root.hidden; },
+    toggle() { if (root.hidden) show(); else hide(); return !root.hidden; },
     isOpen: () => !root.hidden,
-    destroy() { root.remove(); },
+    destroy() { endIntro(); root.remove(); },
   };
 }

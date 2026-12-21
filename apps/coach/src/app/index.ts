@@ -162,6 +162,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     services,
     viewer,
     log,
+    ui: () => config.ui,
     onLook: (l) => {
       look = l;
       return saveLook(paths, l);

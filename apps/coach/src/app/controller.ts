@@ -11,7 +11,7 @@
  *   roundResults  → trainer_rounds
  * Nothing is pushed into the page while the pointer is locked in a round (rule 6); it is sent on unlock.
  */
-import type { Clip, ClipSummary, DrillTemplate, GameLook, PageToCoach, PanelState } from "@vaim-coach/contracts";
+import type { Clip, ClipSummary, CoachConfig, DrillTemplate, GameLook, PageToCoach, PanelState } from "@vaim-coach/contracts";
 import { drillForClip, mapIdOf, mapNameOf, paramsFor } from "@vaim-coach/drills";
 import type { CoachData } from "../api/index.js";
 import { buildCarryOver } from "../db/carry-over.js";
@@ -39,6 +39,8 @@ export interface ControllerOptions {
   onLook?: (look: GameLook) => Promise<void>;
   /** Panel refresh while attached (picks up MCP reviews and background analyses). */
   refreshMs?: number;
+  /** Skin and motion settings from config (default: skin on, full motion). */
+  ui?: () => CoachConfig["ui"];
 }
 
 export const TRAIN_PLAYLIST = "Train this";
@@ -56,6 +58,8 @@ function summary(c: Clip): ClipSummary {
 
 export class CoachController {
   private locked = false;
+  /** Skin setting last sent to the current page ("" = none yet; reset on every page load). */
+  private skinSent = "";
   private dirty = false;
   private attachedOnce = false;
   private timer: NodeJS.Timeout | null = null;
@@ -77,6 +81,16 @@ export class CoachController {
     if (this.timer) clearInterval(this.timer);
   }
 
+  /** Sends the skin setting to the page when it changed (or the page reloaded). Never fails the caller. */
+  async sendSkin(): Promise<void> {
+    const ui = this.o.ui?.() ?? { skin: true, motion: "full" as const };
+    const key = `${ui.skin}:${ui.motion}`;
+    if (key === this.skinSent) return;
+    this.skinSent = key;
+    await this.o.channel.post({ type: "setSkin", enabled: ui.skin, motion: ui.motion })
+      .catch((e: unknown) => { this.skinSent = ""; this.o.log.warn("skin not sent", { error: String(e) }); });
+  }
+
   /** Settles when every page message received so far is handled (tests). */
   idle(): Promise<void> {
     return this.busy;
@@ -87,8 +101,10 @@ export class CoachController {
     switch (m.type) {
       case "hello":
         log.info("adapter hello", { adapter: m.adapterVersion, openVaim: m.openVaimVersion });
+        this.skinSent = "";
         return;
       case "features":
+        if (m.features.skin?.ok) await this.sendSkin();
         if (!this.attachedOnce) {
           this.attachedOnce = true;
           await data.inbox.process().catch((e: unknown) => log.error("inbox pass failed", { error: String(e) }));

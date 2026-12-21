@@ -5,6 +5,7 @@
 import type { Hook } from "./types.js";
 import { guard, ok, fail } from "./types.js";
 import { watchPage } from "./page-watch.js";
+import { inRound } from "./page.js";
 
 export const TOP_RIGHT = ".hall-topnav > .hall-topnav-right";
 const BUTTON_CLASS = "vc-coach-btn";
@@ -13,22 +14,51 @@ let count = 0;
 let onClick: (() => void) | null = null;
 let watching = false;
 
+const SVG = "http://www.w3.org/2000/svg";
+
 function render(button: HTMLButtonElement): void {
   const b = button.querySelector<HTMLElement>(".vc-badge");
-  if (b) { b.textContent = count > 9 ? "9+" : String(count); b.hidden = count <= 0; }
+  if (b) {
+    const prev = Number(b.dataset.count ?? 0);
+    b.textContent = count > 9 ? "9+" : String(count);
+    b.dataset.count = String(count);
+    b.hidden = count <= 0;
+    // Pop when the count goes up, never during a round (CSS drops it for reduced motion).
+    if (count > prev && !inRound()) {
+      b.classList.remove("is-pop");
+      void b.offsetWidth;
+      b.classList.add("is-pop");
+    }
+  }
   button.title = count > 0 ? `Coach: ${count} clip${count === 1 ? "" : "s"} to review` : "Coach";
   button.setAttribute("aria-label", button.title);
+}
+
+/** Crosshair-in-diamond mark, sized like the bar's own icons. */
+function icon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("class", "vc-coach-ico");
+  svg.setAttribute("aria-hidden", "true");
+  const shape = document.createElementNS(SVG, "path");
+  shape.setAttribute("d", "M8 1.5 14.5 8 8 14.5 1.5 8Z M8 4.5v2.2M8 9.3v2.2M4.5 8h2.2M9.3 8h2.2");
+  shape.setAttribute("fill", "none");
+  shape.setAttribute("stroke", "currentColor");
+  shape.setAttribute("stroke-width", "1.5");
+  svg.append(shape);
+  return svg;
 }
 
 function build(): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = `es-bar-btn ${BUTTON_CLASS}`; // borrow the bar's look; our own CSS adds the badge
+  button.className = `es-bar-btn ${BUTTON_CLASS}`; // borrow the bar's look; our own CSS adds the mark, sweep and badge
   const label = document.createElement("span");
   label.textContent = "Coach";
   const dot = document.createElement("b");
   dot.className = "vc-badge";
-  button.append(label, dot);
+  dot.dataset.count = String(count); // a re-mount after the game re-renders its nav does not pop
+  button.append(icon(), label, dot);
   button.addEventListener("click", (event) => { event.stopPropagation(); try { onClick?.(); } catch { /* never into the game */ } });
   render(button);
   return button;
