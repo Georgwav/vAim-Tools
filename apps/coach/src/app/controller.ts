@@ -3,6 +3,8 @@
  *   features      → apply queued MCP writes (inbox), refresh the panel
  *   panelOpened   → panel state (last replay, top 3 clips, health, update status)
  *   watchClip     → viewer window (3D player) at that clip
+ *   replaysOpened → matchList (also sent on attach and after every analysis)
+ *   watchMatch    → 3D player for that match, at its first mistake or round 1
  *   gameLook      → crosshair and display settings for the 3D player
  *   trainClip     → `AI · ` drill that replays that fight (else one for the clip's weakness) in an
  *                   `AI · Train this` playlist, started
@@ -15,6 +17,7 @@ import type { Clip, ClipSummary, CoachConfig, DrillTemplate, GameLook, PageToCoa
 import { drillForClip, mapIdOf, mapNameOf, paramsFor } from "@vaim-coach/drills";
 import type { CoachData } from "../api/index.js";
 import { buildCarryOver } from "../db/carry-over.js";
+import { matchList, type MatchListLookups } from "../db/match-list.js";
 import type { Logger } from "../api/log.js";
 import { NotFoundError, type TrainResult } from "../api/ops.js";
 import type { CoachServices } from "../api/services.js";
@@ -41,6 +44,8 @@ export interface ControllerOptions {
   refreshMs?: number;
   /** Skin and motion settings from config (default: skin on, full motion). */
   ui?: () => CoachConfig["ui"];
+  /** Map names/tiles and agent names for the Replays home (valorant-api caches). */
+  matches?: MatchListLookups;
 }
 
 export const TRAIN_PLAYLIST = "Train this";
@@ -61,6 +66,7 @@ export class CoachController {
   /** Skin setting last sent to the current page ("" = none yet; reset on every page load). */
   private skinSent = "";
   private dirty = false;
+  private matchesDirty = false;
   private attachedOnce = false;
   private timer: NodeJS.Timeout | null = null;
   private off: (() => void) | null = null;
@@ -109,13 +115,22 @@ export class CoachController {
           this.attachedOnce = true;
           await data.inbox.process().catch((e: unknown) => log.error("inbox pass failed", { error: String(e) }));
         }
-        return this.refreshPanel();
+        await this.refreshPanel();
+        return this.refreshMatches();
+      case "replaysOpened":
+        return this.refreshMatches();
+      case "watchMatch":
+        await this.o.viewer.watchMatch(m.matchId, m.over).catch((e: unknown) =>
+          log.warn("watch match failed", { matchId: m.matchId, error: String(e).slice(0, 500) }),
+        );
+        return;
       case "panelOpened":
         return this.refreshPanel();
       case "pointerLock":
         this.locked = m.locked;
         if (m.locked) this.o.viewer.close(); // nothing runs during a round
         if (!m.locked && this.dirty) await this.refreshPanel();
+        if (!m.locked && this.matchesDirty) await this.refreshMatches();
         return;
       case "watchClip":
         await this.o.viewer.watch(m.clipId, m.over);
@@ -232,6 +247,29 @@ export class CoachController {
       },
       carryOver,
     };
+  }
+
+  /** Panel and Replays home: after an analysis (done or failed) and after a review. */
+  async refreshAll(): Promise<void> {
+    await this.refreshPanel();
+    await this.refreshMatches();
+  }
+
+  /** Pushes the Replays home list. Deferred while the pointer is locked; never throws. */
+  async refreshMatches(): Promise<void> {
+    if (!this.o.channel.attached()) return;
+    if (this.o.channel.features()["replaysHome"]?.ok === false) return; // the page has no Replays home
+    if (this.locked) {
+      this.matchesDirty = true;
+      return;
+    }
+    this.matchesDirty = false;
+    try {
+      const matches = await matchList(this.o.data.db, { ...this.o.matches, warn: (msg, d) => this.o.log.warn(msg, d) });
+      await this.o.channel.post({ type: "matchList", matches });
+    } catch (e) {
+      this.o.log.warn("match list refresh failed", { error: String(e).slice(0, 500) });
+    }
   }
 
   /** Pushes the panel state (and badge). Deferred while the pointer is locked. */
