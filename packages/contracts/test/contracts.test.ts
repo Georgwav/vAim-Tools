@@ -103,6 +103,14 @@ describe("bridge", () => {
     expect(CoachToPage.safeParse({ v: 2, id: "x", type: "reprobe" }).success).toBe(false);
     expect(CoachToPage.safeParse({ v: 1, id: "x", type: "writeDrill", drill: drill("Mine") }).success).toBe(false);
   });
+  it("connectResult answers one connectAi with an AiConnectResult", () => {
+    const result = { target: "chatgpt", ok: true, message: "ChatGPT connected.", clients: [{ client: "codex", status: "added" }] };
+    const m = { v: 1, id: "c1", type: "connectResult", requestId: "p-42", result };
+    expect(CoachToPage.parse(JSON.parse(JSON.stringify(m)))).toEqual(m);
+    expect(CoachToPage.safeParse({ ...m, requestId: "" }).success).toBe(false);
+    expect(CoachToPage.safeParse({ ...m, result: { ...result, message: "x".repeat(401) } }).success).toBe(false);
+    expect(CoachToPage.safeParse({ ...m, result: { ...result, target: "gemini" } }).success).toBe(false);
+  });
 });
 
 describe("replays home", () => {

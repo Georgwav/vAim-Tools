@@ -4,7 +4,7 @@ import { GameLook } from "./look.js";
 import { MetricName } from "./metrics.js";
 import { ClipSummary } from "./replay.js";
 import { DrillRef, DrillTemplate, Playlist, RoundResult, AiDrill, AiPlaylist, WarmupFocus, AimRound } from "./trainer.js";
-import { AiConnectState, AiConnectTarget } from "./connect.js";
+import { AiConnectResult, AiConnectState, AiConnectTarget } from "./connect.js";
 
 /**
  * Messages between the in-page adapter and Coach over CDP (ARCHITECTURE §4).
@@ -135,7 +135,7 @@ export const PageToCoach = z.discriminatedUnion("type", [
   env("aimRound", { round: AimRound }),
   /** The Settings "AI coach" section was shown: Coach answers with connectState. */
   env("settingsOpened", {}),
-  /** "Connect" pressed for Claude or ChatGPT; Coach answers with an ack whose result is AiConnectResult. */
+  /** "Connect" pressed for Claude or ChatGPT; Coach answers with connectResult (same requestId), then a fresh connectState. */
   env("connectAi", { target: AiConnectTarget }),
   env("drills", { drills: z.array(DrillRef) }),
   env("playlists", { playlists: z.array(Playlist) }),
@@ -173,5 +173,7 @@ export const CoachToPage = z.discriminatedUnion("type", [
   env("setSkin", { enabled: z.boolean(), motion: UiMotion }),
   /** State for the Settings "AI coach" section. */
   env("connectState", { state: AiConnectState }),
+  /** Coach's answer to one connectAi: `requestId` is that message's id; `result.message` is shown as is. */
+  env("connectResult", { requestId: Id, result: AiConnectResult }),
 ]);
 export type CoachToPage = z.infer<typeof CoachToPage>;
