@@ -153,7 +153,7 @@ export class Hud {
   /** VALORANT info plate: navy, chamfered corners, a coloured side strip and a hairline under it. */
   private label(text: string, x: number, y: number, size: number, accent: string): void {
     const { c } = this;
-    c.font = `700 ${size}px Bahnschrift, "Segoe UI", sans-serif`;
+    c.font = `600 ${size}px "Barlow Semi Condensed", Bahnschrift, "Segoe UI", sans-serif`;
     c.letterSpacing = `${(size * 0.08).toFixed(1)}px`;
     c.textAlign = "center";
     c.textBaseline = "middle";

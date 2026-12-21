@@ -4,6 +4,8 @@
  * J/K previous/next mistake, Space play, 1-3 speed, ←/→ 1 s (Shift: 5 s), Esc closes.
  */
 import { z } from "@vaim-coach/contracts";
+import { TOKENS_CSS } from "@vaim-coach/ui-theme";
+import { ensureFonts } from "@vaim-coach/ui-theme/fonts";
 import { keyAction } from "../keys.js";
 import { Hud } from "./hud.js";
 import { Motion } from "./motion.js";
@@ -20,12 +22,11 @@ const FREEZE_MS = 1500;
  * runs during playback, all off with prefers-reduced-motion.
  */
 const CSS = `
-:root{--vc-navy:#0f1923;--vc-ink:#0b0f14;--vc-coral:#ff4655;--vc-coral-d:#d93847;--vc-red2:#ff6b77;--vc-plate:rgba(15,25,35,.9);--vc-paper:#ece8e1;--vc-paper-dim:rgba(236,232,225,.62);--vc-gold:#c8aa6e;--vc-teal:#3dd5b0;--vc-line:rgba(236,232,225,.12);--vc-line-2:rgba(236,232,225,.24);
---vc-font:Bahnschrift,"DIN Next LT Pro","Segoe UI",system-ui,sans-serif;--vc-cond:"Bahnschrift Condensed","Bahnschrift SemiCondensed",Bahnschrift,"Arial Narrow","Segoe UI",sans-serif;--vc-ease:cubic-bezier(.16,1,.3,1)}
-html,body{margin:0;height:100%;background:var(--vc-navy);color:var(--vc-paper);font:15px/1.2 var(--vc-font);overflow:hidden;-webkit-font-smoothing:antialiased}
+:root{--vc-red2:#ff6b77;--vc-plate:rgba(15,25,35,.9)}
+html,body{margin:0;height:100%;background:var(--vc-navy);color:var(--vc-paper);font:500 15px/1.2 var(--vc-font);overflow:hidden;-webkit-font-smoothing:antialiased}
 #stage{position:fixed;inset:0}
 #stage canvas{position:absolute;display:block}
-.caps{font-weight:600;letter-spacing:.2em;text-transform:uppercase}
+.caps{font-family:var(--vc-font-cond);font-weight:600;letter-spacing:.2em;text-transform:uppercase}
 #msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;gap:14px;font-size:15px;color:var(--vc-paper);pointer-events:none}
 #msg::before,.mark{content:"";display:inline-block;width:9px;height:9px;background:var(--vc-coral);transform:rotate(45deg)}
 #top{position:fixed;top:20px;left:24px;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--vc-paper);pointer-events:none}
@@ -45,7 +46,7 @@ box-shadow:inset 0 0 0 1px var(--vc-line);clip-path:polygon(0 0,100% 0,100% calc
 #card small span{color:var(--vc-coral);font-weight:700}
 #card small i{width:1px;height:11px;background:var(--vc-gold)}
 #card small em{font-style:normal;color:var(--vc-gold)}
-#card b{display:block;margin-top:5px;font:700 31px/1.05 var(--vc-cond);letter-spacing:.02em;text-transform:uppercase}
+#card b{display:block;margin-top:5px;font:900 40px/1 var(--vc-display);letter-spacing:.01em;text-transform:uppercase}
 
 .row{display:flex;gap:8px;align-items:center}
 .row.side{flex:1 1 0;min-width:max-content}
@@ -54,7 +55,7 @@ box-shadow:inset 0 0 0 1px var(--vc-line);clip-path:polygon(0 0,100% 0,100% calc
 .bar::before,.bar::after{content:"";position:absolute;top:-1px;width:28px;height:1px;background:var(--vc-gold)}
 .bar::before{left:0}.bar::after{right:0}
 button{font:inherit;color:inherit;cursor:pointer;border:0}
-.row button{position:relative;flex:none;height:38px;padding:0 18px;overflow:hidden;color:var(--vc-paper);font-size:14px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;
+.row button{position:relative;flex:none;height:38px;padding:0 18px;overflow:hidden;color:var(--vc-paper);font-family:var(--vc-font-cond);font-size:14px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;
 background:linear-gradient(-45deg,transparent 0 5.9px,var(--vc-line-2) 5.9px 6.9px,transparent 6.9px),rgba(15,25,35,.7);box-shadow:inset 0 0 0 1px var(--vc-line-2);
 clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%)}
 .row button::before{content:"";position:absolute;inset:0;background:rgba(236,232,225,.13);transform:scaleX(0);transform-origin:0 50%;transition:transform .22s var(--vc-ease)}
@@ -74,7 +75,7 @@ clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%)
 #speeds button[aria-pressed=true]{background:var(--vc-paper)}
 #where{display:flex;align-items:baseline;gap:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #where span{font-size:12px;color:var(--vc-paper-dim)}
-#where b{font:700 26px/1 var(--vc-cond);letter-spacing:.04em;min-width:56px}
+#where b{font:700 32px/1 var(--vc-display);letter-spacing:.03em;min-width:56px}
 .head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
 #note{position:relative;max-width:440px;margin-bottom:6px;padding:10px 16px 10px 18px;font-size:14px;letter-spacing:.03em;line-height:1.3;background:rgba(15,25,35,.92);box-shadow:inset 0 0 0 1px var(--vc-line);clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
 #note::before{content:"";position:absolute;left:0;top:10px;bottom:0;width:3px;background:var(--vc-gold)}
@@ -93,7 +94,7 @@ background:repeating-linear-gradient(90deg,var(--vc-line) 0 1px,transparent 1px 
 #line .r{position:absolute;top:22px;height:8px;box-sizing:border-box;border-right:3px solid transparent;background:rgba(236,232,225,.15) padding-box;transform-origin:0 50%}
 #line .r:hover{background-color:rgba(236,232,225,.26)}
 #line .r.now{background-color:rgba(236,232,225,.34)}
-#line .n{position:absolute;top:2px;font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--vc-paper-dim);transform:translateX(-50%);white-space:nowrap;pointer-events:none}
+#line .n{position:absolute;top:2px;font-family:var(--vc-font-cond);font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--vc-paper-dim);transform:translateX(-50%);white-space:nowrap;pointer-events:none}
 #line .n.now{color:var(--vc-paper)}
 #line .fight{position:absolute;top:24px;height:4px;background:rgba(236,232,225,.55);min-width:3px;pointer-events:none}
 #line .bad{position:absolute;top:13px;width:14px;height:22px;margin-left:-7px;padding:0;background:var(--vc-coral);z-index:1;clip-path:polygon(0 0,100% 0,100% 58%,50% 100%,0 58%);transition:transform .15s var(--vc-ease)}
@@ -155,7 +156,8 @@ async function run(): Promise<void> {
   const msg = el("div", { id: "msg", className: "caps", textContent: "Loading match" });
   const ui = el("div", { id: "ui" });
   const top = el("div", { id: "top", className: "caps" }, el("i", { className: "mark" }), el("b", { textContent: "Coach" }), el("i"), el("span", { textContent: "Match replay" }));
-  document.head.append(el("style", { textContent: CSS }));
+  ensureFonts();
+  document.head.append(el("style", { textContent: TOKENS_CSS + CSS }));
   document.body.append(area, msg, top, ui);
   const warn = (m: string) => void post("log", m).catch(() => {});
 
