@@ -8,16 +8,18 @@ import { HOOKS } from "./hooks/index.js";
 import { probeAll } from "./features.js";
 import { isLocked, onRoundChange, onUnlock, watchPage } from "./hooks/page-watch.js";
 import { inRound, isStudioPage, screenRect } from "./hooks/page.js";
-import { mountLobbyButton, setBadge } from "./hooks/lobby-button.js";
+import { ensureButton, mountLobbyButton, setBadge } from "./hooks/lobby-button.js";
 import { panelHost, watchPanelVisibility } from "./hooks/panel.js";
 import { listResults, onRound } from "./hooks/round-history.js";
 import { listPlaylists, writePlaylist, deletePlaylist, resumeStart, startPlaylist } from "./hooks/playlists.js";
 import { listDrills, writeDrill, deleteDrill } from "./hooks/drills.js";
 import { readLook } from "./hooks/game-look.js";
 import { triggerUpdate, updaterInfo } from "./hooks/updater.js";
-import { applySkin } from "./hooks/skin.js";
+import { applySkin, dropSkin } from "./hooks/skin.js";
 import { mountCollectionOverview } from "./hooks/collection-overview.js";
 import { mountBackNav } from "./hooks/back-nav.js";
+import { nativeUi, watchNative } from "./hooks/native.js";
+import { dropTheme } from "./theme.js";
 import { mountReplaysEntry, replaysArt, replaysStage, setReplaysActive, setReplaysSummary } from "./hooks/replays-home.js";
 import { ensureStyles } from "./ui/styles.js";
 import { createPanel, type PanelAction, type PanelView } from "./ui/panel-view.js";
@@ -221,8 +223,12 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     });
     mountReplaysEntry({ open: openReplays, leave: () => replays?.hide(), place: (rect) => replays?.place(rect) });
     watchPanelVisibility(() => { panel?.hide(); replays?.hide(); });
-    disposers.push(mountBackNav()); // Esc steps back through Coach's own screen levels first
-    disposers.push(mountCollectionOverview(() => !!matrix.skin?.ok));
+    if (!nativeUi()) { // a native v2 page draws its own Collection and owns Esc (both also re-check at the moment of use)
+      disposers.push(mountBackNav()); // Esc steps back through Coach's own screen levels first
+      disposers.push(mountCollectionOverview(() => !!matrix.skin?.ok));
+      // the page marked itself native after we started: hand the look back to it (the two hooks above check per use)
+      disposers.push(watchNative(() => { dropSkin(); dropTheme(); ensureStyles(); ensureButton(); reprobe(true); }));
+    }
     resumeStart((e) => log("warn", `playlist not started after the reload: ${errText(e)}`));
   }
   disposers.push(onRound((result) => post({ type: "roundResults", results: [result] })));

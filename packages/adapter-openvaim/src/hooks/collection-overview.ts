@@ -28,6 +28,7 @@ import { guard, ok, fail, win, isFn } from "./types.js";
 import { inRound } from "./page.js";
 import { watchPage } from "./page-watch.js";
 import { registerBack, foreignModal } from "./back-nav.js";
+import { nativeUi, NATIVE_DETAIL } from "./native.js";
 
 /** VALORANT's Collection columns. Ids match openVaim's weapon ids where openVaim has the gun. */
 export const CATEGORIES: readonly { id: string; label: string; column: number; weapons: readonly [string, string][] }[] = [
@@ -62,7 +63,10 @@ const SAFE_ID = /^[a-z0-9][a-z0-9_.-]{0,80}$/i;
 const openFn = (): ((id?: string) => void) | null => { const f = win().__aimOpenCollection; return isFn(f) ? f : null; };
 
 export function probe(): ProbeResult {
-  return guard(() => (openFn() ? ok("collection open() found") : fail("window.__aimOpenCollection missing")));
+  return guard(() => {
+    if (nativeUi()) return fail(`${NATIVE_DETAIL}: the page draws its own Collection`);
+    return openFn() ? ok("collection open() found") : fail("window.__aimOpenCollection missing");
+  });
 }
 
 /** Reads every weapon openVaim's Collection offers, by rendering each one into the (hidden) page. */
@@ -669,7 +673,7 @@ export function mountCollectionOverview(enabled: () => boolean, doc: Document = 
   }
 
   const sync = safe(() => {
-    const on = enabled() && html.hasAttribute("data-vc-skin") && !inRound() && openFn();
+    const on = enabled() && !nativeUi(doc) && html.hasAttribute("data-vc-skin") && !inRound() && openFn();
     const found = on ? doc.querySelector<HTMLElement>(PAGE) : null;
     if (!found) { if (page || root) teardown(); return; }
     if (found === page) {

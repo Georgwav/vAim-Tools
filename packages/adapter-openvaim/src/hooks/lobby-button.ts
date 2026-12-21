@@ -6,9 +6,17 @@ import type { Hook } from "./types.js";
 import { guard, ok, fail } from "./types.js";
 import { watchPage } from "./page-watch.js";
 import { inRound } from "./page.js";
+import { nativeUi } from "./native.js";
 
 export const TOP_RIGHT = ".hall-topnav > .hall-topnav-right";
 const BUTTON_CLASS = "vc-coach-btn";
+const BAR_CLASS = "es-bar-btn";
+/**
+ * On a native v2 page the button goes without the bar's class (that class hides <span> labels there), and the game's
+ * own `.hall-topnav-right > :not(.hall-sens) { display: none !important }` (no id weight) would hide it: one id-weight
+ * :is() shows it again.
+ */
+export const NATIVE_BUTTON_CSS = `:is(#vc-g,.${BUTTON_CLASS}){display:inline-flex!important}`;
 
 let count = 0;
 let onClick: (() => void) | null = null;
@@ -50,7 +58,7 @@ function icon(): SVGSVGElement {
 function build(): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = `es-bar-btn ${BUTTON_CLASS}`; // the bar's spacing; our CSS draws the slanted tab, mark and badge
+  button.className = BUTTON_CLASS; // our CSS draws the slanted tab, mark and badge (ensureButton adds the bar's class)
   const bg = document.createElement("i");
   bg.className = "vc-coach-bg";
   bg.setAttribute("aria-hidden", "true");
@@ -72,6 +80,8 @@ export function ensureButton(): boolean {
   if (!host) return false;
   let button = host.querySelector<HTMLButtonElement>(`:scope > .${BUTTON_CLASS}`);
   if (!button) { button = build(); host.prepend(button); }
+  // the bar's own button class gives the stock bar's spacing; a native v2 bar hides that class's labels
+  button.classList.toggle(BAR_CLASS, !nativeUi());
   return true;
 }
 

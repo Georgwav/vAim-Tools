@@ -197,7 +197,7 @@ export function createPanel(host: HTMLElement, onAction: (action: PanelAction) =
   const button = (label: string, action: PanelAction, cls: string) => {
     const b = el("button", cls);
     b.append(el("span", undefined, label));
-    if (cls.includes("vc-btn-primary") || cls.includes("vc-cta")) b.append(el("i", "vc-chev"));
+    b.append(el("i", "vc-chev")); // every action button: the chevron slides on hover (kit)
     b.addEventListener("click", fire(action));
     return b;
   };

@@ -9,6 +9,7 @@
 import type { ProbeResult } from "@vaim-coach/contracts";
 import { guard, ok, fail } from "./types.js";
 import { inRound } from "./page.js";
+import { nativeUi, NATIVE_DETAIL } from "./native.js";
 
 /** One screen level that Esc should leave before openVaim's own Esc runs. */
 export interface BackLevel {
@@ -33,7 +34,10 @@ export function registerBack(level: BackLevel): () => void {
 }
 
 export function probe(): ProbeResult {
-  return guard(() => (typeof document !== "undefined" && typeof window !== "undefined" ? ok(`back navigation ready (${levels.length} levels)`) : fail("no document")));
+  return guard(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") return fail("no document");
+    return nativeUi() ? fail(`${NATIVE_DETAIL}: the page steps Esc back itself`) : ok(`back navigation ready (${levels.length} levels)`);
+  });
 }
 
 const ours = (e: Element) => !!e.closest('[id^="vc-"], [class^="vc-"], [class*=" vc-"]');
@@ -73,7 +77,7 @@ export function mountBackNav(doc: Document = document): () => void {
   let held = false;
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
-    if (inRound()) return;
+    if (inRound() || nativeUi(doc)) return; // a native v2 page owns Esc
     if (e.repeat && held) { e.preventDefault(); e.stopImmediatePropagation(); return; } // holding Esc steps back once
     if (editable(e.target) && e.target.value) return; // the field clears itself first
     if (foreignModal(doc)) return;

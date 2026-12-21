@@ -1,12 +1,18 @@
 // Panel ("03 COACH") and Coach-button styles on top of the shared theme v2 (tokens, kit, decor). Static and small:
 // only transform/opacity/clip-path animate, the intro is one-shot (gated on [data-intro]), nothing runs while hidden.
-import { minifyCss, NOTCH } from "@vaim-coach/ui-theme";
+// Two variants of the host-page guard: the stock game needs id-weight !important rules; a native v2 page (which ships
+// the theme itself) only needs Coach's font families set through the page's own font variable (hooks/native.ts).
+import { minifyCss, NOTCH, WIPE } from "@vaim-coach/ui-theme";
 import { ensureTheme } from "../theme.js";
+import { nativeUi, nativeFontRule, nativeCapsRule } from "../hooks/native.js";
+import { NATIVE_BUTTON_CSS } from "../hooks/lobby-button.js";
 
 export const STYLE_ID = "vc-style";
 
 type Family = "display" | "cond" | "body";
 const FAMILY: Record<Family, string> = { display: "--vc-display", cond: "--vc-font-cond", body: "--vc-font" };
+/** Coach's own surfaces (the native guard is scoped to them, so the page's own v2 screens are never touched). */
+const SURFACES = ".vc-cp,.vc-rp,.vc-coach-btn";
 /**
  * Host-page guard. A page may force font-family / weight / letter-spacing / text-transform and button clip-path /
  * radius on every element with !important at id weight. Coach surfaces take their look back with three id-weight
@@ -20,53 +26,103 @@ export function guard(sel: string, decls: string, root = ".vc-root"): string {
 export function typeRule(sel: string, family: Family, weight: number, spacing: string, root = ".vc-root"): string {
   return guard(sel, `font-family:var(${FAMILY[family]});font-weight:${weight};letter-spacing:${spacing}`, root);
 }
+/** One type role: selector, family, weight, letter-spacing, surface root (stock guard only). */
+export type TypeSpec = readonly [sel: string, family: Family, weight: number, spacing: string, root?: string];
+/** The type guard for a list of roles: id-weight rules for the stock game, one font variable per role on a native page. */
+export function typeRules(specs: readonly TypeSpec[], native: boolean): string {
+  return specs.map(([sel, family, weight, spacing, root]) =>
+    native ? nativeFontRule(sel, FAMILY[family], SURFACES, spacing) : typeRule(sel, family, weight, spacing, root)).join("");
+}
+
 const CB = ":is(#vc-g,.vc-coach-btn):is(#vc-g,.vc-coach-btn):is(#vc-g,.vc-coach-btn)";
 const R3 = ":is(#vc-g,.vc-root):is(#vc-g,.vc-root):is(#vc-g,.vc-root)";
+/** The kit and decor classes as ui-theme defines them. */
+const KIT_TYPES: readonly TypeSpec[] = [
+  [".vc-display,.vc-title,.vc-stat-num,.vc-vword", "display", 900, ".005em"],
+  [".vc-num,.vc-edge-label>b,.vc-panel-head>.vc-idx", "display", 900, ".02em"],
+  [".vc-cta,.vc-cta *", "display", 900, ".03em"],
+  [".vc-stat-num>small", "display", 700, "0"],
+  [".vc-label", "cond", 600, ".22em"],
+  [".vc-kicker", "cond", 600, ".34em"],
+  [".vc-edge-label", "cond", 600, ".48em"],
+  [".vc-chip,.vc-badge,.vc-kbd,.vc-hex", "cond", 600, ".16em"],
+  [".vc-stat-label", "cond", 600, ".24em"],
+  [".vc-stat-delta", "cond", 600, ".08em"],
+  [".vc-btn,.vc-btn *,.vc-tab,.vc-seg>button", "cond", 600, ".14em"],
+  [".vc-btn-text,.vc-btn-text *", "cond", 600, ".18em"],
+  [".vc-blackletter", "body", 400, ".01em"],
+];
+/** The panel's and the Coach button's own type. */
+const PANEL_TYPES: readonly TypeSpec[] = [
+  [".vc-cp-title,.vc-cp-map,.vc-cp-row-n,.vc-clip-num,.vc-clip-name,.vc-clip-val", "display", 900, ".005em"],
+  [".vc-cp-health", "cond", 600, ".26em"],
+  [".vc-cp-sub .vc-label,.vc-cp-cta-sub", "cond", 600, ".3em"],
+  [".vc-cp-sev", "cond", 600, ".2em"],
+  [".vc-clip-meta .vc-label,.vc-clip-what", "cond", 600, ".16em"],
+  [".vc-foot-text", "cond", 600, ".16em"],
+  [".vc-cp-row-text strong", "cond", 600, ".02em"],
+  [".vc-cp-status,.vc-cp-row-text small,.vc-clip-line,.vc-carry-line", "body", 500, "0"],
+  [".vc-coach-label", "display", 900, ".03em", ".vc-coach-btn"],
+  [".vc-badge", "cond", 600, ".04em", ".vc-coach-btn"],
+];
+/** Buttons whose labels are spaced caps. */
+const CAPS = ".vc-btn,.vc-btn-text,.vc-cta,.vc-tab,.vc-seg>button";
 /** Base family for everything in a surface, the kit and decor classes as ui-theme defines them, and button shapes. */
 export const GUARD_CSS = [
   `${R3},${R3} *{font-family:var(--vc-font)!important}`,
   guard("button", "border-radius:0"),
-  guard(".vc-btn,.vc-btn-text,.vc-cta,.vc-tab,.vc-seg>button", "text-transform:uppercase"),
+  guard(CAPS, "text-transform:uppercase"),
   guard(".vc-btn:not(.vc-btn-primary),.vc-seg>button", `clip-path:${NOTCH}`),
-  typeRule(".vc-display,.vc-title,.vc-stat-num,.vc-vword", "display", 900, ".005em"),
-  typeRule(".vc-num,.vc-edge-label>b,.vc-panel-head>.vc-idx", "display", 900, ".02em"),
-  typeRule(".vc-cta,.vc-cta *", "display", 900, ".03em"),
-  typeRule(".vc-stat-num>small", "display", 700, "0"),
-  typeRule(".vc-label", "cond", 600, ".22em"),
-  typeRule(".vc-kicker", "cond", 600, ".34em"),
-  typeRule(".vc-edge-label", "cond", 600, ".48em"),
-  typeRule(".vc-chip,.vc-badge,.vc-kbd,.vc-hex", "cond", 600, ".16em"),
-  typeRule(".vc-stat-label", "cond", 600, ".24em"),
-  typeRule(".vc-stat-delta", "cond", 600, ".08em"),
-  typeRule(".vc-btn,.vc-btn *,.vc-tab,.vc-seg>button", "cond", 600, ".14em"),
-  typeRule(".vc-btn-text,.vc-btn-text *", "cond", 600, ".18em"),
-  typeRule(".vc-blackletter", "body", 400, ".01em"),
+  typeRules(KIT_TYPES, false),
 ].join("");
+/** The stock game also styles the top bar's buttons (the Coach button sits in that bar). */
+const STOCK_ONLY = [
+  typeRules(PANEL_TYPES, false),
+  guard(".vc-cp-row-btn", "clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%)"),
+  `${CB}{font-family:var(--vc-display)!important;font-weight:900!important;font-size:19px!important;letter-spacing:.03em!important;text-transform:uppercase!important;border-radius:0!important;clip-path:none!important}`,
+  `${CB}{color:var(--vc-paper)!important;background:none!important;box-shadow:none!important}`,
+  `${CB}:hover{color:var(--vc-navy)!important}`,
+  guard(".vc-coach-label", "display:inline;font-size:19px;text-transform:uppercase;color:inherit", ".vc-coach-btn"),
+].join("");
+/** A native v2 page: the font variable, letter-spacing and button caps on Coach's surfaces, nothing else. */
+export const NATIVE_GUARD_CSS = nativeFontRule("", "--vc-font", SURFACES) + typeRules(KIT_TYPES, true) + typeRules(PANEL_TYPES, true)
+  + nativeFontRule("", "--vc-display", ".vc-coach-btn", ".03em") + nativeCapsRule(`${CAPS},.vc-coach-label`, SURFACES) + NATIVE_BUTTON_CSS;
+/** Any page: the Coach button draws its own focus ring. */
+const FOCUS = `${CB}:focus-visible{outline:none!important}`;
 const PART = (k: string, ms: number, at: number, ease = "var(--vc-ease)") => `animation:${k} ${ms}ms ${ease} calc(var(--vc-at,0ms) + ${at}ms) backwards`;
 /** Every intro animation of the panel's own parts (for the motion gates below). */
 const OWN = ".vc-cp-glow,.vc-cp-title,.vc-idx,.vc-cp-health,.vc-cp-map,.vc-cp-status,.vc-cp-trend-line,.vc-cp-trend-dot,.vc-cp-trend-area,.vc-stat-delta,.vc-cp-row-n,.vc-cp-sev,.vc-cp-sub .vc-ruler,.vc-cp-sub .vc-label,.vc-clip-num,.vc-clip-name,.vc-clip .vc-row,.vc-carry svg,.vc-foot-mark";
 
-export const CSS = GUARD_CSS + minifyCss(`
-/* ---------- Coach button in the game's top bar: slanted dark tab, coral caret, display label, hex badge */
+const PANEL_CSS = minifyCss(`
+/* ---------- Coach button in the game's top bar: slanted dark tab, coral caret, display label, hex badge.
+   Hover, layered like the kit's .vc-btn: paper wipe behind a slanted coral edge with a light sweep ahead of it, the
+   coral foot line draws out, gold ticks close in on two corners, the caret tilts. Press = squeeze + white flash. */
 @keyframes vc-badge-pop{0%{transform:scale(.4)}55%{transform:scale(1.35)}to{transform:none}}
 .vc-coach-btn{position:relative;isolation:isolate;display:inline-flex!important;align-items:center;gap:8px;height:34px;margin:0 10px 0 4px;padding:0 18px 0 14px!important;border:0!important;
-  background:none!important;box-shadow:none!important;cursor:pointer;color:var(--vc-paper)!important;font:900 19px/1 var(--vc-display)!important;letter-spacing:.03em!important;text-transform:uppercase}
-.vc-coach-btn .vc-coach-bg{position:absolute;inset:0;z-index:-1;background:#1b222d;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%);box-shadow:inset 0 0 0 1px rgba(236,232,225,.14);transition:background-color var(--vc-t-fast) linear}
-.vc-coach-btn .vc-coach-bg::before{content:"";position:absolute;inset:0;background:var(--vc-paper);clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%);scale:0 1;transform-origin:left center;transition:scale var(--vc-t) var(--vc-ease)}
-.vc-coach-btn .vc-coach-bg::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:2px;background:var(--vc-coral);transform-origin:left center}
+  background:none!important;box-shadow:none!important;cursor:pointer;color:var(--vc-paper)!important;font:900 19px/1 var(--vc-display)!important;letter-spacing:.03em!important;text-transform:uppercase;transition:scale 90ms var(--vc-ease)}
+.vc-coach-btn .vc-coach-bg{position:absolute;inset:0;z-index:-1;background:#1b222d;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%);box-shadow:inset 0 0 0 1px rgba(236,232,225,.14)}
+.vc-coach-btn .vc-coach-bg::before{content:"";position:absolute;top:0;bottom:0;left:0;width:calc(100% + 56px);background:${WIPE};transform:translate3d(-100%,0,0);transition:transform 420ms var(--vc-ease)}
+.vc-coach-btn .vc-coach-bg::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:2px;background:var(--vc-coral);transform-origin:left center;transform:scaleX(.4);transition:transform 520ms var(--vc-ease-snap)}
+.vc-coach-btn::before,.vc-coach-btn::after{content:"";position:absolute;width:7px;height:7px;pointer-events:none;opacity:0;transition:opacity var(--vc-t) var(--vc-ease),translate var(--vc-t) var(--vc-ease)}
+.vc-coach-btn::before{top:-4px;right:-3px;box-shadow:inset -1px 1px 0 var(--vc-gold);translate:-4px 4px}
+.vc-coach-btn::after{bottom:-4px;left:-3px;box-shadow:inset 1px -1px 0 var(--vc-gold);translate:4px -4px}
+.vc-coach-btn:is(:hover,:focus-visible)::before,.vc-coach-btn:is(:hover,:focus-visible)::after{opacity:1;translate:none}
 .vc-coach-btn:hover{color:var(--vc-navy)!important}
-.vc-coach-btn:hover .vc-coach-bg::before{scale:1}
-.vc-coach-btn:active{scale:.97}
+.vc-coach-btn:hover .vc-coach-bg::before{transform:none}
+.vc-coach-btn:hover .vc-coach-bg::after{transform:none}
+.vc-coach-btn:active{scale:.96}
+.vc-coach-btn:active .vc-coach-bg::before{--vc-wipe:#fff;transition-duration:0s}
 .vc-coach-btn:focus-visible{outline:none}
 .vc-coach-btn:focus-visible .vc-coach-bg{box-shadow:inset 0 0 0 1px var(--vc-gold)}
-.vc-coach-btn .vc-coach-ico{width:16px;height:16px;flex:none;color:var(--vc-coral);transition:rotate var(--vc-t) var(--vc-ease)}
-.vc-coach-btn:hover .vc-coach-ico{rotate:-8deg}
+.vc-coach-btn .vc-coach-ico{width:16px;height:16px;flex:none;color:var(--vc-coral);transition:rotate var(--vc-t) var(--vc-ease),scale var(--vc-t) var(--vc-ease)}
+.vc-coach-btn:hover .vc-coach-ico{rotate:-8deg;scale:1.12}
 .vc-coach-btn .vc-coach-label{position:relative;top:1px}
 .vc-coach-btn .vc-badge{min-width:24px;height:18px;margin-left:2px;font:600 11px/1 var(--vc-font-cond);color:#fff;background:var(--vc-coral)}
 .vc-coach-btn .vc-badge[hidden]{display:none}
 .vc-coach-btn .vc-badge.is-pop{animation:vc-badge-pop var(--vc-t-slow) var(--vc-ease) both}
-html[data-vc-motion=off] .vc-coach-btn :is(.vc-badge,.vc-coach-bg::before,.vc-coach-ico){animation:none!important;transition:none!important}
-@media (prefers-reduced-motion:reduce){.vc-coach-btn .vc-badge{animation:none!important}}
+html[data-vc-motion=off] .vc-coach-btn,html[data-vc-motion=off] .vc-coach-btn :is(.vc-badge,.vc-coach-ico),html[data-vc-motion=off] .vc-coach-btn::before,html[data-vc-motion=off] .vc-coach-btn::after,html[data-vc-motion=off] .vc-coach-bg::before,html[data-vc-motion=off] .vc-coach-bg::after{animation:none!important;transition:none!important}
+html[data-vc-motion=reduced] .vc-coach-bg::before,html[data-vc-motion=reduced] .vc-coach-bg::after{transition-duration:1ms!important}
+@media (prefers-reduced-motion:reduce){.vc-coach-btn .vc-badge{animation:none!important}.vc-coach-bg::before,.vc-coach-bg::after{transition-duration:1ms!important}}
 
 /* ---------- panel frame */
 .vc-panel.vc-cp{position:fixed;top:64px;right:16px;z-index:2147483000;width:452px;max-height:calc(100vh - 88px);overflow:hidden;--vc-cut:16px;--vc-stagger:60ms;
@@ -178,22 +234,6 @@ html[data-vc-motion=off] .vc-coach-btn :is(.vc-badge,.vc-coach-bg::before,.vc-co
 .vc-foot[data-update=pending] .vc-foot-text{color:var(--vc-paper)}
 .vc-foot .vc-btn{min-height:28px;padding:0 12px;font-size:10px}
 
-/* ---------- type guard: the panel's own type (see typeRule) */
-${typeRule(".vc-cp-title,.vc-cp-map,.vc-cp-row-n,.vc-clip-num,.vc-clip-name,.vc-clip-val", "display", 900, ".005em")}
-${typeRule(".vc-cp-health", "cond", 600, ".26em")}
-${typeRule(".vc-cp-sub .vc-label,.vc-cp-cta-sub", "cond", 600, ".3em")}
-${typeRule(".vc-cp-sev", "cond", 600, ".2em")}
-${typeRule(".vc-clip-meta .vc-label,.vc-clip-what", "cond", 600, ".16em")}
-${typeRule(".vc-foot-text", "cond", 600, ".16em")}
-${typeRule(".vc-cp-row-text strong", "cond", 600, ".02em")}
-${guard(".vc-cp-row-btn", "clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%)")}
-${typeRule(".vc-cp-status,.vc-cp-row-text small,.vc-clip-line,.vc-carry-line", "body", 500, "0")}
-${CB}{font-family:var(--vc-display)!important;font-weight:900!important;font-size:19px!important;letter-spacing:.03em!important;text-transform:uppercase!important;border-radius:0!important;clip-path:none!important}
-${CB}{color:var(--vc-paper)!important;background:none!important;box-shadow:none!important}
-${CB}:hover{color:var(--vc-navy)!important}
-${typeRule(".vc-coach-label", "display", 900, ".03em", ".vc-coach-btn")}
-${guard(".vc-coach-label", "display:inline;font-size:19px;text-transform:uppercase;color:inherit", ".vc-coach-btn")}
-${typeRule(".vc-badge", "cond", 600, ".04em", ".vc-coach-btn")}
 
 /* ---------- intro choreography (cues from panel-view CUES; parts relative to their element's --vc-at) */
 .vc-cp[data-intro].vc-in::after{${PART("vc-wipe-down", 520, 180, "var(--vc-ease-snap)")}}
@@ -225,17 +265,24 @@ ${typeRule(".vc-badge", "cond", 600, ".04em", ".vc-coach-btn")}
 @keyframes vc-cp-line{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 
 /* re-renders after the intro, a hidden panel and the motion levels: no motion */
-.vc-cp:not([data-intro]),.vc-cp:not([data-intro]) :is(.vc-in,.vc-in::before,.vc-in::after,.vc-in>*,.vc-in .vc-p-frame,${OWN}),.vc-cp:not([data-intro])::after{animation:none!important}
+.vc-cp:not([data-intro]),.vc-cp:not([data-intro]) :is(.vc-in,.vc-in>*,.vc-in .vc-p-frame,${OWN}),.vc-cp:not([data-intro]) .vc-in::before,.vc-cp:not([data-intro]) .vc-in::after,.vc-cp:not([data-intro])::after{animation:none!important}
 html[data-vc-motion=reduced] .vc-cp :is(${OWN}),html[data-vc-motion=reduced] .vc-cp::after{animation-name:vc-fade!important;animation-duration:var(--vc-t-fast)!important;animation-delay:0ms!important}
 html[data-vc-motion=off] .vc-cp :is(${OWN}),html[data-vc-motion=off] .vc-cp::after,html[data-vc-motion=off] .vc-cp{animation:none!important}
 @media (prefers-reduced-motion:reduce){.vc-cp :is(${OWN}),.vc-cp::after,.vc-cp{animation:none!important}}
 `);
 
+/** The stock game's stylesheet (id-weight guard) and a native v2 page's (font variables only). */
+export const CSS = GUARD_CSS + STOCK_ONLY + FOCUS + PANEL_CSS;
+export const NATIVE_CSS = NATIVE_GUARD_CSS + FOCUS + PANEL_CSS;
+
+/** Adds the theme (stock pages only) and Coach's styles once; switches the variant if the page turned native since. */
 export function ensureStyles(doc: Document = document): void {
   ensureTheme(doc);
-  if (doc.getElementById(STYLE_ID)) return;
+  const css = nativeUi(doc) ? NATIVE_CSS : CSS;
+  const have = doc.getElementById(STYLE_ID);
+  if (have) { if (have.textContent !== css) have.textContent = css; return; }
   const style = doc.createElement("style");
   style.id = STYLE_ID;
-  style.textContent = CSS;
+  style.textContent = css;
   (doc.head ?? doc.documentElement).appendChild(style);
 }
