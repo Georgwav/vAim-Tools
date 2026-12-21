@@ -123,6 +123,10 @@ describe("replays home", () => {
     expect(PageToCoach.parse({ v: 1, id: "r1", type: "replaysOpened" }).type).toBe("replaysOpened");
   });
   it("rejects bad summaries", () => {
+    // Additive details: optional, but checked when they are there.
+    const more = { ...m, duels: { won: 14, lost: 11, traded: 3 }, firstBullets: { shot: 22, head: 7 }, clips: [{ round: 6, metric: "xhair_yaw_err", outcome: "lost", line: "R7 1:23 · crosshair 12° left of Jett's peek · lost", reviewed: false }] };
+    expect(CoachToPage.parse({ v: 1, id: "l4", type: "matchList", matches: [more] })).toMatchObject({ matches: [more] });
+    expect(CoachToPage.safeParse({ v: 1, id: "l5", type: "matchList", matches: [{ ...more, clips: [{ ...more.clips[0], metric: "aim" }] }] }).success).toBe(false);
     expect(CoachToPage.safeParse({ v: 1, id: "l2", type: "matchList", matches: [{ ...m, mapImage: "not a url" }] }).success).toBe(false);
     expect(CoachToPage.safeParse({ v: 1, id: "l3", type: "matchList", matches: [{ ...m, result: "won" }] }).success).toBe(false);
   });

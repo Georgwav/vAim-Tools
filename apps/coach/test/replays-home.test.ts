@@ -61,6 +61,11 @@ describe("match list from the database", () => {
       map: "Haven", mapImage: "https://media.example/haven.png", agent: "Jett", score: "5-13", result: "loss",
       rounds: 18, mistakes: 3, unreviewed: 2, status: "ready", playedAt: 3_000_000, mode: "Competitive",
     });
+    // Three lost duels, first bullets to the body; the first clip is reviewed; worst first.
+    expect(byId.get("m-new")).toMatchObject({ duels: { won: 0, lost: 3, traded: 0 }, firstBullets: { shot: 3, head: 0 } });
+    expect(byId.get("m-new")?.clips?.map((c) => [c.round, c.metric, c.reviewed])).toEqual([[4, "xhair_yaw_err", true], [5, "overshoot", false], [6, "t_first_shot", false]]);
+    expect(byId.get("m-new")?.clips?.[0]?.line).toContain("crosshair 12° left");
+    expect(byId.get("m-failed")).toMatchObject({ duels: null, firstBullets: null, clips: [] });
     // Unknown to the lookup (offline): raw name, no image; the stored "13-9" over 22 rounds is a win.
     expect(byId.get("m-old")).toMatchObject({ map: "Ascent", mapImage: null, agent: "Reyna", score: "13-9", result: "win", mistakes: 3, unreviewed: 3 });
     expect(byId.get("m-failed")).toMatchObject({ status: "failed", map: null, agent: null, mistakes: 0, score: null, result: null });
@@ -81,7 +86,7 @@ describe("match list from the database", () => {
 
   it("drops a row that breaks the contract instead of the whole list", async () => {
     const warn = vi.fn();
-    const row = { matchId: "ok", map: null, mode: null, playedAt: null, addedAt: 1, score: null, rounds: null, status: "done" as const, agent: null, team: null, clips: 0, unreviewed: 0 };
+    const row = { matchId: "ok", map: null, mode: null, playedAt: null, addedAt: 1, score: null, rounds: null, status: "done" as const, agent: null, team: null, clips: 0, unreviewed: 0, duels: null, firstBullets: null, topClips: [] };
     const list = await buildMatchList([row, { ...row, matchId: "x".repeat(300) }], { warn });
     expect(list.map((m) => m.matchId)).toEqual(["ok"]);
     expect(warn).toHaveBeenCalledWith("match list: row dropped", expect.anything());

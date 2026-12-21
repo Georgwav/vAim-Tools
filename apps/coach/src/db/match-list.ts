@@ -4,11 +4,11 @@
  * raw map id / agent value and no image. Every summary is parsed with the contract; a row that does
  * not fit is dropped and logged, never the whole list.
  */
-import { MatchSummary, type ReplayStatus } from "@vaim-coach/contracts";
+import { MATCH_LIST_MAX, MatchSummary, type ReplayStatus } from "@vaim-coach/contracts";
 import { mapIdOf, mapNameOf } from "@vaim-coach/drills";
 import type { CoachDb, MatchRow } from "./database.js";
 
-export const MATCH_LIST_MAX = 200;
+export { MATCH_LIST_MAX };
 
 export interface MatchListLookups {
   /** Display name + https tile for a replay map name; null when unknown or offline. */
@@ -75,6 +75,9 @@ export async function buildMatchList(rows: readonly MatchRow[], o: MatchListLook
       mistakes: r.clips,
       unreviewed: r.unreviewed,
       status: STATUS[r.status],
+      duels: r.duels,
+      firstBullets: r.firstBullets,
+      clips: r.topClips,
     });
     if (s.success) out.push(s.data);
     else warn("match list: row dropped", { matchId: r.matchId.slice(0, 128), error: s.error.message.slice(0, 300) });

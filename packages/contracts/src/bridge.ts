@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { EpochMs, Id, ProbeResult } from "./common.js";
 import { GameLook } from "./look.js";
-import { MetricName } from "./metrics.js";
+import { MetricName, Outcome } from "./metrics.js";
 import { ClipSummary } from "./replay.js";
 import { DrillRef, DrillTemplate, Playlist, RoundResult, AiDrill, AiPlaylist, WarmupFocus } from "./trainer.js";
 
@@ -93,6 +93,21 @@ export const PanelState = z.object({
 export type PanelState = z.infer<typeof PanelState>;
 
 /** One analysed (or pending) match in the Replays home. Text is deterministic; the page filters and sorts. */
+/** One mistake of a match as the Replays home shows it (same clip as ClipSummary, without ids and raw values). */
+export const MatchClip = z.object({
+  /** 0-based, like ClipSummary.round. */
+  round: z.number().int().nonnegative(),
+  metric: MetricName,
+  outcome: Outcome,
+  /** The clip's template text: "R7 1:23 · crosshair 12° left of Jett's peek · lost". */
+  line: z.string().max(160),
+  reviewed: z.boolean(),
+});
+export type MatchClip = z.infer<typeof MatchClip>;
+
+/** Most matches one matchList carries. */
+export const MATCH_LIST_MAX = 500;
+
 export const MatchSummary = z.object({
   matchId: z.string().min(1).max(128),
   /** Map display name ("Ascent"), else the raw map id, else null. */
@@ -112,6 +127,13 @@ export const MatchSummary = z.object({
   unreviewed: z.number().int().nonnegative(),
   /** "ready" opens in the match player; others show their state. */
   status: z.enum(["ready", "analyzing", "waiting_for_parser", "failed"]),
+  // Additive (a page or Coach without them still works):
+  /** My measured aim duels by how they ended (engagements, so not the scoreboard's K/D). `traded` = I died, a teammate got them. */
+  duels: z.object({ won: z.number().int().nonnegative(), lost: z.number().int().nonnegative(), traded: z.number().int().nonnegative() }).nullable().optional(),
+  /** Duels I shot in, and how many of those first bullets hit the head. */
+  firstBullets: z.object({ shot: z.number().int().nonnegative(), head: z.number().int().nonnegative() }).nullable().optional(),
+  /** The mistakes themselves, worst first. */
+  clips: z.array(MatchClip).max(10).optional(),
 });
 export type MatchSummary = z.infer<typeof MatchSummary>;
 
@@ -181,8 +203,8 @@ export type UiMotion = z.infer<typeof UiMotion>;
 export const CoachToPage = z.discriminatedUnion("type", [
   env("panelState", { state: PanelState }),
   env("setBadge", { count: z.number().int().nonnegative() }),
-  /** Newest first, at most 200. Sent on attach, after each analysis and on replaysOpened. */
-  env("matchList", { matches: z.array(MatchSummary).max(200) }),
+  /** Newest first. Sent on attach, after each analysis and on replaysOpened. */
+  env("matchList", { matches: z.array(MatchSummary).max(MATCH_LIST_MAX) }),
   /** Answer(s) to importReplays: "picking" and "importing" while it runs, then exactly one of done / canceled / failed. */
   env("importStatus", { status: ImportStatus }),
   env("requestResults", { since: z.number().int().nonnegative() }),
