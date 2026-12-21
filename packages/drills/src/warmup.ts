@@ -16,7 +16,7 @@ import {
 import { playlistIdFor } from "./ids.js";
 import { mapIdOf } from "./maps.js";
 import { aiName, MAX_PLAYLIST_NAME } from "./naming.js";
-import { chooseDrill, codeOf, paramsFor, templateWeights, type DrillChoice } from "./plan.js";
+import { chooseDrill, codeOf, paramsFor, pickWarmup, templateWeights, type DrillChoice } from "./plan.js";
 
 /** Build a playlist Coach can write: `AI · ` name, stable id from the name, validated. */
 export function makePlaylist(name: string, steps: PlaylistStep[], now: Date): AiPlaylist {
@@ -73,11 +73,16 @@ export function buildWarmup(input: WarmupInput): Warmup {
 
   const blocks: WarmupBlock[] = [];
   const ctx = { catalog: input.catalog, now: input.now };
+  // Plain blocks use openVaim's own drills when it has a fitting one; weaknesses keep their made-to-measure drill.
+  const plain = (t: DrillTemplate, params: Parameters<typeof chooseDrill>[1], why: string): DrillChoice => {
+    const ref = t !== focusT && w(t) === 0 ? pickWarmup(input.catalog, t, mapIds[0] ?? null) : null;
+    return ref ? { kind: "existing", template: t, ref, why } : chooseDrill(t, params, ctx, why);
+  };
   blocks.push({
     template: "calibration_flicks",
     weight: 0,
     rounds: 1,
-    choices: [chooseDrill("calibration_flicks", {}, ctx, "Warm-up")],
+    choices: [plain("calibration_flicks", {}, "Warm-up")],
   });
   for (const t of rest) {
     const params = paramsFor(t, w(t), input.report);
@@ -90,7 +95,7 @@ export function buildWarmup(input: WarmupInput): Warmup {
       choices = existing.length ? existing : [chooseDrill(t, params, ctx, why)];
       if (t === "anti_flash") choices = choices.slice(0, 1);
     } else {
-      choices = [chooseDrill(t, params, ctx, why)];
+      choices = [plain(t, params, why)];
     }
     blocks.push({ template: t, weight: w(t), rounds: roundsFor(t), choices });
   }

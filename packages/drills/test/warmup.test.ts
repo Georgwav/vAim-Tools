@@ -25,6 +25,24 @@ describe("warmup", () => {
     expect(w.blocks.map((b) => b.template)).toEqual(["calibration_flicks", "counter_strafe", "pre_aim_map", "hold_swing", "anti_flash"]);
   });
 
+  it("mixes in openVaim's own drills for plain blocks, never one that isn't installed", () => {
+    const own = { type: null, ai: false } as const;
+    const catalog = [
+      ...CATALOG,
+      { ...own, code: "bbbb000000000001", name: "Small targets", mapId: null, source: "target" as const, skill: "Precision" },
+      { ...own, code: "bbbb000000000002", name: "Haven — garage hold", mapId: "triad", source: "training" as const, type: "hold" as const },
+      { ...own, code: "cccc000000000001", name: "A hard pre-aim", mapId: "triad", source: "community" as const, installed: false },
+    ];
+    const w = buildWarmup({ catalog, now: NOW, maps: ["Haven"] });
+    const codes = w.playlist.items.map((s) => s.code);
+    expect(codes).toContain("bbbb000000000001");
+    expect(codes).toContain("bbbb000000000002");
+    expect(codes).not.toContain("cccc000000000001");
+    // A weakness keeps its generated drill.
+    const weak = buildWarmup({ catalog, now: NOW, maps: ["Haven"], focus: "t_first_dmg" });
+    expect(weak.blocks[1]).toMatchObject({ template: "hold_swing", choices: [{ kind: "generated" }] });
+  });
+
   it("every step resolves to a lobby drill or a generated drill that validates", () => {
     const w = buildWarmup({ catalog: CATALOG, now: NOW, maps: ["Pearl"] });
     const known = new Set([...CATALOG.map((d) => d.code), ...w.drills.map((d) => d.item.shareCode)]);
