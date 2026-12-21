@@ -105,6 +105,19 @@ describe("bridge", () => {
   });
 });
 
+describe("replays home", () => {
+  const m = { matchId: "abc", map: "Ascent", mapImage: null, mode: "Competitive", playedAt: 1766180000000, score: "13-7", result: "win", agent: "Jett", rounds: 20, mistakes: 3, unreviewed: 2, status: "ready" };
+  it("carries the match list and opens a match", () => {
+    expect(CoachToPage.parse({ v: 1, id: "l1", type: "matchList", matches: [m] }).type).toBe("matchList");
+    expect(PageToCoach.parse({ v: 1, id: "w1", type: "watchMatch", matchId: "abc", over: { x: 0, y: 0, width: 1920, height: 1080 } }).type).toBe("watchMatch");
+    expect(PageToCoach.parse({ v: 1, id: "r1", type: "replaysOpened" }).type).toBe("replaysOpened");
+  });
+  it("rejects bad summaries", () => {
+    expect(CoachToPage.safeParse({ v: 1, id: "l2", type: "matchList", matches: [{ ...m, mapImage: "not a url" }] }).success).toBe(false);
+    expect(CoachToPage.safeParse({ v: 1, id: "l3", type: "matchList", matches: [{ ...m, result: "won" }] }).success).toBe(false);
+  });
+});
+
 describe("report", () => {
   const clip = (i: number, dominant: (typeof METRIC_NAMES)[number]) => ({
     id: `c${i}`,

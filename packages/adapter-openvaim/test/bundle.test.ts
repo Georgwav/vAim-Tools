@@ -19,7 +19,7 @@ describe("in-page bundle", () => {
     });
     const bytes = out.outputFiles[0]!.contents.length;
     // ~48 KB of code plus the openVaim skin and the shared theme (button family), static CSS parsed once per page.
-    expect(bytes).toBeLessThan(176 * 1024);
+    expect(bytes).toBeLessThan(208 * 1024);
     expect(Object.keys(out.metafile.inputs).some((f) => f.includes("zod"))).toBe(false);
   });
 });

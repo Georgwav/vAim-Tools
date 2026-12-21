@@ -114,7 +114,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
       try {
         await analyzer(file, db);
       } finally {
-        await controller?.refreshPanel();
+        await controller?.refreshAll();
       }
     },
   });
@@ -147,7 +147,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     window: o.viewerWindow,
     minimaps,
     config: () => config,
-    onReviewed: () => void controller?.refreshPanel(),
+    onReviewed: () => void controller?.refreshAll(),
     onTrain: async (id, matchId) => {
       if (!o.channel.attached() || !(await (id === null ? controller?.trainDeaths(matchId) : controller?.train(id, matchId)))?.playlist) throw new Error("openVaim is not running");
       viewer.close();
@@ -163,6 +163,10 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     viewer,
     log,
     ui: () => config.ui,
+    matches: {
+      ...(minimaps ? { map: (raw: string) => minimaps.info(raw) } : {}),
+      agents: names,
+    },
     onLook: (l) => {
       look = l;
       return saveLook(paths, l);

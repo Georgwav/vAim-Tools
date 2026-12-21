@@ -75,6 +75,28 @@ export const CreatedPlaylist = z.object({
 });
 export type CreatedPlaylist = z.infer<typeof CreatedPlaylist>;
 
+/**
+ * One row of the Replays home, as stored (match-list.ts resolves names and images into a MatchSummary).
+ * Matches that are analysed come from `replays`; files still in the pipeline (or stuck) come from `replay_files`.
+ */
+export const MatchRow = z.object({
+  matchId: z.string(),
+  map: z.string().nullable(),
+  mode: z.string().nullable(),
+  playedAt: z.number().int().nullable(),
+  addedAt: z.number().int(),
+  score: z.string().nullable(),
+  rounds: z.number().int().nonnegative().nullable(),
+  status: ReplayStatus,
+  /** players.agent where is_me: a display name, or the agent UUID when names were offline at ingest. */
+  agent: z.string().nullable(),
+  /** players.team where is_me (the replay's team id). */
+  team: z.string().nullable(),
+  clips: z.number().int().nonnegative(),
+  unreviewed: z.number().int().nonnegative(),
+});
+export type MatchRow = z.infer<typeof MatchRow>;
+
 /** What carryOverInput() reads; carry-over.ts turns it into PanelState.carryOver. */
 export const CarryOverInput = z.object({
   matches: z.array(z.object({ matchId: z.string(), at: z.number().int().nonnegative() })),
@@ -434,6 +456,40 @@ export class CoachDb {
         out.set(id, values);
       }
       return [...out.values()] as MetricValues[];
+    });
+  }
+
+  /**
+   * Every match for the Replays home, newest first (played, else first seen): analysed ones with my agent and
+   * clip counts, plus .vrf files that have no analysed match yet (queued, waiting for the parser, failed).
+   */
+  matchRows(limit = 200): Promise<MatchRow[]> {
+    return this.read(async (t) => {
+      const rows = await t.all(
+        `WITH m AS (
+           SELECT match_id, map, mode, played_at, added_at, score, rounds, status FROM replays
+           UNION ALL
+           SELECT * FROM (
+             SELECT coalesce(f.match_id, 'sha256:' || substr(f.sha256, 1, 16)) AS match_id, NULL, NULL, NULL, f.added_at,
+                    NULL, NULL, f.status
+             FROM replay_files f
+             WHERE f.match_id IS NULL OR f.match_id NOT IN (SELECT match_id FROM replays)
+             QUALIFY row_number() OVER (PARTITION BY coalesce(f.match_id, f.sha256) ORDER BY f.updated_at DESC) = 1)),
+         me AS (SELECT match_id, any_value(agent) AS agent, any_value(team) AS team FROM players WHERE is_me GROUP BY match_id),
+         c AS (SELECT c.match_id, count(*) AS n, count(*) FILTER (WHERE r.clip_id IS NULL) AS u
+               FROM clips c LEFT JOIN reviews r ON r.clip_id = c.id GROUP BY c.match_id)
+         SELECT m.*, me.agent, me.team, coalesce(c.n, 0) AS clips, coalesce(c.u, 0) AS unreviewed
+         FROM m LEFT JOIN me USING (match_id) LEFT JOIN c USING (match_id)
+         ORDER BY coalesce(m.played_at, m.added_at) DESC, m.match_id LIMIT $limit`,
+        { limit },
+      );
+      return rows.map((r) =>
+        MatchRow.parse({
+          matchId: r["match_id"], map: strOrNull(r["map"]), mode: strOrNull(r["mode"]), playedAt: numOrNull(r["played_at"]),
+          addedAt: num(r["added_at"]), score: strOrNull(r["score"]), rounds: numOrNull(r["rounds"]), status: r["status"],
+          agent: strOrNull(r["agent"]), team: strOrNull(r["team"]), clips: num(r["clips"]), unreviewed: num(r["unreviewed"]),
+        }),
+      );
     });
   }
 
