@@ -14,6 +14,7 @@ const CHECKS: Record<CoachToPage["type"], (m: Record<string, unknown>) => string
   setBadge: (m) => (nat(m.count) ? null : "count"),
   matchList: (m) => (Array.isArray(m.matches) && m.matches.length <= 500 && m.matches.every((x) => obj(x) && str(x.matchId) && nat(x.mistakes)) ? null : "matches"),
   importStatus: (m) => (obj(m.status) && IMPORT_STATES.has(m.status.state as string) && nat(m.status.added) && nat(m.status.duplicates) && nat(m.status.rejected) ? null : "status"),
+  replayProgress: (m) => (obj(m.progress) && nat(m.progress.total) && nat(m.progress.ready) && Array.isArray(m.progress.jobs) && m.progress.jobs.length <= 100 ? null : "progress"),
   requestResults: (m) => (nat(m.since) ? null : "since"),
   requestDrills: () => null,
   requestPlaylists: () => null,

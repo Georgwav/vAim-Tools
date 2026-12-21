@@ -5,6 +5,7 @@
  *   watchClip     → viewer window (3D player) at that clip
  *   replaysOpened → matchList (also sent on attach and after every analysis)
  *   watchMatch    → 3D player for that match, at its first mistake or round 1
+ *   (progress)    → replayProgress: every file in the pipeline with its stage, as it changes
  *   importReplays → Coach's own file/folder picker, copy + analyse the .vrf files, importStatus, then matchList
  *   gameLook      → crosshair and display settings for the 3D player
  *   trainClip     → `AI · ` drill that replays that fight (else one for the clip's weakness) in an
@@ -18,6 +19,7 @@ import type { Clip, ClipSummary, CoachConfig, DrillTemplate, GameLook, ImportPic
 import { drillForClip, mapIdOf, mapNameOf, paramsFor } from "@vaim-coach/drills";
 import type { CoachData } from "../api/index.js";
 import { buildCarryOver } from "../db/carry-over.js";
+import { drainImportQueue } from "../api/import-queue.js";
 import { matchList, type MatchListLookups } from "../db/match-list.js";
 import type { Logger } from "../api/log.js";
 import { NotFoundError, vrfFilesIn, type TrainResult } from "../api/ops.js";
@@ -52,7 +54,12 @@ export interface ControllerOptions {
    * for "folder"); null or [] when the user cancels. Omitted (tests without a picker, headless): imports fail politely.
    */
   pickReplays?: (pick: ImportPick) => Promise<readonly string[] | null>;
+  /** The user asked to import: a Coach the game started in the background may download what it needs from now on. */
+  onImport?: () => void;
 }
+
+/** Progress is sent at most this often. */
+const PROGRESS_MS = 100;
 
 export const TRAIN_PLAYLIST = "Train this";
 const TRAIN_ROUNDS = 3;
@@ -78,6 +85,12 @@ export class CoachController {
   private off: (() => void) | null = null;
   private busy = Promise.resolve();
   private importing: Promise<void> | null = null;
+  private queue: Promise<void> = Promise.resolve();
+  /** How the last import ended, while no page was there to hear it. */
+  private unsent: ImportStatus | null = null;
+  private progressTimer: NodeJS.Timeout | null = null;
+  private progressDirty = false;
+  private stopWatching: (() => void)[] = [];
 
   constructor(private readonly o: ControllerOptions) {}
 
@@ -85,6 +98,16 @@ export class CoachController {
     this.off = this.o.channel.onMessage((m) => {
       this.busy = this.busy.then(() => this.handle(m)).catch((e: unknown) => this.o.log.error("page message failed", { type: m.type, error: String(e).slice(0, 500) }));
     });
+    const { ops } = this.o.data;
+    this.stopWatching = [
+      ops.progress.onChange(() => {
+        this.progressTimer ??= setTimeout(() => {
+          this.progressTimer = null;
+          void this.sendProgress();
+        }, PROGRESS_MS);
+      }),
+      ops.onSettled(() => void this.refreshAll()),
+    ];
     this.timer = setInterval(() => void this.refreshPanel(), this.o.refreshMs ?? 30_000);
     this.timer.unref();
   }
@@ -92,6 +115,56 @@ export class CoachController {
   stop(): void {
     this.off?.();
     if (this.timer) clearInterval(this.timer);
+    if (this.progressTimer) clearTimeout(this.progressTimer);
+    for (const off of this.stopWatching.splice(0)) off();
+  }
+
+  /** Every replay being read and its stage. Deferred while the pointer is locked; never throws. */
+  async sendProgress(): Promise<void> {
+    if (!this.o.channel.attached()) return;
+    if (this.locked) {
+      this.progressDirty = true;
+      return;
+    }
+    this.progressDirty = false;
+    await this.o.channel
+      .post({ type: "replayProgress", progress: this.o.data.ops.progress.snapshot() })
+      .catch((e: unknown) => void this.o.log.warn("replay progress not sent", { error: String(e).slice(0, 300) }));
+  }
+
+  private async sendImportStatus(s: Partial<ImportStatus> & Pick<ImportStatus, "state">): Promise<void> {
+    const status: ImportStatus = { added: 0, duplicates: 0, rejected: 0, error: null, ...s };
+    const got = await this.o.channel.post({ type: "importStatus", status }).catch((e: unknown) => {
+      this.o.log.warn("import status not sent", { error: String(e) });
+      return 0;
+    });
+    this.unsent = got || status.state === "importing" || status.state === "picking" ? null : status;
+  }
+
+  /** The page (re)opened its Replays or attached: what it may have missed. */
+  private async catchUp(): Promise<void> {
+    await this.refreshMatches();
+    await this.sendProgress();
+    if (this.unsent && this.o.channel.attached()) await this.sendImportStatus(this.unsent);
+  }
+
+  /** Takes the replays picked in the game (import-queue), one request after the other. Works without an attached page. */
+  importQueued(): Promise<void> {
+    this.queue = this.queue
+      .then(async () => {
+        const taken = await drainImportQueue(this.o.data.paths, this.o.log, async (files) => {
+          this.o.onImport?.();
+          await this.sendImportStatus({ state: "importing" });
+          const counts = await this.o.data.ops.importReplays(files);
+          await this.sendImportStatus({ state: "done", ...counts });
+        });
+        if (taken) await this.refreshMatches();
+      })
+      .catch(async (e: unknown) => {
+        this.o.log.error("import queue failed", { error: String(e).slice(0, 500) });
+        await this.sendImportStatus({ state: "failed", error: "These files could not be imported." });
+      });
+    return this.queue;
   }
 
   /** Sends the skin setting to the page when it changed (or the page reloaded). Never fails the caller. */
@@ -123,9 +196,10 @@ export class CoachController {
           await data.inbox.process().catch((e: unknown) => log.error("inbox pass failed", { error: String(e) }));
         }
         await this.refreshPanel();
-        return this.refreshMatches();
+        void this.importQueued();
+        return this.catchUp();
       case "replaysOpened":
-        return this.refreshMatches();
+        return this.catchUp();
       case "importReplays":
         // Not awaited: the picker stays open as long as the user likes, and other page messages must not wait for it.
         if (!this.importing) this.importing = this.importReplays(m.pick).finally(() => (this.importing = null));
@@ -142,6 +216,7 @@ export class CoachController {
         if (m.locked) this.o.viewer.close(); // nothing runs during a round
         if (!m.locked && this.dirty) await this.refreshPanel();
         if (!m.locked && this.matchesDirty) await this.refreshMatches();
+        if (!m.locked && this.progressDirty) await this.sendProgress();
         return;
       case "watchClip":
         await this.o.viewer.watch(m.clipId, m.over);
@@ -175,16 +250,14 @@ export class CoachController {
 
   /** Import button: pick, copy and analyse, telling the page how it goes. One import at a time. */
   async importReplays(pick: ImportPick): Promise<void> {
-    const status = (s: Partial<ImportStatus> & Pick<ImportStatus, "state">) =>
-      this.o.channel
-        .post({ type: "importStatus", status: { added: 0, duplicates: 0, rejected: 0, error: null, ...s } })
-        .catch((e: unknown) => void this.o.log.warn("import status not sent", { error: String(e) }));
+    const status = (s: Partial<ImportStatus> & Pick<ImportStatus, "state">) => this.sendImportStatus(s);
+    this.o.onImport?.();
     if (!this.o.pickReplays) {
       await status({ state: "failed", error: "This Coach build can't open a file picker." });
       return;
     }
     try {
-      await status({ state: "picking" });
+      void status({ state: "picking" });
       const picked = (await this.o.pickReplays(pick)) ?? [];
       if (!picked.length) {
         await status({ state: "canceled" });
@@ -276,7 +349,20 @@ export class CoachController {
         return [];
       }),
     ]);
-    const r = last[0] ?? null;
+    const progress = this.o.data.ops.progress;
+    const busy = progress.active() ? progress.snapshot() : null;
+    // The newest match, if it is not analysed (yet): being read, failed, or waiting for a newer replay reader.
+    const pending = progress.shown().filter((j) => j.stage !== "done").sort((a, b) => (b.playedAt ?? Infinity) - (a.playedAt ?? Infinity))[0];
+    const analysed = last[0] ?? null;
+    if (pending && (!analysed || (pending.playedAt ?? Infinity) >= (analysed.playedAt ?? analysed.addedAt))) {
+      return {
+        ...this.panelBase(counts.unreviewed, carryOver),
+        progress: busy && { ready: busy.ready, total: busy.total },
+        lastReplay: { matchId: pending.matchId ?? pending.id, map: null, score: null, status: pending.status, playedAt: pending.playedAt },
+        clips: [],
+      };
+    }
+    const r = analysed;
     const clips = r ? await db.listClips({ matchId: r.matchId, status: "all", limit: 3 }) : [];
     const report = r ? await db.getReport(r.matchId).catch((e: unknown) => {
       this.o.log.warn("panel: report unreadable", { matchId: r.matchId, error: String(e).slice(0, 500) });
@@ -284,14 +370,21 @@ export class CoachController {
     }) : null;
     const usual = new Map((report?.metrics ?? []).map((m) => [m.metric, m.provisional ? null : m.baseline]));
     const agent = report?.match.agent ?? null;
-    const feats = Object.values(this.o.channel.features());
-    const failing = feats.filter((f) => !f.ok).length;
     return {
-      unreviewed: counts.unreviewed,
+      ...this.panelBase(counts.unreviewed, carryOver),
+      progress: busy && { ready: busy.ready, total: busy.total },
       lastReplay: r ? { matchId: r.matchId, map: mapNameOf(mapIdOf(r.map) ?? r.map ?? "") || null, score: r.score, status: r.status,
         // an agent id instead of a name (names were offline at ingest) is not shown
         agent: agent && !/^[0-9a-f]{8}-/i.test(agent) ? agent.slice(0, 64) : null, playedAt: r.playedAt, fights: report?.match.engagements ?? null } : null,
       clips: clips.map((c) => ({ ...summary(c), usual: usual.get(c.dominant) ?? null })),
+    };
+  }
+
+  private panelBase(unreviewed: number, carryOver: PanelState["carryOver"]): Pick<PanelState, "unreviewed" | "health" | "update" | "carryOver"> {
+    const feats = Object.values(this.o.channel.features());
+    const failing = feats.filter((f) => !f.ok).length;
+    return {
+      unreviewed,
       health: !this.o.channel.attached() || !feats.length ? "down" : failing ? "degraded" : "ok",
       update: {
         coach: this.o.updates?.coach() ?? "current",

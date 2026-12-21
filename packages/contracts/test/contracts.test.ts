@@ -235,3 +235,16 @@ describe("ui skin", () => {
     expect(CoachToPage.parse({ v: 1, id: "c1", type: "setSkin", enabled: false, motion: "reduced" }).type).toBe("setSkin");
   });
 });
+describe("replay progress and background start", () => {
+  const job = { id: "j1", matchId: null, name: "a.vrf", playedAt: null, stage: "waiting", reason: null };
+  it("carries real stages, and states from before it still parse", async () => {
+    const { GameInfo, ImportRequest, LaunchInfo, ReplayProgress } = await import("../src/index.js");
+    expect(ReplayProgress.parse({ total: 5, ready: 2, failed: 0, jobs: [job] }).jobs).toHaveLength(1);
+    expect(() => ReplayProgress.parse({ total: 1, ready: 0, failed: 0, jobs: [{ ...job, stage: "42%" }] })).toThrow();
+    const old = { unreviewed: 0, lastReplay: null, clips: [], health: "ok", update: { coach: "current", openVaim: "unknown", parser: "current" } };
+    expect(PanelState.parse(old).progress).toBeUndefined();
+    expect(LaunchInfo.safeParse({ v: 1, exe: "C:\\c\\vaim-coach.exe", version: "1.0.0" }).success).toBe(false); // no attach support
+    expect(GameInfo.safeParse({ v: 1, pid: 4, port: 80 }).success).toBe(false);
+    expect(ImportRequest.safeParse({ v: 1, id: "x", createdAt: 1, files: [] }).success).toBe(false);
+  });
+});

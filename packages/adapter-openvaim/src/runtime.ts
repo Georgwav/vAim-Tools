@@ -2,7 +2,7 @@
 // queues outgoing messages while the pointer is locked (CLAUDE.md rule 6). Knows nothing about openVaim:
 // everything it touches in the game goes through hooks/.
 import { BRIDGE_PROTOCOL } from "./constants.js";
-import type { CoachToPage, Feature, FeatureMatrix, ImportPick, MatchSummary, PageToCoach, PanelState } from "@vaim-coach/contracts";
+import type { CoachToPage, Feature, FeatureMatrix, ImportPick, MatchSummary, PageToCoach, PanelState, ReplayProgress } from "@vaim-coach/contracts";
 import { checkCoachToPage } from "./validate.js";
 import { HOOKS } from "./hooks/index.js";
 import { probeAll } from "./features.js";
@@ -60,6 +60,8 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   let replays: ReplaysView | null = null;
   /** The last matchList from Coach (null until the first one). */
   let matches: MatchSummary[] | null = null;
+  /** The last replayProgress from Coach (null until the first one). */
+  let progress: ReplayProgress | null = null;
   /** The page's own Replays screen (vAim main menu) once Coach is connected to it, and how to let go of it. */
   let host: NativeReplays | null = null;
   let hostOff: (() => void) | null = null;
@@ -169,6 +171,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       alive: () => alive && (options.connected?.() ?? true),
     });
     if (matches) next.setMatches(matches);
+    if (progress) next.setProgress(progress);
   }
 
   function setMatchList(list: MatchSummary[]): void {
@@ -189,6 +192,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       case "panelState": setPanelState(msg.state); return null;
       case "setBadge": setBadge(msg.count); return null;
       case "matchList": setMatchList(msg.matches); return null;
+      case "replayProgress": progress = msg.progress; host?.setProgress(progress); return null;
       case "importStatus": host?.setImportStatus(msg.status); replays?.setImportStatus(msg.status); return null;
       case "setSkin": need("skin"); applySkin(msg.enabled, msg.motion); return null;
       case "requestResults": need("roundHistory"); post({ type: "roundResults", results: listResults(msg.since) }); return null;

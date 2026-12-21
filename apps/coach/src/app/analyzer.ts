@@ -59,6 +59,13 @@ export const exportDirFor = (paths: CoachPaths, sha256: string) => join(paths.re
 /** Done when vrfkit and every derived table finished (a crash mid-export leaves no manifest/profiles). */
 const exported = (dir: string) => existsSync(join(dir, "manifest.json")) && existsSync(join(dir, DERIVED.gunfight));
 
+/** First round start to last round end, from the rounds alone. null when the replay does not say when the last one ended. */
+export function playingTime(rounds: MatchData["rounds"]): number | null {
+  const from = rounds[0]?.start_ms;
+  const to = rounds.at(-1)?.end_ms;
+  return from !== undefined && to != null && to > from ? Math.round(to - from) : null;
+}
+
 export function createAnalyzer(o: AnalyzerOptions): (file: ReplayFile, db: CoachDb) => Promise<void> {
   const now = o.now ?? Date.now;
   const loader: MatchLoader = o.loader ?? {
@@ -150,6 +157,7 @@ export function createAnalyzer(o: AnalyzerOptions): (file: ReplayFile, db: Coach
         analyzedAt: at,
         score: final?.score ?? null,
         rounds: match.rounds.length,
+        durationMs: playingTime(match.rounds),
       },
       players,
       calibration: res.calibrationRow,

@@ -13,6 +13,12 @@ export interface CoachPaths {
   replays: string;
   /** Copies of .vrf files imported from the Replays home. */
   imports: string;
+  /** Import requests written by the game. */
+  importQueue: string;
+  /** Where the installed Coach is, for the game. */
+  launchJson: string;
+  /** The running game's own debug port. */
+  gameJson: string;
   logs: string;
   undo: string;
   /** VALORANT's Demos folder (config.demos.folder overrides it at runtime). */
@@ -33,6 +39,9 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env): CoachPaths {
     inboxFailed: join(inbox, "failed"),
     replays: join(home, APP_FILES.replaysDir),
     imports: join(home, APP_FILES.importsDir),
+    importQueue: join(home, APP_FILES.importQueueDir),
+    launchJson: join(home, APP_FILES.launch),
+    gameJson: join(home, APP_FILES.game),
     logs: join(home, APP_FILES.logsDir),
     undo: join(home, APP_FILES.undoDir),
     demos: env["VAIM_DEMOS_DIR"] ?? join(localAppData, "VALORANT", "Saved", "Demos"),

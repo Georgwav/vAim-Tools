@@ -6,6 +6,7 @@
  */
 import { MATCH_LIST_MAX, MatchSummary, type ReplayStatus } from "@vaim-coach/contracts";
 import { mapIdOf, mapNameOf } from "@vaim-coach/drills";
+import { plainReason } from "../api/progress.js";
 import type { CoachDb, MatchRow } from "./database.js";
 
 export { MATCH_LIST_MAX };
@@ -78,6 +79,8 @@ export async function buildMatchList(rows: readonly MatchRow[], o: MatchListLook
       duels: r.duels,
       firstBullets: r.firstBullets,
       clips: r.topClips,
+      durationMs: r.durationMs,
+      reason: plainReason(r.status, r.statusDetail),
     });
     if (s.success) out.push(s.data);
     else warn("match list: row dropped", { matchId: r.matchId.slice(0, 128), error: s.error.message.slice(0, 300) });

@@ -61,9 +61,53 @@ export const APP_FILES = {
   replaysDir: "replays",
   /** .vrf files the user imported from the Replays home (copies; VALORANT's Demos folder is watched in place). */
   importsDir: "imports",
+  /** ImportRequest files from the game, taken when Coach starts or is poked with ATTACH_FLAG. */
+  importQueueDir: "import-queue",
+  /** LaunchInfo, written by the installed Coach. */
+  launch: "launch.json",
+  /** GameInfo, written by a game that opened its own debug port. */
+  game: "game.json",
   logsDir: "logs",
   undoDir: "undo",
 } as const;
+
+/**
+ * A game build that knows Coach (vAim) starts the installed Coach by itself, in the background:
+ *   1. launch.json tells it where Coach is and that this Coach understands ATTACH_FLAG. An older Coach writes no such
+ *      file and must not be started this way: it would close the running game to restart it with a debug port.
+ *   2. If launch.json is there when the game starts, the game opens a debug port on 127.0.0.1 and writes game.json.
+ *   3. The game runs `<exe> --attach`. Coach (the running one, if there is one) then attaches to game.json's port and
+ *      takes the import queue. With this flag Coach never starts, closes or restarts the game, and shows no window.
+ */
+export const ATTACH_FLAG = "--attach";
+
+/** launch.json */
+export const LaunchInfo = z.object({
+  v: z.literal(1),
+  /** Absolute path of vaim-coach.exe. */
+  exe: z.string().min(1).max(1024),
+  version: z.string().max(64),
+  attach: z.literal(true),
+});
+export type LaunchInfo = z.infer<typeof LaunchInfo>;
+
+/** game.json. Stale after a crash: check that pid runs and the port answers. */
+export const GameInfo = z.object({
+  v: z.literal(1),
+  pid: z.number().int().positive(),
+  port: z.number().int().min(1024).max(65535),
+});
+export type GameInfo = z.infer<typeof GameInfo>;
+
+/** import-queue/<id>.json: replays picked in the game while Coach may not run. Coach deletes the file once taken. */
+export const ImportRequest = z.object({
+  v: z.literal(1),
+  id: Id,
+  createdAt: EpochMs,
+  /** Absolute paths of .vrf files. Coach checks each one again. */
+  files: z.array(z.string().min(1).max(4096)).min(1).max(500),
+});
+export type ImportRequest = z.infer<typeof ImportRequest>;
 
 /** Log line format: JSON lines, rotated at 5 MB. */
 export const LOG_ROTATE_BYTES = 5 * 1024 * 1024;

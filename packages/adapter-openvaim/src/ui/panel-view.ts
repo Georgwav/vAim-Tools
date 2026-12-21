@@ -362,7 +362,7 @@ export function createPanel(host: HTMLElement, onAction: (action: PanelAction) =
     if (first) fix(first, 0, lead);
     else {
       const [tag, say, text] = STAGE[mode];
-      lead.append(el("div", "vc-cp-tag", tag), el("h3", "vc-cp-say", say), el("div", "vc-cp-usual", text));
+      lead.append(el("div", "vc-cp-tag", tag), el("h3", "vc-cp-say", say), el("div", "vc-cp-usual", mode === "analyzing" && state.progress ? `${state.progress.ready} of ${state.progress.total} ready. ${text}` : text));
       if (mode === "analyzing") {
         const at = (BUSY as readonly string[]).indexOf(state.lastReplay?.status ?? "");
         const steps = el("ol", "vc-cp-steps");

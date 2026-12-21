@@ -10,17 +10,19 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray } from "electron";
 import electronUpdater from "electron-updater";
-import type { ImportPick, PanelState } from "@vaim-coach/contracts";
+import { ATTACH_FLAG, type ImportPick, type PanelState } from "@vaim-coach/contracts";
 import type { ViewerPayload } from "@vaim-coach/viewer";
 import { fileLogger } from "../api/log.js";
 import { resolvePaths } from "../db/paths.js";
-import { createCoachLauncher, createTray, findOpenVaim, loadAdapterBundle, type CoachSession, type ElectronLike } from "../launcher/index.js";
+import { createCoachLauncher, createTray, defaultKillSwitchDeps, findOpenVaim, loadAdapterBundle, readGameInfo, writeLaunchInfo, type CoachSession, type ElectronLike } from "../launcher/index.js";
 import { viewerHtml } from "../viewer/html.js";
 import { povWindow } from "./pov-window.js";
 import type { PageChannel } from "../app/services.js";
 import { loadConfig, sessionChannel, startCoach, type Coach } from "../app/index.js";
 
 const { autoUpdater } = electronUpdater;
+/** How long a Coach the game started stays after the game closed. */
+const UNUSED_MS = 60_000;
 const paths = resolvePaths();
 const log = fileLogger(paths.logs, "coach");
 const launcherLog = { debug: () => {}, info: log.info, warn: log.warn, error: log.error };
@@ -108,6 +110,20 @@ async function connectClaude(getCoach: () => Coach | null): Promise<void> {
   });
 }
 
+/** openVaim runs without a debug port, so only a restart links it. It may be in use (or in a round): ask. */
+async function confirmRestart(): Promise<boolean> {
+  const r = await dialog.showMessageBox({
+    type: "question",
+    title: "vAim Coach",
+    message: "Restart openVaim now?",
+    detail: "openVaim is already open. Coach shows up in it after one restart.",
+    buttons: ["Restart openVaim", "Not now"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  return r.response === 0;
+}
+
 async function saveOpenVaimPath(exe: string): Promise<void> {
   const raw = existsSync(paths.config) ? (JSON.parse(await readFile(paths.config, "utf8")) as Record<string, unknown>) : {};
   await mkdir(paths.home, { recursive: true });
@@ -119,18 +135,33 @@ async function main(): Promise<void> {
     app.quit();
     return;
   }
+  // Started by the game (contracts ATTACH_FLAG): link to it, import, no windows, never touch the game itself, no
+  // downloads until the user imports, and quit once the game is gone. A normal start later makes it a normal Coach.
+  let background = process.argv.includes(ATTACH_FLAG);
+  let onSecond: ((byGame: boolean) => void) | null = null;
+  const early: boolean[] = [];
+  app.on("second-instance", (_e, argv) => {
+    const byGame = argv.includes(ATTACH_FLAG);
+    if (onSecond) onSecond(byGame);
+    else early.push(byGame);
+  });
   await app.whenReady();
   app.on("window-all-closed", () => {
     /* tray app: stay alive without windows */
   });
-  setupUpdater();
+  if (app.isPackaged) await writeLaunchInfo(paths.launchJson, { exe: process.execPath, version: app.getVersion() }).catch((e: unknown) => log.warn("launch.json not written", { error: String(e) }));
 
   const config = await loadConfig(paths, log);
+  let fromTray = false;
   const launcher = await createCoachLauncher({
     ...(config.openVaimPath ? { configuredExePath: config.openVaimPath } : {}),
     loadBundle: () => loadAdapterBundle(asset("adapter.js")),
     log: launcherLog,
     takeoverOnStart: true,
+    confirmTakeover: async () => fromTray || confirmRestart(),
+    findGame: () => readGameInfo(paths.gameJson),
+    // Shift may well be held in the game right now: it only means "without Coach" when the user starts Coach.
+    ...(background ? { killSwitchDeps: { ...defaultKillSwitchDeps, readModifierKeys: async () => null } } : {}),
   });
   const session: CoachSession | null = launcher.session;
 
@@ -145,6 +176,8 @@ async function main(): Promise<void> {
       exe: async () => (await findOpenVaim({ configuredPath: config.openVaimPath ?? undefined }))?.exePath ?? null,
       pageJs: () => readFile(asset("pov.js"), "utf8"),
     },
+    autoDownload: !background,
+    onDownloadsAllowed: setupUpdater,
     // The analysis worker is an ES module: in the installed app it loads from disk, not from inside app.asar.
     workerUrl: pathToFileURL(unpacked("worker.mjs")),
     // Claude runs `<this exe> <app.asar.unpacked>/dist/mcp.mjs` with ELECTRON_RUN_AS_NODE=1: plain Node, no install.
@@ -167,8 +200,26 @@ async function main(): Promise<void> {
     }
     app.exit(0);
   };
+  /** Background only: the game is closed (or could not be linked) and every import is done. */
+  let leaving = false;
+  const unused = () => background && session?.status.launcher.kind === "stopped";
+  async function quitWhenUnused(): Promise<void> {
+    if (leaving || !unused()) return;
+    leaving = true;
+    // Long enough for a game that restarts, or one that asks again.
+    await new Promise((r) => setTimeout(r, UNUSED_MS));
+    await coach?.controller.importQueued();
+    await coach?.data.ops.idle();
+    leaving = false;
+    if (!unused()) return;
+    log.info("game closed, background Coach quits");
+    await quit();
+  }
   const { update } = createTray({ Tray, Menu, nativeImage } as unknown as ElectronLike, {
-    restart: () => void session?.start(),
+    restart: () => {
+      fromTray = true;
+      void session?.start().finally(() => (fromTray = false));
+    },
     locate: () =>
       void dialog
         .showOpenDialog({ title: "Locate openVaim.exe", properties: ["openFile"], filters: [{ name: "openVaim", extensions: ["exe"] }] })
@@ -186,12 +237,25 @@ async function main(): Promise<void> {
   if (session) {
     session.on("status", (s) => update(s, exeFound));
     update(session.status, exeFound);
-    await session.start();
-    // Coach stays in the tray when openVaim closes: starting it again opens openVaim again.
-    app.on("second-instance", () => {
+    const link = () => session.link().catch((e: unknown) => (log.error("attach failed", { error: String(e) }), false));
+    onSecond = (byGame) => {
+      if (byGame) {
+        void link();
+        void coach?.controller.importQueued();
+        return;
+      }
+      if (background) {
+        background = false;
+        coach?.allowDownloads();
+      }
+      // Coach stays in the tray when openVaim closes: starting it again opens openVaim again.
       const k = session.status.launcher.kind;
       if (k === "stopped" || k === "failed" || k === "idle") void session.start().catch((e: unknown) => log.error("restart failed", { error: String(e) }));
-    });
+    };
+    session.on("status", () => void quitWhenUnused());
+    if (background) await link();
+    else await session.start();
+    for (const byGame of early.splice(0)) onSecond(byGame);
   } else {
     update({ launcher: { kind: "idle" }, injected: false, features: {} }, exeFound);
   }
@@ -200,6 +264,7 @@ async function main(): Promise<void> {
 
 void main().catch((e: unknown) => {
   log.error("coach failed to start", { error: e instanceof Error ? (e.stack ?? e.message) : String(e) });
+  if (process.argv.includes(ATTACH_FLAG)) return app.exit(1); // nobody started it by hand: no dialog over the game
   void dialog.showErrorBox("vaim-coach", `Coach could not start: ${String(e)}`);
   app.exit(1);
 });

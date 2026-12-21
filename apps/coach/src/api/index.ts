@@ -61,7 +61,7 @@ export async function startCoachData(opts: StartOptions): Promise<CoachData> {
     async stop() {
       await watcher.stop();
       await api.stop();
-      await ops.idle();
+      await ops.stop();
       db.close();
     },
   };

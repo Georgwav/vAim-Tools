@@ -494,6 +494,22 @@ describe("a page that draws Replays itself (window.__aimReplays)", () => {
     expect(document.querySelector(`[data-act="${REPLAYS_ACT}"]`)).toBeNull(); // ours steps aside
   });
 
+  it("passes the reading progress on, also to a host that comes later, and not to one from before it", async () => {
+    const progress = { total: 5, ready: 2, failed: 0, jobs: [{ id: "j1", matchId: null, name: "a.vrf", playedAt: null, stage: "reading", reason: null }] };
+    w.__aimReplays = fakeHost(); // has no setProgress
+    await start();
+    await rt!.receive(msg("replayProgress", { progress }));
+    expect(sent.find((m) => m.type === "ack" && m.id === "c-replayProgress")).toMatchObject({ ok: true });
+    const got: unknown[] = [];
+    w.__aimReplays = { ...fakeHost(), setProgress: (p: unknown) => got.push(p) };
+    rt!.dispose();
+    await start();
+    await rt!.receive(msg("replayProgress", { progress }));
+    expect(got).toEqual([progress]);
+    await rt!.receive({ v: 1, id: "bad", type: "replayProgress", progress: { total: 1 } });
+    expect(got).toHaveLength(1);
+  });
+
   it("ignores a host of another version or shape, and never throws from a broken one", async () => {
     w.__aimReplays = { version: 2, connect() {}, setMatches() {}, setImportStatus() {}, close() {} };
     expect(nativeReplays()).toBeNull();
