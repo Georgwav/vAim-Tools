@@ -2,7 +2,7 @@
 // queues outgoing messages while the pointer is locked (CLAUDE.md rule 6). Knows nothing about openVaim:
 // everything it touches in the game goes through hooks/.
 import { BRIDGE_PROTOCOL } from "./constants.js";
-import type { CoachToPage, Feature, FeatureMatrix, MatchSummary, PageToCoach, PanelState } from "@vaim-coach/contracts";
+import type { CoachToPage, Feature, FeatureMatrix, ImportPick, MatchSummary, PageToCoach, PanelState } from "@vaim-coach/contracts";
 import { checkCoachToPage } from "./validate.js";
 import { HOOKS } from "./hooks/index.js";
 import { probeAll } from "./features.js";
@@ -20,7 +20,7 @@ import { mountCollectionOverview } from "./hooks/collection-overview.js";
 import { mountBackNav } from "./hooks/back-nav.js";
 import { nativeUi, watchNative } from "./hooks/native.js";
 import { dropTheme } from "./theme.js";
-import { mountReplaysEntry, replaysArt, replaysStage, setReplaysActive, setReplaysSummary } from "./hooks/replays-home.js";
+import { mountReplaysEntry, nativeReplays, replaysArt, replaysStage, setReplaysActive, setReplaysSummary, type NativeReplays } from "./hooks/replays-home.js";
 import { ensureStyles } from "./ui/styles.js";
 import { createPanel, type PanelAction, type PanelView } from "./ui/panel-view.js";
 import { createReplays, type ReplaysView } from "./ui/replays-view.js";
@@ -36,6 +36,8 @@ export interface RuntimeOptions {
   /** Delivers one JSON message to Coach; returns false if the binding is not there (yet). */
   send: (json: string) => boolean;
   url?: string;
+  /** Is Coach still connected (its binding there)? Default: yes. A page's own Replays screen asks when it opens. */
+  connected?: () => boolean;
 }
 
 export interface Runtime {
@@ -56,6 +58,9 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   let replays: ReplaysView | null = null;
   /** The last matchList from Coach (null until the first one). */
   let matches: MatchSummary[] | null = null;
+  /** The page's own Replays screen (vAim main menu) once Coach is connected to it, and how to let go of it. */
+  let host: NativeReplays | null = null;
+  let hostOff: (() => void) | null = null;
   const disposers: (() => void)[] = [];
 
   function flush(): void {
@@ -122,6 +127,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       onWatch(matchId) { sendLook(); post({ type: "watchMatch", matchId, over: screenRect() }); },
       onClose() { setReplaysActive(false); },
       art: replaysArt,
+      onImport(pick) { post({ type: "importReplays", pick }); },
     });
     if (matches) replays.setMatches(matches);
     return replays;
@@ -129,7 +135,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
 
   /** Opens the Replays screen over the lobby stage from its picker band: shows the last list at once and asks Coach for a fresh one. */
   function openReplays(): void {
-    if (inRound()) return;
+    if (inRound() || host) return;
     const stage = replaysStage();
     const view = stage && ensureReplays();
     if (!stage || !view || view.isOpen()) return;
@@ -139,8 +145,25 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     post({ type: "replaysOpened" });
   }
 
+  /** A page that draws Replays itself gets Coach as its source; Coach then adds no band or screen of its own. */
+  function attachHost(): void {
+    const next = nativeReplays();
+    if (!next || next === host || !alive) return;
+    hostOff?.();
+    host = next;
+    replays?.hide();
+    hostOff = next.connect({
+      watch(matchId) { if (typeof matchId !== "string" || !matchId || inRound()) return; sendLook(); post({ type: "watchMatch", matchId: matchId.slice(0, 128), over: screenRect() }); },
+      import(pick: ImportPick) { if (pick === "files" || pick === "folder") post({ type: "importReplays", pick }); },
+      refresh() { post({ type: "replaysOpened" }); },
+      alive: () => alive && (options.connected?.() ?? true),
+    });
+    if (matches) next.setMatches(matches);
+  }
+
   function setMatchList(list: MatchSummary[]): void {
     matches = list;
+    host?.setMatches(list);
     setReplaysSummary(list.length, list.filter((m) => m.status === "ready" && m.unreviewed > 0).length, list[0]?.map ?? null);
     replays?.setMatches(list); // renders now only if the screen is open, else on the next open
   }
@@ -155,6 +178,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       case "panelState": setPanelState(msg.state); return null;
       case "setBadge": setBadge(msg.count); return null;
       case "matchList": setMatchList(msg.matches); return null;
+      case "importStatus": host?.setImportStatus(msg.status); replays?.setImportStatus(msg.status); return null;
       case "setSkin": need("skin"); applySkin(msg.enabled, msg.motion); return null;
       case "requestResults": need("roundHistory"); post({ type: "roundResults", results: listResults(msg.since) }); return null;
       case "requestDrills": need("drillsRead"); post({ type: "drills", drills: await listDrills() }); return null;
@@ -221,6 +245,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       const p = ensurePanel();
       if (p?.toggle()) { sendLook(); post({ type: "panelOpened" }); }
     });
+    attachHost();
     mountReplaysEntry({ open: openReplays, leave: () => replays?.hide(), place: (rect) => replays?.place(rect) });
     watchPanelVisibility(() => { panel?.hide(); replays?.hide(); });
     if (!nativeUi()) { // a native v2 page draws its own Collection and owns Esc (both also re-check at the moment of use)
@@ -240,6 +265,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   onUnlock(flush);
   let timer: ReturnType<typeof setTimeout> | null = null;
   watchPage(() => {
+    if (!host) attachHost(); // the page's UI scripts may define its Replays after the adapter started
     if (timer) return;
     timer = setTimeout(() => { timer = null; reprobe(); }, REPROBE_MS);
   }, { childList: true, subtree: true });
@@ -250,6 +276,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     flush,
     dispose() {
       alive = false; disposers.forEach((d) => d());
+      hostOff?.(); hostOff = null; host = null;
       panel?.destroy(); panel = null;
       replays?.destroy(); replays = null; setReplaysActive(false);
     },

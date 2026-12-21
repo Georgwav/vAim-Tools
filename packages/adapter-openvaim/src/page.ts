@@ -18,7 +18,7 @@ if (typeof g[BRIDGE_RECEIVE] !== "function" && isOpenVaimPage()) {
   };
   const ready = new Promise<Runtime>((resolve) => {
     const start = () => {
-      try { resolve(createRuntime({ send })); } catch (e) {
+      try { resolve(createRuntime({ send, connected: () => typeof g[BRIDGE_BINDING] === "function" })); } catch (e) {
         const msg = `adapter failed to start: ${e instanceof Error ? e.message : String(e)}`.slice(0, 2000);
         send(JSON.stringify({ v: 1, id: `boot-${Date.now()}`, type: "log", level: "error", msg }));
       }
