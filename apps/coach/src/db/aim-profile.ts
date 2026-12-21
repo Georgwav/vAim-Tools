@@ -4,6 +4,7 @@
 // Bias sums signed misses and per-direction overshoots over all detailed targets in the window. Both read only a
 // RoundSummary per round, so a round Coach rolled up (targets emptied, summary stored) counts exactly as before.
 import { AimMetricName, AimProfile, type AimMetric, type AimRound, type AimTarget, type DrillTemplate } from "@vaim-coach/contracts";
+import { TemplateParams } from "@vaim-coach/drills";
 
 /** Below this many rounds with a metric, it is shown but never named a weakness. */
 export const MIN_ROUNDS = 3;
@@ -267,6 +268,137 @@ export function buildBias(sums: readonly RoundSummary[]): NonNullable<AimProfile
   return { missYawDeg: yaw, missPitchDeg: pitch, overshootByDir: by, line: parts.join("; ").slice(0, 200) };
 }
 
+// ── drill params: aim the drill at what the data says is weak ───────────────
+
+type Params = Record<string, string | number | boolean>;
+type Bias = NonNullable<AimProfile["bias"]>;
+
+/**
+ * Per-target "this flick shows the weakness" test for metrics measured on targets (null = not measured). The
+ * weak direction and flick size come from these targets, so the drill repeats exactly the flicks that go wrong.
+ */
+const BAD_TARGET: Partial<Record<AimMetricName, (t: AimTarget) => boolean | null>> = {
+  overshoot_share: (t) => (t.stop === null ? null : t.stop === "over"),
+  undershoot_share: (t) => (t.stop === null ? null : t.stop === "under"),
+  settle_ms: (t) => (typeof t.settleMs === "number" ? t.settleMs > SPECS.settle_ms.ref : null),
+  corrections: (t) => (typeof t.corrections === "number" ? t.corrections > SPECS.corrections.ref : null),
+  flick_straightness: (t) => (t.straightness === null ? null : t.straightness < SPECS.flick_straightness.ref),
+  on_target_ms: (t) => (typeof t.onTargetMs === "number" ? t.onTargetMs > SPECS.on_target_ms.ref : null),
+  flick_speed: (t) => (typeof t.peakSpeedDps === "number" ? t.peakSpeedDps < SPECS.flick_speed.ref : null),
+  kill_ms: (t) => (t.killMs === null ? null : t.killMs > SPECS.kill_ms.ref),
+  first_shot_hit_rate: (t) => (t.shots > 0 ? t.hits < t.shots : null),
+  accuracy: (t) => (t.shots > 0 ? t.hits < t.shots : null),
+  miss_err_deg: (t) => (t.missErrDeg === null ? null : t.missErrDeg > SPECS.miss_err_deg.ref),
+  rushed_shot_share: (t) => (typeof t.rushedShots === "number" ? t.rushedShots > 0 : null),
+};
+/** A weak direction / size band needs this many weak flicks. */
+export const PARAM_MIN_BAD = 5;
+/** A direction is "the weak side" when its weak share beats the overall share by this much (absolute and ×). */
+const DIR_MARGIN = 0.05, DIR_RATIO = 1.2;
+
+const quantile = (xs: readonly number[], q: number): number | null => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const i = (s.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+  return (s[lo] ?? 0) + ((s[hi] ?? 0) - (s[lo] ?? 0)) * (i - lo);
+};
+const clampTo = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+const half = (x: number) => Math.round(x * 2) / 2;
+
+/** Weak direction from per-direction shares: the worst one, only if it clearly stands out. */
+function weakDir(by: Record<Dir, number | null>, overall: number | null): Dir | null {
+  const k = DIRS.filter((d) => by[d] !== null).sort((a, b) => (by[b] ?? 0) - (by[a] ?? 0) || DIRS.indexOf(a) - DIRS.indexOf(b))[0];
+  if (k === undefined) return null;
+  const top = by[k] ?? 0, base = overall ?? 0;
+  return top > 0 && top >= base + DIR_MARGIN && top >= base * DIR_RATIO ? k : null;
+}
+
+/** Flick direction, flick size band and distance for a flick weakness, from the window's detailed targets. */
+function flickParams(m: AimMetricName, targets: readonly AimTarget[], bias: Bias | null): Params {
+  const out: Params = {};
+  const bad = BAD_TARGET[m];
+  const judged = bad ? targets.map((t) => ({ t, b: bad(t) })).filter((x): x is { t: AimTarget; b: boolean } => x.b !== null) : [];
+  const weak = judged.filter((x) => x.b).map((x) => x.t);
+  // Direction: per-direction weak share over flicks with a direction.
+  const n: Record<Dir, [number, number]> = { right: [0, 0], up: [0, 0], left: [0, 0], down: [0, 0] };
+  for (const { t, b } of judged) {
+    if (typeof t.flickDirDeg !== "number") continue;
+    const c = n[dirOf(t.flickDirDeg)];
+    c[1]++;
+    if (b) c[0]++;
+  }
+  const withDir = DIRS.reduce((a, d) => a + n[d][1], 0);
+  let dir: Dir | null = null;
+  if (weak.length >= PARAM_MIN_BAD && withDir) {
+    const by = Object.fromEntries(DIRS.map((d) => [d, n[d][1] >= BIAS_MIN_DIR ? n[d][0] / n[d][1] : null])) as Record<Dir, number | null>;
+    dir = weakDir(by, DIRS.reduce((a, d) => a + n[d][0], 0) / withDir);
+  } else if (m === "overshoot_share" && bias) {
+    // Rolled-up rounds keep only overshoot counts per direction.
+    const shares = DIRS.map((d) => bias.overshootByDir[d]).filter((x): x is number => x !== null);
+    dir = weakDir(bias.overshootByDir, meanOf(shares));
+  }
+  out.flickDir = dir ?? "mixed";
+  // Size band: the middle half of the weak flicks' sizes (in the weak direction when there is one).
+  const sized = weak.filter((t) => dir === null || (typeof t.flickDirDeg === "number" && dirOf(t.flickDirDeg) === dir));
+  const angles = (sized.length >= PARAM_MIN_BAD ? sized : weak).map((t) => t.spawnAngleDeg).filter((x): x is number => x !== null && x > 0);
+  if (angles.length >= PARAM_MIN_BAD) {
+    const lo = clampTo(half(quantile(angles, 0.25) ?? 0), 1, 59), hi = clampTo(half(quantile(angles, 0.75) ?? 0), lo + 1, 90);
+    out.flickMinDeg = lo;
+    out.flickMaxDeg = hi;
+  }
+  const dist = median(weak.map((t) => t.distanceM).filter((x): x is number => typeof x === "number" && x > 0));
+  if (dist !== null && weak.length >= PARAM_MIN_BAD) out.distanceM = clampTo(half(dist), 3, 40);
+  return out;
+}
+
+/** Aim telemetry: + = crosshair right / above. Drill params (replay §6): yawBiasDeg > 0 = LEFT, pitchBiasDeg > 0 = LOW. */
+export function biasParams(bias: Bias | null): Params {
+  const out: Params = {};
+  if (bias?.missYawDeg != null && Math.abs(bias.missYawDeg) >= BIAS_DEAD_DEG) out.yawBiasDeg = clampTo(q2(-bias.missYawDeg), -90, 90);
+  if (bias?.missPitchDeg != null && Math.abs(bias.missPitchDeg) >= BIAS_DEAD_DEG) out.pitchBiasDeg = clampTo(q2(-bias.missPitchDeg), -90, 90);
+  return out;
+}
+
+/** create_drill params for one weakness. Deterministic; always valid TemplateParams (else {} → severity only). */
+export function weaknessParams(m: AimMetric, targets: readonly AimTarget[], bias: Bias | null): Params {
+  const s = SPECS[m.metric];
+  const off = Math.max(0, badness({ ...m, trend: null }));
+  const p: Params = { severity: q2(Math.min(1, off)) };
+  const dist = (pick: (t: AimTarget) => boolean) =>
+    median(targets.filter(pick).map((t) => t.distanceM).filter((x): x is number => typeof x === "number" && x > 0));
+  switch (s.template) {
+    case "micro_flick":
+    case "calibration_flicks":
+      Object.assign(p, flickParams(m.metric, targets, bias));
+      if (m.metric === "miss_err_deg" || m.metric === "first_shot_hit_rate" || m.metric === "accuracy") Object.assign(p, biasParams(bias));
+      break;
+    case "hold_swing": {
+      const d = dist(() => true);
+      if (d !== null) p.distanceM = clampTo(half(d), 5, 30);
+      if (m.metric === "fatigue_drop") p.durationS = 45; // short rounds: the fix is rest, not volume
+      break;
+    }
+    case "tracking": {
+      const d = dist((t) => t.movingWhenSeen === true || t.onTarget !== null);
+      if (d !== null) p.distanceM = clampTo(half(d), 3, 40);
+      if (m.metric === "tracking_reacquire_ms") p.strafeChanges = "erratic"; // many direction changes to re-acquire
+      else if (m.metric === "tracking_lag_ms") {
+        // Behind: a steady run at running speed to match; ahead: stop-go, where running ahead gets punished.
+        p.strafeChanges = (m.value ?? 0) < 0 ? "stopgo" : "smooth";
+        p.targetSpeed = 5.4;
+      } else p.strafeChanges = "stopgo";
+      break;
+    }
+    case "pre_aim_map":
+      p.headOnly = true;
+      Object.assign(p, biasParams(bias));
+      break;
+    default:
+      break;
+  }
+  return TemplateParams.safeParse(p).success ? p : { severity: p.severity ?? 0.5 };
+}
+
 /** A round as the profile reads it: the round, plus its stored summary when Coach rolled it up. */
 export interface ProfileRound { round: AimRound; summary: RoundSummary | null }
 
@@ -280,6 +412,7 @@ export function buildAimProfile(all: readonly (AimRound | ProfileRound)[], limit
   const sums = items.map((x) => x.summary ?? summarize(x.round));
   const metrics = METRICS.map((m) => metric(m, sums)).filter((x): x is AimMetric => x !== null);
   const bias = buildBias(sums);
+  const targets = rounds.flatMap((r) => r.targets);
 
   const byCode = new Map<string, { code: string; name: string | null; rounds: number; last: number }>();
   for (const r of rounds) {
@@ -298,7 +431,12 @@ export function buildAimProfile(all: readonly (AimRound | ProfileRound)[], limit
     .filter((x) => x.bad > 0)
     .sort((a, b) => b.bad - a.bad || a.m.metric.localeCompare(b.m.metric))
     .slice(0, 3)
-    .map(({ m }) => ({ metric: m.metric, line: `${m.line}; ${goal(m.metric)}`.slice(0, 200), template: SPECS[m.metric].template }));
+    .map(({ m }) => ({
+      metric: m.metric,
+      line: `${m.line}; ${goal(m.metric)}`.slice(0, 200),
+      template: SPECS[m.metric].template,
+      params: weaknessParams(m, targets, bias),
+    }));
 
   return AimProfile.parse({
     rounds: rounds.length,

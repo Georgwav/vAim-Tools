@@ -96,7 +96,7 @@ describe("templates", () => {
 
   it("tracking honours speed, direction changes and distance; bots honour headOnly", () => {
     const doc = parseDoc(generateDrill("tracking", { targetSpeed: 6.75, strafeChanges: "erratic", distanceM: 12 }, NOW));
-    const strafe = doc.actors[0]?.behaviors[0] as { speed: number[]; stopGo: { move: number[]; stop: number[] } };
+    const strafe = doc.actors[0]?.behaviors[0] as unknown as { speed: number[]; stopGo: { move: number[]; stop: number[] } };
     expect(strafe.speed).toEqual([6.75, 6.75]);
     expect(strafe.stopGo).toEqual({ move: [0.25, 0.8], stop: [0.08, 0.3] });
     expect(doc.spawners[0]?.position.z).toBe(-2);

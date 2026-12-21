@@ -25,7 +25,7 @@ const DESCRIPTIONS: Record<McpToolName, string> = {
   mark_clip_reviewed: "Mark a clip reviewed once the player has watched or trained it, with an optional note.",
   list_drills: "Drills in openVaim (the player's own and Coach's `AI · ` ones). Only Coach's own when openVaim or Coach is not running.",
   create_drill:
-    "Create one `AI · ` drill in openVaim from a template: pre_aim_map (crosshair placement, head level), micro_flick (flick error, overshoot, settle time), counter_strafe (shooting while moving), hold_swing (slow first shot), calibration_flicks, anti_flash, tracking (follow a strafing target). params: severity 0..1 (0 = mild, 1 = severe; default 0.5). Answers the drill id; it is not started (put it in a playlist).",
+    "Create one `AI · ` drill in openVaim from a template: pre_aim_map (crosshair placement, head level), micro_flick (flick error, overshoot, settle time), counter_strafe (shooting while moving), hold_swing (slow first shot), calibration_flicks, anti_flash, tracking (follow a strafing target). params: severity 0..1 (0 = mild, 1 = severe; default 0.5); targeting (all optional, get_aim_profile fills them): flickDir left|right|up|down|mixed, flickMinDeg/flickMaxDeg (flick size), distanceM, targetSpeed (m/s), strafeChanges smooth|stopgo|erratic, headOnly, yawBiasDeg/pitchBiasDeg, durationS. Answers the drill id; it is not started (put it in a playlist).",
   create_playlist:
     "Create an `AI · ` playlist in openVaim from drill steps (e.g. drills from create_drill). Name without the prefix; Coach adds it. Answers the playlist id for start_playlist.",
   create_warmup:
@@ -37,7 +37,7 @@ const DESCRIPTIONS: Record<McpToolName, string> = {
     "'All my deaths': every death of a match (matchId from list_clips or analyze_replay) as an `AI · ` drill, in order, 2 rounds each, in the `AI · My deaths` playlist, started in openVaim. Returns the playlist id, the drill codes and whether it started.",
   get_training_results: "openVaim round results since a time (epoch ms), newest last. Use it to check progress after training.",
   get_aim_profile:
-    "Start here for trainer aim. The player's recent openVaim rounds (default the last 50): reaction, kill time, time to target and to steady, corrections, flick speed, first-shot hits, rushed shots, overshoot/undershoot, flick straightness, miss distance, tracking (on target, lag, reacquire), moving shots and late-round accuracy drop, each with a plain line and its trend vs the rounds before. weaknesses lists the worst 3, worst first, each with the drill template that trains it. bias (null with too few detailed rounds) says where misses land and which flick direction overshoots most, as a plain line. rounds = 0 means no trainer rounds yet.",
+    "Start here for trainer aim. The player's recent openVaim rounds (default the last 50): reaction, kill time, time to target and to steady, corrections, flick speed, first-shot hits, rushed shots, overshoot/undershoot, flick straightness, miss distance, tracking (on target, lag, reacquire), moving shots and late-round accuracy drop, each with a plain line and its trend vs the rounds before. weaknesses lists the worst 3, worst first, each with the drill template that trains it and params for create_drill measured from the data (weak flick direction and size, distance, tracking speed, severity): pass them unchanged. bias (null with too few detailed rounds) says where misses land and which flick direction overshoots most, as a plain line. rounds = 0 means no trainer rounds yet.",
 };
 
 /** Sent to Claude at connect: how to answer "get my data and build me a drill for what I have to fix in my aim". */
@@ -46,9 +46,9 @@ export const INSTRUCTIONS = `vaim-coach is the player's local aim coach for VALO
 When they ask about their aim training in openVaim ("analyze my last aim training", "what do I miss", "build me a drill") — replays are optional here:
 1. get_aim_profile. If rounds is 0, tell them to play a few openVaim rounds with Coach running (or use the replay steps below).
 2. Take weaknesses[0] (if empty, the metric with trend "worse", else say their aim looks solid and suggest calibration_flicks).
-3. create_drill with its template (its id is the drill code) and params {"severity": 0.3-0.8, higher the further it is from the goal in its line}.
-4. create_playlist named after the weakness (e.g. "Overshoot fix") with steps [{code: that id, rounds: 3}], then start_playlist with its id.
-5. Answer in 2-3 short lines: what they miss (use the weakness line's number), which drill is now running, one cue to focus on. If bias is set, work its line in (where misses land, which flick direction overshoots). If the weakness says to take breaks, say that instead of a cue. No tables, no metric names.
+3. create_drill with that weakness's template AND its params exactly as given (they aim the drill at the measured weak flicks: side, size, distance, speed). Only without params use {"severity": 0.3-0.8, higher the further it is from the goal}. The answer's id is the drill code.
+4. create_playlist named after the weakness (e.g. "Left overshoot fix") with steps [{code: that id, rounds: 3-5}] (more rounds the worse it is), then start_playlist with its id.
+5. Answer in 2-3 short lines: what they miss in plain words with the line's number (and the side/size from params.flickDir/flickMinDeg-flickMaxDeg or bias when set), which drill is now running, one cue to focus on. If the weakness says to take breaks, say that instead of a cue. No tables, no metric or param names.
 
 When they ask what to fix in their aim from their VALORANT games, or for a drill and get_aim_profile has no rounds:
 1. get_profile_summary. If replays is 0 or there are no clips, call analyze_replay with path "latest".
