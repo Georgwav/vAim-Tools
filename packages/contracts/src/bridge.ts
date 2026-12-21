@@ -32,6 +32,8 @@ export const Feature = z.enum([
   "gameLook",
   /** Coach's look for openVaim's own screens (CSS only; off during rounds). */
   "skin",
+  /** "Replays" in openVaim's home: every analysed match, filterable, opens in the match player. */
+  "replaysHome",
 ]);
 export type Feature = z.infer<typeof Feature>;
 
@@ -78,6 +80,29 @@ export const PanelState = z.object({
 });
 export type PanelState = z.infer<typeof PanelState>;
 
+/** One analysed (or pending) match in the Replays home. Text is deterministic; the page filters and sorts. */
+export const MatchSummary = z.object({
+  matchId: z.string().min(1).max(128),
+  /** Map display name ("Ascent"), else the raw map id, else null. */
+  map: z.string().max(64).nullable(),
+  /** https image of the map (valorant-api listViewIcon/splash) or null; the page falls back to a plain tile. */
+  mapImage: z.string().url().max(512).nullable(),
+  mode: z.string().max(64).nullable(),
+  playedAt: EpochMs.nullable(),
+  /** My team first, e.g. "13-7". */
+  score: z.string().max(16).nullable(),
+  result: z.enum(["win", "loss", "draw"]).nullable(),
+  /** My agent's display name. */
+  agent: z.string().max(64).nullable(),
+  rounds: z.number().int().nonnegative().nullable(),
+  /** Top clips (mistakes) in this match and how many are not reviewed yet. */
+  mistakes: z.number().int().nonnegative(),
+  unreviewed: z.number().int().nonnegative(),
+  /** "ready" opens in the match player; others show their state. */
+  status: z.enum(["ready", "analyzing", "waiting_for_parser", "failed"]),
+});
+export type MatchSummary = z.infer<typeof MatchSummary>;
+
 // ── page → Coach ───────────────────────────────────────────────────────────
 
 const env = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>
@@ -94,6 +119,10 @@ export const PageToCoach = z.discriminatedUnion("type", [
   /** `over`: where the game's page is on screen, so the player opens exactly on top of it. */
   env("watchClip", { clipId: Id, over: ScreenRect.optional() }),
   env("trainClip", { clipId: Id }),
+  /** Open a whole match in the match player, at its first mistake (or its start when it has none). */
+  env("watchMatch", { matchId: z.string().min(1).max(128), over: ScreenRect.optional() }),
+  /** The Replays home was opened: Coach answers with a fresh matchList. */
+  env("replaysOpened", {}),
   env("runWarmup", { focus: WarmupFocus }),
   env("updateAll", {}),
   env("roundResults", { results: z.array(RoundResult) }),
@@ -117,6 +146,8 @@ export type UiMotion = z.infer<typeof UiMotion>;
 export const CoachToPage = z.discriminatedUnion("type", [
   env("panelState", { state: PanelState }),
   env("setBadge", { count: z.number().int().nonnegative() }),
+  /** Newest first, at most 200. Sent on attach, after each analysis and on replaysOpened. */
+  env("matchList", { matches: z.array(MatchSummary).max(200) }),
   env("requestResults", { since: z.number().int().nonnegative() }),
   env("requestDrills", {}),
   env("requestPlaylists", {}),
