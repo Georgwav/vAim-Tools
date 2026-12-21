@@ -10,13 +10,15 @@
 //
 // Timeline (ms): 0 nav fades in, tabs drop · 150 right-hand nav items in · 280 background wipes in diagonally ·
 // 420 coral mark flashes · 620 side panel slides in · 760 rows/map bands drop in, staggered · 1050 stage foot rises ·
-// 1220 start button grows from a coral strip · 1500 its label fades in · ~1800 done.
+// 1130 the current drill row scales up last like the "ready" card · 1120 controls drop in like the slots (clip from
+// the top) · 1220 START TRAINING = FIND MATCH: a thin coral strip at the top of its frame runs left to right, then
+// grows down into the bar · 1560 its label fades in · ~1900 done.
 import { inRound } from "../page.js";
 import { watchPage, onRoundChange } from "../page-watch.js";
 
 export const INTRO_ATTR = "data-vc-intro";
 /** Attribute stays this long; must cover the longest delay + duration below. */
-export const INTRO_MS = 2000;
+export const INTRO_MS = 2100;
 const LOBBY = ".hall-root .es-ml";
 
 /** Full intro only with motion "full", never during a round, never with a reduced-motion preference. */
@@ -37,7 +39,10 @@ export const INTRO_CSS = `
 @keyframes vc-sk-rise{from{opacity:0;translate:0 18px}to{opacity:1;translate:none}}
 @keyframes vc-sk-wipe{from{clip-path:polygon(0 0,0 0,-40% 100%,-40% 100%)}to{clip-path:polygon(0 0,140% 0,100% 100%,-40% 100%)}}
 @keyframes vc-sk-mark{0%{opacity:0;scale:1.5}22%{opacity:1;scale:1}62%{opacity:1;scale:1}100%{opacity:0;scale:.94}}
-@keyframes vc-sk-strip{0%{scale:0 .1}45%{scale:1 .1}100%{scale:1 1}}
+@keyframes vc-sk-strip{0%{opacity:0;scale:0 .07}6%{opacity:1}42%{scale:1 .07}100%{opacity:1;scale:1 1}}
+@keyframes vc-sk-slot{from{opacity:0;translate:0 -14px;clip-path:inset(0 0 100% 0)}to{opacity:1;translate:none;clip-path:inset(0 0 -40% 0)}}
+@keyframes vc-sk-ready{0%{opacity:0;scale:1.06}45%{opacity:1;scale:.99}100%{opacity:1;scale:1}}
+@keyframes vc-sk-pop{from{opacity:0;scale:.4}to{opacity:1;scale:1}}
 @keyframes vc-sk-uncover{from{opacity:1}to{opacity:0}}
 @keyframes vc-sk-tl{from{opacity:0;translate:-10px -10px}to{opacity:.75;translate:none}}
 @keyframes vc-sk-br{from{opacity:0;translate:10px 10px}to{opacity:.75;translate:none}}
@@ -73,9 +78,11 @@ ${I}{
  /* stage foot: title, controls, then the start button grows from a coral strip and its label fades in */
  .es-ml-foot{${a("vc-sk-fade", 320, 980)}}
  .es-ml-who{${a("vc-sk-rise", 460, 1050)}}
- .es-ml-act > :not(.es-ml-go){${seq("vc-sk-rise", 420, 1120, 50, 6)}}
- .es-ml-go{transform-origin:left center;${a("vc-sk-strip", 520, 1220, "var(--vc-ease-snap)")}}
- .es-ml-go::after{left:0;right:0;width:auto;background:var(--vc-coral);transform:none;transition:none;${a("vc-sk-uncover", 300, 1500, "linear")}}
+ .es-ml-tools > .es-ml-tool{${seq("vc-sk-pop", 360, 1100, 45, 6)}}
+ .es-ml-act > :not(.es-ml-go){${seq("vc-sk-slot", 460, 1120, 60, 6)}}
+ .es-ml-list > .es-ml-row.on{${a("vc-sk-ready", 560, 1130)}}
+ .es-ml-go{transform-origin:left top;${a("vc-sk-strip", 600, 1220, "var(--vc-ease-snap)")}}
+ .es-ml-go::after{width:auto;right:0;background:var(--vc-coral);translate:none;transition:none;${a("vc-sk-uncover", 320, 1560, "linear")}}
 }
 }
 /* reduced motion: one short fade of the board, nothing moves */

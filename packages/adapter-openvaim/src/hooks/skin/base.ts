@@ -6,10 +6,58 @@
 // removing the attribute (or the <style>) gives openVaim its own look back, and a selector that stops matching
 // just does nothing.
 
+import { NOTCH, NOTCH_EDGE } from "@vaim-coach/ui-theme";
+
 /** Prefix for every skin rule on openVaim's pages: beats `html[data-aim-local]:not(#es) body` by one id. */
 export const S = "html[data-vc-skin][data-aim-local]:not(#vc):not(#es) body";
 /** Root scope for custom properties (beats openVaim's `:root` / `:root[data-aim-local]`). */
 export const R = "html[data-vc-skin][data-aim-local]:not(#vc)";
+
+/*
+ * The button family of the design system (ui-theme kit: .vc-cta / .vc-btn / .vc-seg / .vc-tab), written for openVaim's
+ * own elements, which we can't give children or classes. Each builder returns full rules for a selector list.
+ * openVaim forces transform:none / clip-path / letter-spacing with !important, so press and hover move with the
+ * individual `scale` / `translate` properties and the shape rules carry !important.
+ */
+const TR = (...p: string[]) => p.map((x) => `${x} var(--vc-t) var(--vc-ease)`).join(",");
+const BTN_TYPE = "font-family:var(--vc-font)!important;font-style:normal!important;font-weight:700!important;text-transform:uppercase!important;filter:none!important";
+/** Inner hairline frame 4px inside a coral bar: two inset rings (bar color, then the hairline). */
+const RING = (bar: string, line: string) => `inset 0 0 0 4px ${bar},inset 0 0 0 5px ${line}`;
+
+/**
+ * Primary CTA, the FIND MATCH bar: flat coral rectangle; hover lightens it and draws the inner hairline frame;
+ * press compresses it. `sel` is relative to S (rules are nested in it). The light sweep lives on a pseudo where the
+ * element has one free (see lobby.ts .es-ml-go).
+ */
+export const cta = (sel: string) => `
+${S}{${sel}{background:var(--vc-coral)!important;color:#fff!important;border:0!important;border-radius:0!important;clip-path:none!important;
+ box-shadow:${RING("var(--vc-coral)", "rgba(255,255,255,0)")}!important;${BTN_TYPE};letter-spacing:.1em!important;
+ transition:background-color var(--vc-t-fast) linear,${TR("box-shadow", "scale", "translate")}!important;
+ &:hover{background:#ff5865!important;box-shadow:${RING("#ff5865", "rgba(255,255,255,.75)")}!important}
+ &:active{scale:.97 .94}
+ &:focus-visible{outline:none!important;box-shadow:${RING("var(--vc-coral)", "#fff")}!important}
+ &:is(:disabled,[aria-disabled=true]){background:var(--vc-navy-3)!important;color:var(--vc-paper-faint)!important;box-shadow:none!important}
+}}`;
+
+/** Secondary: notched hairline outline (drawn, not bordered); hover brightens the edge and washes the fill. `sel` relative to S. */
+export const secondary = (sel: string) => `
+${S}{${sel}{--vc-edge:var(--vc-line-2);background:${NOTCH_EDGE},transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+ clip-path:${NOTCH}!important;color:var(--vc-paper)!important;${BTN_TYPE};font-weight:600!important;letter-spacing:.1em!important;
+ transition:background-color var(--vc-t-fast) linear,color var(--vc-t-fast) linear,${TR("scale", "translate")}!important;
+ &:hover{--vc-edge:rgba(236,232,225,.62);background-color:rgba(236,232,225,.07)!important;color:#fff!important}
+ &:active{scale:.96}
+ &:focus-visible{--vc-edge:var(--vc-gold);outline:none!important}
+}}`;
+
+/** Segmented control: notched hairline well; the selected option (`on`, a compound like `.is-on`) is a notched paper block. */
+export const segmented = (wrap: string, on: string) => `
+${S}{${wrap}{--vc-edge:var(--vc-line-2);gap:0!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:${NOTCH_EDGE},transparent!important;clip-path:none!important;
+ button{border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;color:var(--vc-paper-dim)!important;clip-path:${NOTCH}!important;
+  font-family:var(--vc-font)!important;text-transform:uppercase!important;letter-spacing:.12em!important;transition:background-color var(--vc-t-fast) linear,color var(--vc-t-fast) linear,${TR("scale")}!important}
+ button:hover{color:var(--vc-paper)!important;background:rgba(236,232,225,.06)!important}
+ button:active{scale:.95}
+ button:is(${on}){background:var(--vc-paper)!important;color:var(--vc-navy)!important}
+}}`;
 
 export const BASE_CSS = `
 ${R}{
@@ -48,12 +96,8 @@ caret-color:var(--vc-coral);transition:border-color var(--vc-t-fast) var(--vc-ea
 ${S} :is(input,textarea)::placeholder{color:var(--vc-paper-faint);letter-spacing:.02em}
 ${S} input[type=range]{accent-color:var(--vc-coral)}
 
-/* openVaim's shared button classes (dialogs, results, settings): flat, chamfered, spaced caps, quick press */
-${S} :is(.gw-btn,.aim-btn,.al-btn){letter-spacing:.08em!important;transition:background-color var(--vc-t-fast) var(--vc-ease),color var(--vc-t-fast) var(--vc-ease),transform var(--vc-t-fast) var(--vc-ease)!important}
-${S} :is(.gw-btn-primary,.gw-btn-live){background:var(--vc-coral)!important;clip-path:var(--vc-chamfer-sm)!important;font-style:normal!important}
-${S} :is(.gw-btn-primary,.gw-btn-live):hover{background:#ff5f6c!important}
-${S} .gw-btn-ghost{box-shadow:inset 0 0 0 1px var(--vc-line-2)!important;background:transparent!important;color:var(--vc-paper)!important}
-${S} .gw-btn-ghost:hover{box-shadow:inset 0 0 0 1px var(--vc-paper-dim)!important;background:rgba(236,232,225,.05)!important}
-${S} :is(.gw-btn,.aim-btn,.al-btn):active{transform:scale(.97)!important}
+/* openVaim's shared button classes (dialogs, results, settings); their CTA / secondary looks are in screens.ts */
+${S} :is(.gw-btn,.aim-btn,.al-btn){letter-spacing:.1em!important;font-style:normal!important}
+${S} :is(.gw-btn,.aim-btn,.al-btn):active{scale:.96}
 html[data-vc-skin][data-vc-motion=off] :is(.gw-btn,.aim-btn,.al-btn){transition:none!important}
 `;

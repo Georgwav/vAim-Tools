@@ -36,6 +36,16 @@ export const MOTION = {
 /** Chamfer size (px) for cut corners. */
 export const CUT = 10;
 
+/**
+ * Button / slot shapes from the lobby-load clip (ref 04). Written as polygons over element-level custom properties,
+ * so an element can change its notch (--vc-n) or chevron depth (--vc-chev) and the shape follows.
+ * (Custom properties that reference other custom properties resolve where they are declared, hence plain strings.)
+ */
+/** Notched: top-left and bottom-right cut by --vc-n (default 7px). Secondary buttons, toggles, segments. */
+export const NOTCH = "polygon(var(--vc-n) 0,100% 0,100% calc(100% - var(--vc-n)),calc(100% - var(--vc-n)) 100%,0 100%,0 var(--vc-n))";
+/** Chevron-bottom slot: flat top, pointed bottom --vc-chev deep (default 34px). */
+export const CHEVRON = "polygon(0 0,100% 0,100% calc(100% - var(--vc-chev)),50% 100%,0 calc(100% - var(--vc-chev)))";
+
 const kebab = (k: string) => k.replace(/[A-Z0-9]/g, (m) => `-${m.toLowerCase()}`);
 
 /** CSS custom properties, all prefixed --vc- so they never clash with openVaim's own. */
@@ -43,7 +53,7 @@ export const TOKENS_CSS = `:root{${Object.entries(COLOR).map(([k, v]) => `--vc-$
   + `--vc-font:${FONT};`
   + `--vc-ease:${MOTION.ease};--vc-ease-snap:${MOTION.easeSnap};`
   + `--vc-t-fast:${MOTION.fast}ms;--vc-t:${MOTION.base}ms;--vc-t-slow:${MOTION.slow}ms;--vc-t-intro:${MOTION.intro}ms;--vc-stagger:${MOTION.stagger}ms;`
-  + `--vc-cut:${CUT}px;`
+  + `--vc-cut:${CUT}px;--vc-n:7px;--vc-chev:34px;`
   + `--vc-chamfer:polygon(var(--vc-cut) 0,100% 0,100% calc(100% - var(--vc-cut)),calc(100% - var(--vc-cut)) 100%,0 100%,0 var(--vc-cut));`
   + `--vc-chamfer-sm:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);`
   + `--vc-slant:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%);`

@@ -15,7 +15,7 @@
 // their stagger on each click. A persistent ancestor runs a 1.8 s "entry window" (vc-sc-gate sets --vc-sc-on:1, then 0)
 // and the children only get their keyframes inside @container style(--vc-sc-on:1), so only the first draw animates.
 // (The history board marks its first draw itself with .hx.is-entering.)
-import { S } from "./base.js";
+import { S, cta, secondary, segmented } from "./base.js";
 
 /** Full motion, never during a round. */
 const A = "html[data-vc-skin][data-vc-motion=full]:not(#vc):not(#es) body:not(.al-training-active)";
@@ -53,21 +53,11 @@ const TITLE = "font-family:var(--vc-font)!important;font-style:normal!important;
 const SHARED = `
 html[data-vc-skin][data-aim-local]:not(#vc){${CUT_VARS}--vc-sc-brk:linear-gradient(var(--vc-gold),var(--vc-gold))}
 ${S}{
-/* primary / ghost buttons used across the tabs */
-:is(.tw-btn,.rov-btn.is-primary,.hx .hx-btn.is-go,.es-wl-btn.is-red,.es-tool button.es-tool-primary,.aim-update-panel .aim-update-primary,.aim-update-toast button:first-of-type,.valorant-import-button,.pw-gbtn.is-red,.es-lb-train){
- background:var(--vc-coral)!important;color:#fff!important;border:0!important;border-radius:0!important;box-shadow:inset 0 -2px 0 rgba(0,0,0,.18)!important;
- clip-path:var(--vc-chamfer-sm)!important;font-family:var(--vc-font)!important;font-style:normal!important;font-weight:700!important;letter-spacing:.12em!important;text-transform:uppercase!important;
- filter:none!important;${T}:${fast("background-color")},${ease("translate")}!important;
- &:hover{background:#ff5f6c!important}
- &:active{translate:0 1px}
+/* primary = the kit's CTA bar, secondary = notched hairline (builders in base.ts write whole rules, so the nest closes) */
 }
-:is(.tw-btn.is-ghost,.rov-btn:not(.is-primary),.hx .hx-btn:not(.is-go),.pw-gbtn:not(.is-red),.es-wl-btn:not(.is-red),.pw-gh,.hx-more,.tw-sw-auto,.es-tool button:not(.es-tool-x,.es-tool-primary),.aim-update-panel button:not(.aim-update-primary,[data-close]),.aim-update-toast button:not(:first-of-type)){
- background:transparent!important;color:var(--vc-paper)!important;border:0!important;border-radius:0!important;
- box-shadow:inset 0 0 0 1px var(--vc-line-2)!important;clip-path:var(--vc-chamfer-sm)!important;font-family:var(--vc-font)!important;font-style:normal!important;
- font-weight:600!important;letter-spacing:.1em!important;text-transform:uppercase!important;${T}:${fast("background-color")},${fast("box-shadow")},${ease("translate")}!important;
- &:hover{background:rgba(236,232,225,.06)!important;box-shadow:inset 0 0 0 1px var(--vc-paper-dim)!important}
- &:active{translate:0 1px}
-}
+${cta(`:is(.gw-btn-primary,.gw-btn-live,.tw-btn:not(.is-ghost),.rov-btn.is-primary,.hx .hx-btn.is-go,.es-wl-btn.is-red,.es-tool button.es-tool-primary,.aim-update-panel .aim-update-primary,.aim-update-toast button:first-of-type,.valorant-import-button,.pw-gbtn.is-red,.es-lb-train,.al-result-overlay .al-primary-btn)`)}
+${secondary(`:is(.gw-btn-ghost,.tw-btn.is-ghost,.rov-btn:not(.is-primary),.hx .hx-btn:not(.is-go),.pw-gbtn:not(.is-red),.es-wl-btn:not(.is-red),.pw-gh,.hx-more,.tw-sw-auto,.es-tool button:not(.es-tool-x,.es-tool-primary),.aim-update-panel button:not(.aim-update-primary,[data-close]),.aim-update-toast button:not(:first-of-type),.al-result-overlay .al-secondary-btn)`)}
+${S}{
 /* close buttons */
 :is(.es-tool-x,.aim-update-panel [data-close],.tw-x,.pw-dr-x){background:transparent!important;color:var(--vc-paper-dim)!important;border:0!important;border-radius:0!important;
  box-shadow:inset 0 0 0 1px var(--vc-line-2)!important;clip-path:var(--vc-chamfer-sm);${T}:${fast("color")},${fast("background-color")},${ease("rotate")};
@@ -79,7 +69,10 @@ ${S}{
  p{color:var(--vc-paper-dim)!important}
 }
 .pw-empty > b:first-child::before{content:"";display:block;width:34px;height:3px;margin:0 auto 18px;background:var(--vc-coral);clip-path:var(--vc-slant)}
-}`;
+}
+/* segmented controls: notched hairline well, paper block for the selected option */
+${segmented(":is(.tw-chips,.tw-seg,.pw .pw-seg,:is(.hall-root,.hall-portal) .hall-choice-options)", "[aria-pressed=true],.is-on,.is-active")}
+`;
 
 /* ------------------------------------------------------------------ Target Workshop (tab 2) */
 const TARGET = `
@@ -90,12 +83,8 @@ ${S}{
 }
 .tw-kicker{${CAPS(11, .22)};color:var(--vc-gold)}
 .tw-title{${TITLE};font-size:44px!important;line-height:1!important}
-.tw-chips{border:0;box-shadow:inset 0 0 0 1px var(--vc-line-2);clip-path:var(--vc-chamfer-sm);
- button{padding:9px 18px;font-family:var(--vc-font);${CAPS(12, .14)};color:var(--vc-paper-dim);${T}:${fast("color")},${fast("background-color")}}
- button:hover{color:var(--vc-paper);background:rgba(236,232,225,.05)}
- button[aria-pressed=true]{background:var(--vc-paper);color:var(--vc-navy)}
- button i{font-variant-numeric:tabular-nums}
-}
+.tw-chips button{padding:9px 18px;${CAPS(12, .14)}}
+.tw-chips button i{font-variant-numeric:tabular-nums}
 .tw-card{background:var(--vc-navy-2);border:0;box-shadow:inset 0 0 0 1px var(--vc-line);clip-path:${CUT(16)};${T}:${fast("box-shadow")},${ease("translate")};
  &::after{content:"";position:absolute;inset:8px;pointer-events:none;background:${BRACKETS()};opacity:0;scale:1.02;${T}:${ease("opacity")},${ease("scale")}}
  &:hover{box-shadow:inset 0 0 0 1px var(--vc-line-2);translate:0 -2px}
@@ -156,10 +145,7 @@ ${S}{
 .tw-val input{${NUM};font-size:22px;font-weight:700;color:var(--vc-paper)}
 .tw-val small,.tw-row-foot{color:var(--vc-paper-faint)}
 .tw-row-foot button{color:var(--vc-gold)}
-.tw-seg{border:0;box-shadow:inset 0 0 0 1px var(--vc-line-2);
- button{font-family:var(--vc-font);color:var(--vc-paper-dim)}
- button[aria-pressed=true]{background:var(--vc-paper);color:var(--vc-navy)}
-}
+
 .tw-sw[aria-pressed=true]{border-color:var(--vc-paper);outline-color:var(--vc-coral)}
 .tw-sw-auto[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--vc-coral)!important;color:#fff!important;background:rgba(255,70,85,.14)!important}
 .tw-hex input[type=text]{border-color:var(--vc-line-2);color:var(--vc-paper)}
@@ -189,12 +175,7 @@ ${S}{
  .pw-all-n{${NUM};font-size:22px!important;font-weight:700;color:var(--vc-gold)!important}
  .pw-filters{background:transparent!important;border:0!important;box-shadow:none!important;padding-inline:0!important}
  .pw-filters::before{display:none!important}
- .pw-seg{gap:0!important;background:transparent!important;box-shadow:inset 0 0 0 1px var(--vc-line-2)!important;clip-path:var(--vc-chamfer-sm)}
- .pw-seg button{background:transparent!important;color:var(--vc-paper-dim)!important;border-radius:0!important;font-family:var(--vc-font)!important;${CAPSI(12, .14)};${T}:${fast("color")},${fast("background-color")}!important;
-  &:hover{color:var(--vc-paper)!important;background:rgba(236,232,225,.05)!important}
-  &.is-on{background:var(--vc-paper)!important;color:var(--vc-navy)!important}
-  em{font-style:normal;font-variant-numeric:tabular-nums;opacity:.7}
- }
+ .pw-seg button{${CAPSI(12, .14)};em{font-style:normal;font-variant-numeric:tabular-nums;opacity:.7}}
  .pw-card{background:var(--vc-navy-2)!important;border:0!important;border-radius:0!important;box-shadow:inset 0 0 0 1px var(--vc-line)!important;clip-path:${CUT(14)};${T}:${fast("box-shadow")},${ease("translate")}!important;
   &:is(:hover,:focus-visible){box-shadow:inset 0 0 0 1px var(--vc-line-2),inset 0 -2px 0 var(--vc-coral)!important;translate:0 -3px}
   h4{${TITLE}}
@@ -306,15 +287,13 @@ ${S}{
  /* toggles: chamfered track, square knob */
  .hall-switch-track{width:44px!important;height:22px!important;border:0!important;border-radius:0!important;background:rgba(10,18,25,.7)!important;
   box-shadow:inset 0 0 0 1px var(--vc-line-2);clip-path:var(--vc-chamfer-sm);${T}:${fast("background-color")}!important}
+ .hall-switch:hover .hall-switch-track i{background:var(--vc-paper)!important}
  .hall-switch-track i{top:4px!important;left:4px!important;width:14px!important;height:14px!important;border-radius:0!important;background:var(--vc-paper-faint)!important;
-  ${T}:transform var(--vc-t) var(--vc-ease-snap),background-color var(--vc-t-fast) linear!important}
+  rotate:45deg;scale:.8;${T}:transform var(--vc-t) var(--vc-ease-snap),rotate var(--vc-t) var(--vc-ease),scale var(--vc-t) var(--vc-ease),background-color var(--vc-t-fast) linear!important}
  .hall-switch.is-on .hall-switch-track{background:var(--vc-coral)!important;box-shadow:none}
- .hall-switch.is-on .hall-switch-track i{background:#fff!important;transform:translateX(22px)!important}
+ .hall-switch.is-on .hall-switch-track i{background:#fff!important;transform:translateX(22px)!important;rotate:0deg;scale:1}
  /* segmented choices: hairline well, selected = paper */
- .hall-choice-options{gap:0!important;padding:0!important;border-radius:0!important;background:transparent!important;box-shadow:inset 0 0 0 1px var(--vc-line-2)!important;clip-path:var(--vc-chamfer-sm)}
- .hall-choice-options button{border-radius:0!important;height:32px;font-family:var(--vc-font)!important;${CAPS(11.5, .1)};color:var(--vc-paper-dim)!important;background:transparent!important;box-shadow:none!important;${T}:${fast("color")},${fast("background-color")}!important}
- .hall-choice-options button:hover:not(:disabled){color:var(--vc-paper)!important;background:rgba(236,232,225,.05)!important}
- .hall-choice-options button.is-active{color:var(--vc-navy)!important;background:var(--vc-paper)!important}
+ .hall-choice-options button{height:32px;${CAPS(11.5, .1)}}
  /* sliders: hairline track, coral fill (openVaim sets --fill), paper diamond */
  .al-number-field input[type=range]::-webkit-slider-runnable-track{height:2px!important;border-radius:0!important;background:linear-gradient(90deg,var(--vc-coral) var(--fill,50%),rgba(236,232,225,.18) var(--fill,50%))!important}
  .al-number-field input[type=range]::-webkit-slider-thumb{width:12px!important;height:12px!important;margin-top:-5px!important;border:0!important;border-radius:0!important;
@@ -495,8 +474,6 @@ ${S}{
 .al-result-overlay .al-run-strip > div{border-radius:0!important;clip-path:${CUT(8)}}
 .al-result-overlay .al-run-pb-track i{background:linear-gradient(90deg,var(--vc-coral-d),var(--vc-coral))!important}
 .al-result-verdict > :first-child,.al-ps-tier{font-style:normal!important;letter-spacing:.14em!important}
-.al-result-overlay :is(.al-primary-btn){background:var(--vc-coral)!important;clip-path:var(--vc-chamfer)!important;font-style:normal!important;letter-spacing:.16em!important;border-radius:0!important}
-.al-result-overlay :is(.al-secondary-btn){border-radius:0!important;clip-path:var(--vc-chamfer-sm)!important;font-style:normal!important;letter-spacing:.12em!important}
 }`;
 
 /* ------------------------------------------------------------------ motion */
@@ -522,9 +499,9 @@ ${A}{
 .tw-chips{${an("vc-sc-right", 420, 160)}}
 /* Target Workshop: entry windows on the tab root and on the tune page's host (both persist across redraws) */
 :is(.tw-root,.tw-root > div:not([class])){animation:vc-sc-gate 1800ms linear both}
-.tw-tabs button::after{transform-origin:left center}
+.tw-tabs button::after{transform-origin:center}
 /* Community Workshop */
-.pw .pw-sub button.is-on::after{transform-origin:left center;${an("vc-sc-grow", 360, 200)}}
+.pw .pw-sub button.is-on::after{transform-origin:center;${an("vc-sc-grow", 360, 200)}}
 .es-wl-make{${an("vc-sc-left", 460, 140)}}
 .pw-all-head{${an(RISE, 420, 200)}}
 .pw-filters{${an(RISE, 420, 260)}}

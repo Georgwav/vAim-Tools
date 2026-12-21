@@ -47,13 +47,24 @@ describe("collection skin css", () => {
     expect(SKIN_CSS).toContain(CSS.slice(0, 200));
   });
 
-  it("only touches the page while the skin is on, and never the leaderboards page that borrows .es-col", () => {
+  it("only touches the page (or the overview's own nodes) while the skin is on, never the leaderboards page that borrows .es-col", () => {
     const sels = topSelectors(CSS).flatMap(splitList);
     expect(sels.length).toBeGreaterThan(3);
     for (const s of sels) {
       expect(s, s).toMatch(/^html\[data-vc-skin\]/);
-      expect(s, s).toContain(".es-col:not(.es-lb)");
+      expect(s, s).toMatch(/\.es-col:not\(\.es-lb\)|#vc-cov|\.vc-cov-(ghost|streak)$/);
     }
+  });
+
+  it("has no rotating ring: nothing on the stage rotates, and the ring keyframes are gone", () => {
+    expect(CSS).not.toContain("vc-col-ring");
+    expect(CSS).not.toMatch(/\.es-col-stage[^{]*\{[^}]*rotate\(45deg\)/);
+  });
+
+  it("hides openVaim's page only behind the overview, and gives each kind of pick its own motion", () => {
+    expect(CSS).toContain("html[data-vc-skin][data-vc-cov=overview]:not(#vc):not(#es) body>.es-col:not(.es-lb){display:none!important}");
+    for (const pick of ["variant", "weapon"]) expect(CSS).toContain(`[data-vc-col-pick=${pick}]`);
+    expect(CSS).toContain("content:var(--vc-col-weapon,\"\")");
   });
 
   it("animates only compositor-friendly properties", () => {
@@ -68,7 +79,7 @@ describe("collection skin css", () => {
 
   it("every animation it names is defined here", () => {
     const defined = new Set(keyframes().map((k) => k.name));
-    const used = new Set([...CSS.matchAll(/(?:animation:|,)(vc-col-[\w-]+) /g)].map((m) => m[1] ?? ""));
+    const used = new Set([...CSS.matchAll(/(?:animation:|,)(vc-co[lv]-[\w-]+) /g)].map((m) => m[1] ?? ""));
     expect(used.size).toBeGreaterThan(8);
     for (const n of used) expect(defined, n).toContain(n);
   });

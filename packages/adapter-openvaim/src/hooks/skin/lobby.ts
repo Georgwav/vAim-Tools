@@ -3,10 +3,8 @@
 // item, gold for hairline accents (brackets, stripes, counts). Hover/press feedback is transform/opacity only.
 // Written with CSS nesting (openVaim runs Electron 44 / Chromium 14x): one long scope prefix instead of a hundred.
 // Inside S everything has two ids, so it beats openVaim's one-id rules; !important only where theirs is !important.
-import { S } from "./base.js";
+import { S, cta, secondary } from "./base.js";
 
-/** Same 6-point chamfer as --vc-chamfer, sized for the big button. */
-const GO_SHAPE = "polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)";
 const T = "transition";
 const fast = (p: string) => `${p} var(--vc-t-fast) linear`;
 const ease = (p: string) => `${p} var(--vc-t) var(--vc-ease)`;
@@ -42,8 +40,6 @@ ${S}{
  &.is-on{border-bottom-color:var(--vc-coral)!important}
  svg{${T}:${ease("transform")}}
  &:hover svg{transform:translateY(-1px)}
- &.es-bar-support{color:var(--vc-gold)!important;background:transparent!important;box-shadow:inset 0 0 0 1px rgba(200,170,110,.45)!important;clip-path:var(--vc-chamfer-sm);letter-spacing:.12em!important}
- &.es-bar-support:hover{color:var(--vc-navy)!important;background:var(--vc-gold)!important}
 }
 .es-tools-menu{background:var(--vc-navy-2);border-top:2px solid var(--vc-coral);box-shadow:inset 0 0 0 1px var(--vc-line),0 18px 40px rgba(0,0,0,.6);transform-origin:top right;
  &:not([hidden]){animation:vc-sk-pop var(--vc-t) var(--vc-ease) both}
@@ -64,8 +60,6 @@ ${S}{
   .w::after{background:linear-gradient(90deg,rgba(15,25,35,.95),rgba(15,25,35,.4))}
   b{letter-spacing:.03em;color:var(--vc-paper)}
   small{${SPACED(11, .22)};color:var(--vc-gold)}
-  .ch{${SPACED(11, .18)};color:var(--vc-paper-dim);border:0;padding:5px 10px;box-shadow:inset 0 0 0 1px var(--vc-line-2);clip-path:var(--vc-chamfer-sm);${T}:${fast("color")},${fast("background-color")}}
-  &:hover .ch{color:#fff;background:var(--vc-coral);box-shadow:none}
   .who{${T}:${ease("transform")}}
   &:hover .who{transform:translateX(4px)}
  }
@@ -73,7 +67,7 @@ ${S}{
  /* type filter tabs */
  .es-ml-tabs button{font-size:12px!important;font-weight:600!important;letter-spacing:.16em!important;text-transform:uppercase!important;color:var(--vc-paper-faint)!important;${T}:${fast("color")};
   &:is(:hover,.on){color:var(--vc-paper)!important}
-  &.on::after{background:var(--vc-coral);transform-origin:left center;animation:vc-grow-x var(--vc-t) var(--vc-ease) both}
+  &.on::after{background:var(--vc-coral);transform-origin:center;animation:vc-grow-x var(--vc-t) var(--vc-ease) both}
  }
 
  /* drill rows */
@@ -119,10 +113,17 @@ ${S}{
   h1{letter-spacing:.03em!important;color:var(--vc-paper)!important}
  }
  .es-ml-facts{${SPACED(12, .14)};color:var(--vc-paper-faint);.best b{color:var(--vc-paper)}}
- .es-ml-tool{color:var(--vc-paper-dim)!important;${T}:${fast("color")},${ease("transform")}!important;
-  &:hover{color:#fff!important;transform:translateY(-2px)!important}
-  &:active{transform:scale(.92)!important}
+ .es-ml-tool{position:relative;color:var(--vc-paper-dim)!important;${T}:${fast("color")},${ease("scale")}!important;
+  &::before{content:"";position:absolute;left:calc(50% - 11px);top:calc(50% - 11px);width:22px;height:22px;box-shadow:inset 0 0 0 1px var(--vc-line-2);pointer-events:none;
+   rotate:45deg;scale:.6;opacity:0;${T}:${ease("scale")},${ease("opacity")}}
+  &:hover{color:#fff!important}
+  &:hover::before{scale:1;opacity:1}
+  &:active{scale:.9}
   .tip{background:var(--vc-paper);color:var(--vc-navy);${SPACED(10, .16)};font-weight:700;clip-path:var(--vc-slant);padding:5px 12px}
+ }
+ .es-ml-gunbtn{${T}:${ease("translate")},${fast("background-color")}!important;
+  &:hover{translate:0 -2px;background:rgba(236,232,225,.05)!important}
+  &:active{translate:0 1px}
  }
  :is(.es-ml-step,.es-ml-flag,.es-ml-gunbtn){small{${SPACED(10, .16)};color:var(--vc-paper-faint)}b{letter-spacing:.03em}}
  .es-ml-step > button{color:var(--vc-paper-faint)!important;${T}:${fast("color")},${ease("transform")}!important;
@@ -131,19 +132,6 @@ ${S}{
   &:last-child:active{transform:translateX(3px)!important}
  }
  .es-ml-vers button{letter-spacing:.1em!important;text-transform:uppercase;font-size:13px!important}
- .es-ml-go{position:relative;overflow:hidden;clip-path:${GO_SHAPE}!important;background:var(--vc-coral)!important;
-  font-size:18px!important;font-weight:700!important;letter-spacing:.16em!important;padding:0 42px!important;
-  box-shadow:inset 0 -3px 0 rgba(0,0,0,.16)!important;${T}:${fast("background-color")},${ease("transform")}!important;
-  &::before{${T}:${ease("transform")}}
-  &::after{content:"";position:absolute;top:0;bottom:0;left:0;width:45%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.28),transparent);
-   transform:translateX(-120%) skewX(-18deg);${T}:transform 0s;pointer-events:none}
-  &:hover{background:#ff5865!important}
-  &:hover::before{transform:translateX(3px)}
-  &:hover::after{transform:translateX(320%) skewX(-18deg);${T}:transform .6s var(--vc-ease)}
-  &:active{transform:scale(.97)!important}
-  &:focus-visible{outline:none!important;box-shadow:inset 0 0 0 2px #fff!important}
- }
-
  /* map picker */
  .es-ml-fan{background:var(--vc-navy)!important}
  .es-ml-fanhead{background:var(--vc-navy-2)!important;letter-spacing:.06em!important;position:relative;
@@ -170,6 +158,26 @@ ${S}{
  .es-ml-stats .x{clip-path:var(--vc-chamfer-sm)}
 }
 
+/* ---------- buttons from the kit's family (outside the nested block: the builders write whole rules) */
+}
+${secondary(":is(.es-ml .es-ml-banner .ch,.es-bar-btn.es-bar-support)")}
+${S} .es-ml .es-ml-banner .ch{font-size:11px!important;letter-spacing:.18em!important;padding:6px 12px!important;color:var(--vc-paper-dim)!important}
+${S} .es-ml .es-ml-banner:hover .ch{--vc-edge:var(--vc-coral);color:#fff!important;background-color:var(--vc-coral)!important}
+${S}{.hall-topnav .es-bar-btn.es-bar-support{--vc-edge:rgba(200,170,110,.5);color:var(--vc-gold)!important;letter-spacing:.12em!important;
+ &:hover{--vc-edge:var(--vc-gold);color:var(--vc-navy)!important;background-color:var(--vc-gold)!important}}}
+/* START TRAINING = FIND MATCH: coral bar in an outer hairline frame (see intro.ts for its entry) */
+${cta(".hall-root .es-ml .es-ml-go")}
+${S}{.hall-root .es-ml .es-ml-go{position:relative;overflow:hidden;padding:0 40px!important;margin:0 5px;font-size:20px!important;letter-spacing:.07em!important;
+ outline:1px solid rgba(236,232,225,.3)!important;outline-offset:5px!important;
+ &:hover{outline-color:rgba(236,232,225,.6)!important}
+ &::before{${T}:${ease("translate")}}
+ &:hover::before{translate:4px 0}
+ /* light sweep (the intro turns this layer into the coral cover the label fades out of) */
+ &::after{content:"";position:absolute;top:0;bottom:0;left:0;width:45%;pointer-events:none;background:linear-gradient(100deg,transparent,rgba(255,255,255,.28),transparent);
+  translate:-120% 0;transform:skewX(-18deg);${T}:translate 0s}
+ &:hover::after{translate:320% 0;${T}:translate .7s var(--vc-ease)}
+}}
+${S}{
 /* ---------- Discord dock ---------- */
 .es-discord-panel{background:var(--vc-navy-2);border-top:2px solid var(--vc-coral);box-shadow:0 16px 38px rgba(0,0,0,.45),inset 0 0 0 1px var(--vc-line);
  &::after{content:"";position:absolute;right:6px;bottom:6px;width:10px;height:10px;border:solid var(--vc-gold);border-width:0 1px 1px 0;opacity:.8;${T}:${ease("transform")}}

@@ -1,6 +1,6 @@
-export { COLOR, FONT, MOTION, CUT, TOKENS_CSS } from "./tokens.js";
+export { COLOR, FONT, MOTION, CUT, NOTCH, CHEVRON, TOKENS_CSS } from "./tokens.js";
 export { KEYFRAMES, MOTION_CSS, type Keyframe } from "./motion.js";
-export { KIT_CSS } from "./kit.js";
+export { KIT_CSS, ENTRY_MS, NOTCH_EDGE, SLOT_EDGE } from "./kit.js";
 import { TOKENS_CSS } from "./tokens.js";
 import { MOTION_CSS } from "./motion.js";
 import { KIT_CSS } from "./kit.js";
