@@ -148,4 +148,15 @@ export const MIGRATIONS: readonly string[] = [
     error      VARCHAR
   );
   `,
+  /* v2 */ `
+  -- Trainer rounds with aim detail (bridge → aimRound). (code, at) is the same key as trainer_rounds;
+  -- a "native" round replaces a "record" one of the same key, never the other way round.
+  CREATE TABLE aim_rounds (
+    code    VARCHAR NOT NULL,
+    at_ms   BIGINT  NOT NULL,
+    source  VARCHAR NOT NULL,
+    round   JSON    NOT NULL,            -- AimRound as received
+    PRIMARY KEY (code, at_ms)
+  );
+  `,
 ];

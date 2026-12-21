@@ -18,6 +18,7 @@ import {
 } from "@vaim-coach/contracts";
 import type { z } from "zod";
 import { pendingMatchId, type CoachDb, type ReplayFile } from "../db/database.js";
+import { buildAimProfile } from "../db/aim-profile.js";
 import type { CoachPaths } from "../db/paths.js";
 import type { Logger } from "./log.js";
 import { UnavailableError, type CoachServices } from "./services.js";
@@ -291,6 +292,8 @@ export class Operations {
       train_deaths: async ({ matchId }) => this.trained(await this.readyTrainer().deaths(matchId)),
 
       get_training_results: async ({ since }) => db.listRoundResults(since, 500),
+
+      get_aim_profile: async ({ rounds }) => buildAimProfile(await db.listAimRounds(rounds), rounds),
     };
   }
 }

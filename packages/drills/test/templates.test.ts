@@ -39,6 +39,14 @@ describe("templates", () => {
     expect(generateDrill("pre_aim_map", { pitchBiasDeg: 2 }, NOW).item.description).toContain("2.0° low");
   });
 
+  it("tracking is a tracking-scored strafing bot, faster when severe", () => {
+    const doc = (s: number) => parseDoc(generateDrill("tracking", { severity: s }, NOW));
+    expect(doc(0.5).rules).toMatchObject({ scoring: "tracking", targetsInvincible: true, trackNoFire: true });
+    const speed = (s: number) => (doc(s).actors[0]?.behaviors[0] as { kind: string; speed: number[] });
+    expect(speed(0).kind).toBe("strafe");
+    expect(speed(1).speed[0]).toBeGreaterThan(speed(0).speed[0] ?? 0);
+  });
+
   it("rejects bad params (MCP input is untrusted)", () => {
     expect(() => generateDrill("micro_flick", { severity: 3 }, NOW)).toThrow();
     expect(() => generateDrill("micro_flick", { evil: 1 } as never, NOW)).toThrow();

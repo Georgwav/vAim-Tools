@@ -280,6 +280,44 @@ const antiFlash: Template = (p, now) => {
 };
 
 /**
+ * Tracking: a bot strafes side to side in a lane and stops now and then, like openVaim's own BOT TRACKING.
+ * Hold the mouse and keep the crosshair on it; the score is time on target (head counts double).
+ * Worse tracking → a faster bot with shorter runs (more direction changes) in a wider lane.
+ */
+const tracking: Template = (p, now) => {
+  const speed = lerp(4, 5.4, p.severity), lane = lerp(5, 7, p.severity);
+  const move: [number, number] = [lerp(1.4, 0.9, p.severity), lerp(2.4, 1.8, p.severity)];
+  return buildScenario({
+    title: "Strafe tracking",
+    description: `Tracking fix: a bot strafes in a ${lane} m lane 8 m away at ${speed} m/s and stops now and then. Hold the mouse and keep your crosshair on its head the whole round. Follow it smoothly; don't jump ahead of it.`,
+    type: "basic",
+    now,
+    doc: () => ({
+      environment: { ...ARENA_ENV },
+      blocks: [floor(), box("backdrop", v(0, 2.5, -14), v(lane + 10, 5, 0.4))],
+      playerSpawn: PLAYER,
+      spawners: [
+        {
+          id: "spawner-1", name: "Strafer", kind: "area", actorTemplateId: "actor-1",
+          position: v(0, 0.3, 2), size: v(0, 0, 0), rotationY: 0, faceTarget: true, groundSnap: true,
+          maxAlive: 1, spawnDelay: [0.05, 0.05],
+        },
+      ],
+      actors: [
+        bot("actor-1", "Strafer", [
+          { kind: "strafe", speed: [speed, speed], counterStrafe: true, dwell: [0, 0], travel: [lane, lane], stopGo: { move, stop: [0.35, 0.8] } },
+          reSpawn(1.5, 1.8),
+        ], "bot"),
+      ],
+      rules: {
+        duration: p.durationS ?? 60, scoring: "tracking", weapon: "vandal", playerMovable: false, fireMode: "hold",
+        targetsInvincible: true, trackingZones: true, trackNoFire: true, trackMs: true,
+      },
+    }),
+  });
+};
+
+/**
  * One generator per contract template. `pre_aim_map` generates the arena head-level drill; the
  * planner prefers a real pre-aim drill on the same map from the lobby when one exists (plan.ts).
  */
@@ -290,6 +328,7 @@ export const TEMPLATES: Record<DrillTemplate, Template> = {
   counter_strafe: counterStrafe,
   hold_swing: swingHolds,
   anti_flash: antiFlash,
+  tracking,
 };
 
 /** Build a generated drill. Params are parsed (MCP input is untrusted). */

@@ -89,6 +89,7 @@ const WHY: Record<DrillTemplate, string> = {
   hold_swing: "Slow first shot",
   calibration_flicks: "Warm-up",
   anti_flash: "Anti-flash",
+  tracking: "Tracking",
 };
 
 /** Params for a template from a report: severity from its weight, aim bias for placement drills. */

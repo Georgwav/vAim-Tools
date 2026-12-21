@@ -20,6 +20,8 @@ const CHECKS: Record<CoachToPage["type"], (m: Record<string, unknown>) => string
   startPlaylist: (m) => (str(m.playlistId) ? null : "playlistId"),
   triggerUpdater: () => null,
   reprobe: () => null,
+  connectState: (m) => (obj(m.state) && Array.isArray(m.state.clients) && m.state.clients.every((c) => obj(c) && typeof c.client === "string" && typeof c.installed === "boolean" && typeof c.connected === "boolean")
+    && typeof m.state.ask === "string" && (m.state.command === null || (obj(m.state.command) && typeof m.state.command.command === "string" && Array.isArray(m.state.command.args) && obj(m.state.command.env))) ? null : "state"),
   setSkin: (m) => (typeof m.enabled === "boolean" && (m.motion === "full" || m.motion === "reduced" || m.motion === "off") ? null : "enabled/motion"),
 };
 

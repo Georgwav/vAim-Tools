@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { DuckDBInstance, type DuckDBConnection, type DuckDBValue } from "@duckdb/node-api";
 import {
   AiDrill,
+  AimRound,
   AiPlaylist,
   Baseline,
   Calibration,
@@ -666,6 +667,47 @@ export class CoachDb {
         }),
       );
       return { results, truncated: rows.length > limit };
+    });
+  }
+
+  // ── trainer aim (bridge → aimRound) ──────────────────────────────────────
+
+  /** Idempotent by (code, at); a "native" round upgrades a stored "record" one. Returns how many rows changed. */
+  async insertAimRounds(rounds: AimRound[]): Promise<number> {
+    const parsed = rounds.map((r) => AimRound.parse(r));
+    return this.write(async (t) => {
+      let n = 0;
+      for (const r of parsed) {
+        const hit = await t.all("SELECT source FROM aim_rounds WHERE code = $c AND at_ms = $at", { c: r.code, at: r.at });
+        if (hit.length && (hit[0]?.["source"] === "native" || r.source === "record")) continue;
+        await t.run(
+          `INSERT INTO aim_rounds VALUES ($c, $at, $src, $round)
+           ON CONFLICT (code, at_ms) DO UPDATE SET source = excluded.source, round = excluded.round`,
+          { c: r.code, at: r.at, src: r.source, round: JSON.stringify(r) },
+        );
+        n++;
+      }
+      return n;
+    });
+  }
+
+  /** The newest `limit` aim rounds, oldest first. [] on a database from before aim rounds (read-only fallback). */
+  listAimRounds(limit: number): Promise<AimRound[]> {
+    return this.read(async (t) => {
+      const has = await t.all("SELECT count(*) AS n FROM information_schema.tables WHERE table_name = 'aim_rounds'");
+      if (num(has[0]?.["n"]) === 0) return [];
+      const rows = await t.all("SELECT round FROM aim_rounds ORDER BY at_ms DESC, code LIMIT $lim", { lim: limit });
+      return rows.map((r) => AimRound.parse(json(r["round"]))).reverse();
+    });
+  }
+
+  /** Newest aim round time (epoch ms), 0 when none. */
+  lastAimRoundAt(): Promise<number> {
+    return this.read(async (t) => {
+      const has = await t.all("SELECT count(*) AS n FROM information_schema.tables WHERE table_name = 'aim_rounds'");
+      if (num(has[0]?.["n"]) === 0) return 0;
+      const rows = await t.all("SELECT coalesce(max(at_ms), 0) AS at FROM aim_rounds");
+      return num(rows[0]?.["at"]);
     });
   }
 
