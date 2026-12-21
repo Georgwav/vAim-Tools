@@ -85,6 +85,9 @@ importers:
       '@vaim-coach/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@vaim-coach/ui-theme':
+        specifier: workspace:*
+        version: link:../ui-theme
     devDependencies:
       happy-dom:
         specifier: ^21.0.4
@@ -135,11 +138,16 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/ui-theme: {}
+
   packages/viewer:
     dependencies:
       '@vaim-coach/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@vaim-coach/ui-theme':
+        specifier: workspace:*
+        version: link:../ui-theme
     devDependencies:
       '@types/three':
         specifier: 0.187.0

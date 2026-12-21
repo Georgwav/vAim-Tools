@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import { minifyCss } from "@vaim-coach/ui-theme";
+import { COLLECTION_CSS, FRESH_MS } from "../src/hooks/skin/collection.js";
+import { SKIN_CSS } from "../src/hooks/skin/index.js";
+
+const CSS = minifyCss(COLLECTION_CSS);
+
+/** Top-level style-rule preludes (rules inside @media/@container count as top level; nested rules don't). */
+function topSelectors(css: string): string[] {
+  const out: string[] = [];
+  const stack: boolean[] = []; // per open block: does it hold top-level rules (a conditional at-rule)?
+  let start = 0;
+  for (let i = 0; i < css.length; i++) {
+    const ch = css[i];
+    if (ch === "{") {
+      const prelude = css.slice(start, i).trim();
+      if (prelude.startsWith("@keyframes") || prelude.startsWith("@property")) {
+        let depth = 1, j = i + 1;
+        for (; j < css.length && depth; j++) depth += css[j] === "{" ? 1 : css[j] === "}" ? -1 : 0;
+        i = j - 1; start = j; continue;
+      }
+      if (stack.every(Boolean) && !prelude.startsWith("@")) out.push(prelude);
+      stack.push(/^@(media|container|supports)/.test(prelude));
+      start = i + 1;
+    } else if (ch === "}") { stack.pop(); start = i + 1; }
+    else if (ch === ";") start = i + 1;
+  }
+  expect(stack.length).toBe(0);
+  return out;
+}
+function splitList(sel: string): string[] {
+  const parts: string[] = [];
+  let depth = 0, cur = "";
+  for (const ch of sel) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (ch === "," && depth === 0) { parts.push(cur); cur = ""; } else cur += ch;
+  }
+  return [...parts, cur].map((s) => s.trim()).filter(Boolean);
+}
+const keyframes = () => [...CSS.matchAll(/@keyframes ([\w-]+)\{((?:[^{}]*\{[^{}]*\})*)\}/g)].map((m) => ({ name: m[1] ?? "", body: m[2] ?? "" }));
+
+describe("collection skin css", () => {
+  it("is non-empty, balanced and part of the skin", () => {
+    expect(CSS.length).toBeGreaterThan(3000);
+    expect(CSS.split("{").length).toBe(CSS.split("}").length);
+    expect(SKIN_CSS).toContain(CSS.slice(0, 200));
+  });
+
+  it("only touches the page while the skin is on, and never the leaderboards page that borrows .es-col", () => {
+    const sels = topSelectors(CSS).flatMap(splitList);
+    expect(sels.length).toBeGreaterThan(3);
+    for (const s of sels) {
+      expect(s, s).toMatch(/^html\[data-vc-skin\]/);
+      expect(s, s).toContain(".es-col:not(.es-lb)");
+    }
+  });
+
+  it("animates only compositor-friendly properties", () => {
+    const frames = keyframes();
+    expect(frames.length).toBeGreaterThan(8);
+    for (const { name, body } of frames) {
+      const props = [...body.matchAll(/([a-z-]+):/g)].map((m) => m[1]);
+      for (const p of props) expect(["opacity", "translate", "scale", "rotate", "transform", "clip-path", "--vc-col-fresh"], `${name}: ${p}`).toContain(p);
+    }
+    expect(CSS).not.toMatch(/backdrop-filter|infinite/);
+  });
+
+  it("every animation it names is defined here", () => {
+    const defined = new Set(keyframes().map((k) => k.name));
+    const used = new Set([...CSS.matchAll(/(?:animation:|,)(vc-col-[\w-]+) /g)].map((m) => m[1] ?? ""));
+    expect(used.size).toBeGreaterThan(8);
+    for (const n of used) expect(defined, n).toContain(n);
+  });
+
+  it("plays the open choreography once per open: gated on the stepped --vc-col-fresh window", () => {
+    expect(CSS).toContain('@property --vc-col-fresh{syntax:"<number>";inherits:true;initial-value:0}');
+    expect(CSS).toContain(`animation:vc-col-fresh ${FRESH_MS}ms steps(1,end)`);
+    const gate = CSS.indexOf("@container style(--vc-col-fresh:1)");
+    expect(gate).toBeGreaterThan(0);
+    expect(CSS.indexOf("animation:vc-col-tile", gate)).toBeGreaterThan(gate); // tile cascade only inside the gate
+    expect(CSS.slice(0, gate)).not.toContain("animation:vc-col-tile");
+    // animation-* values must not read the animated property (they'd be invalid at computed time)
+    expect(CSS).not.toMatch(/animation[^;{}]*var\(--vc-col-fresh\)/);
+  });
+
+  it("moves only with full motion, outside rounds and the pause dialog; reduced fades; off and the OS setting stop it", () => {
+    const motion = topSelectors(CSS).filter((s) => s.includes("data-vc-motion"));
+    expect(motion.some((s) => s.includes("[data-vc-motion=full]") && s.includes("body:not(.al-training-active)>.es-col"))).toBe(true);
+    expect(motion.some((s) => s.includes("[data-vc-motion=reduced]"))).toBe(true);
+    expect(CSS).toMatch(/html\[data-vc-skin\]\[data-vc-motion=off\] \.es-col:not\(\.es-lb\) \*\{transition:none!important\}/);
+    expect(CSS).toMatch(/@media \(prefers-reduced-motion:reduce\)\{[^}]*animation:none!important/);
+  });
+
+  it("re-lays the page out without hiding any of openVaim's controls", () => {
+    for (const cls of ["es-col-tile", "es-col-equip", "es-skin-download", "es-skin-delete", "es-col-swatches", "es-col-tabs", "es-buddy-guns", "es-col-hero"]) {
+      expect(CSS, cls).not.toMatch(new RegExp(`\\.${cls}[^{]*\\{[^}]*(display:none|visibility:hidden)`));
+    }
+    expect(CSS).toContain(".es-col-strip,.es-col-info{display:contents}");
+  });
+});

@@ -8,7 +8,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@vaim-coach/contracts": "workspace:*"
+    "@vaim-coach/contracts": "workspace:*",
+    "@vaim-coach/ui-theme": "workspace:*"
   },
   "scripts": {
     "build": "node build.mjs --minify"

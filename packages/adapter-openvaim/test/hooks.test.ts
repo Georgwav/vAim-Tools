@@ -63,6 +63,19 @@ describe("lobby button + badge", () => {
     setBadge(0);
     expect(b.hidden).toBe(true);
   });
+
+  it("pops the badge only when the count goes up", () => {
+    setBadge(0);
+    ensureButton();
+    const b = document.querySelector<HTMLElement>(".vc-coach-btn .vc-badge")!;
+    b.classList.remove("is-pop");
+    setBadge(2);
+    expect(b.classList.contains("is-pop")).toBe(true);
+    b.classList.remove("is-pop");
+    setBadge(1);
+    expect(b.classList.contains("is-pop")).toBe(false);
+    expect(document.querySelector(".vc-coach-btn svg")).not.toBeNull();
+  });
 });
 
 describe("round history", () => {

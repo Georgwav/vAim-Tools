@@ -18,7 +18,15 @@ describe("in-page bundle", () => {
       bundle: true, format: "iife", platform: "browser", target: "chrome120", minify: true, write: false, metafile: true,
     });
     const bytes = out.outputFiles[0]!.contents.length;
-    expect(bytes).toBeLessThan(48 * 1024);
+    // ~48 KB of code plus the openVaim skin, which is static CSS text parsed once per page (no work per frame).
+    expect(bytes).toBeLessThan(160 * 1024);
     expect(Object.keys(out.metafile.inputs).some((f) => f.includes("zod"))).toBe(false);
+  });
+});
+
+describe("skin stylesheet", () => {
+  it("stays within its budget", async () => {
+    const { SKIN_CSS } = await import("../src/hooks/skin/index.js");
+    expect(SKIN_CSS.length).toBeLessThan(110 * 1024);
   });
 });

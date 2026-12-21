@@ -77,6 +77,7 @@ function viewerWindow(getCoach: () => Coach | null) {
           height: 860,
           title: "Coach · Clip viewer",
           autoHideMenuBar: true,
+          backgroundColor: "#0f1923", // no white flash before the page paints
           webPreferences: { preload: asset("preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
         });
         win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

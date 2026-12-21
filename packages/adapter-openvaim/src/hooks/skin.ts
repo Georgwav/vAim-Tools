@@ -3,12 +3,14 @@
 import type { UiMotion } from "@vaim-coach/contracts";
 import type { Hook } from "./types.js";
 import { guard, ok, fail } from "./types.js";
+import { SKIN_CSS, watchIntro } from "./skin/index.js";
+import { ensureTheme } from "../theme.js";
 
 /** openVaim's lobby root; the skin needs it to be on a game page. */
 const LOBBY_ROOT = ".hall-root";
 export const SKIN_STYLE_ID = "vc-skin";
-/** Stylesheet text; filled in by the skin modules. */
-let skinCss = "";
+/** Stylesheet text (tests may swap it). */
+let skinCss = SKIN_CSS;
 
 export function setSkinCss(css: string): void { skinCss = css; }
 
@@ -18,10 +20,12 @@ export function applySkin(enabled: boolean, motion: UiMotion, doc: Document = do
     const root = doc.documentElement;
     let style = doc.getElementById(SKIN_STYLE_ID);
     if (!enabled) { style?.remove(); root.removeAttribute("data-vc-skin"); root.removeAttribute("data-vc-motion"); return; }
+    ensureTheme(doc);
     if (!style) { style = doc.createElement("style"); style.id = SKIN_STYLE_ID; (doc.head ?? root).appendChild(style); }
     if (style.textContent !== skinCss) style.textContent = skinCss;
     root.setAttribute("data-vc-skin", "");
     root.setAttribute("data-vc-motion", motion);
+    watchIntro(doc); // idempotent; plays the lobby intro on first load and after rounds
   } catch { /* the game keeps its own look */ }
 }
 
