@@ -75,6 +75,15 @@ export const CreatedPlaylist = z.object({
 });
 export type CreatedPlaylist = z.infer<typeof CreatedPlaylist>;
 
+/** What carryOverInput() reads; carry-over.ts turns it into PanelState.carryOver. */
+export const CarryOverInput = z.object({
+  matches: z.array(z.object({ matchId: z.string(), at: z.number().int().nonnegative() })),
+  medians: z.array(z.object({ matchId: z.string(), metric: z.string(), median: z.number().nonnegative(), n: z.number().int().nonnegative() })),
+  dominants: z.array(z.object({ metric: z.string(), count: z.number().int().nonnegative() })),
+  rounds: z.array(z.object({ matchId: z.string(), code: z.string(), name: z.string().nullable(), template: z.string().nullable(), n: z.number().int().positive() })),
+});
+export type CarryOverInput = z.infer<typeof CarryOverInput>;
+
 const num = (v: unknown): number => (typeof v === "number" ? v : Number(v));
 const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : num(v));
 const strOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
@@ -532,6 +541,42 @@ export class CoachDb {
         unreviewed: num(r["unreviewed"]),
         lastTrainedAt: numOrNull(r["last_trained"]),
       };
+    });
+  }
+
+  /**
+   * Raw input for the trainer-vs-match view (carry-over.ts): the newest `matches` analysed matches (oldest first),
+   * per-match median of |metric|, dominant-metric counts of their clips, and trainer rounds per drill code played
+   * after the match before (or ever, for the oldest one) and up to each match.
+   */
+  carryOverInput(matches = 8): Promise<CarryOverInput> {
+    return this.read(async (t) => {
+      const last = `WITH all_m AS (SELECT match_id, coalesce(played_at, added_at) AS ts FROM replays WHERE status = 'done'),
+        w AS (SELECT match_id, ts, lag(ts) OVER (ORDER BY ts, match_id) AS prev FROM all_m),
+        last AS (SELECT * FROM w ORDER BY ts DESC, match_id DESC LIMIT $lim)`;
+      const ms = await t.all(`${last} SELECT match_id, ts FROM last ORDER BY ts, match_id`, { lim: matches });
+      const med = await t.all(
+        `${last} SELECT e.match_id, m.metric, median(abs(m.value)) AS median, count(m.value) AS n
+         FROM metrics m JOIN engagements e ON e.id = m.engagement_id JOIN last ON last.match_id = e.match_id
+         WHERE m.value IS NOT NULL GROUP BY e.match_id, m.metric`,
+        { lim: matches },
+      );
+      const dom = await t.all(
+        `${last} SELECT c.dominant AS metric, count(*) AS n FROM clips c JOIN last USING (match_id) GROUP BY c.dominant`,
+        { lim: matches },
+      );
+      const rounds = await t.all(
+        `${last} SELECT last.match_id, tr.code, any_value(tr.name) AS name, any_value(d.template) AS template, count(*) AS n
+         FROM last JOIN trainer_rounds tr ON tr.at_ms <= last.ts AND (last.prev IS NULL OR tr.at_ms > last.prev)
+         LEFT JOIN drills_created d ON d.code = tr.code GROUP BY last.match_id, tr.code`,
+        { lim: matches },
+      );
+      return CarryOverInput.parse({
+        matches: ms.map((r) => ({ matchId: r["match_id"], at: num(r["ts"]) })),
+        medians: med.map((r) => ({ matchId: r["match_id"], metric: r["metric"], median: num(r["median"]), n: num(r["n"]) })),
+        dominants: dom.map((r) => ({ metric: r["metric"], count: num(r["n"]) })),
+        rounds: rounds.map((r) => ({ matchId: r["match_id"], code: r["code"], name: strOrNull(r["name"]), template: strOrNull(r["template"]), n: num(r["n"]) })),
+      });
     });
   }
 

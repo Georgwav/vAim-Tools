@@ -23,6 +23,12 @@ export const CSS = `
 .vc-panel .vc-foot{margin-top:12px;display:flex;align-items:center;gap:8px;color:#b8b4ad}
 .vc-panel .vc-foot span{flex:1}
 .vc-panel .vc-empty{color:#b8b4ad}
+.vc-panel .vc-carry{padding:8px;margin-bottom:8px;border-left:3px solid #b8b4ad;background:rgba(255,255,255,.05)}
+.vc-panel .vc-carry[data-trend=better]{border-left-color:#3ddc84}.vc-panel .vc-carry[data-trend=worse]{border-left-color:#ff4655}
+.vc-panel .vc-carry p{margin:0 0 6px}
+.vc-panel .vc-carry svg{display:block;max-width:100%;height:auto}
+.vc-panel .vc-bar{fill:rgba(236,232,225,.35)}
+.vc-panel polyline.vc-trend{fill:none;stroke:#ff4655;stroke-width:2}.vc-panel circle.vc-trend{fill:#ff4655}
 `;
 
 export function ensureStyles(doc: Document = document): void {

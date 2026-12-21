@@ -40,7 +40,7 @@ env:
 jobs:
   canary:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Latest upstream releases
         id: latest
@@ -94,7 +94,10 @@ jobs:
         env:
           BREAK_PROBE: ${{ inputs.break_probe }}
         run: |
-          $a = @("tools/canary/dist/canary.mjs", "run", "--out", "canary-out",
+          # First launch of openVaim >= 1.6 downloads ~5 GB of game files behind a setup page before the
+          # lobby loads, so allow 25 min and work on the runner's big temp drive.
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP
+          $a = @("tools/canary/dist/canary.mjs", "run", "--out", "canary-out", "--timeout-ms", "1500000",
                  "--openvaim-repo", $env:OPENVAIM_REPO, "--openvaim-asset", $env:OPENVAIM_ASSET)
           if ($env:VRFKIT_REPO) { $a += @("--vrfkit-repo", $env:VRFKIT_REPO, "--vrfkit-asset", $env:VRFKIT_ASSET) }
           if ($env:BREAK_PROBE) { $a += @("--break-probe", $env:BREAK_PROBE) }

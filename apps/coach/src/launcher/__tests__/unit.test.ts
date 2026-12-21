@@ -96,9 +96,11 @@ describe("tray", () => {
     expect(m.items.map((i) => i.label)).toContain("Off: updaterTrigger");
     expect(m.items.find((i) => i.id === "restart")?.enabled).toBe(false);
     const quit = () => {};
-    const t = trayMenuTemplate(m, { restart() {}, locate() {}, quit });
+    const claude = () => {};
+    const t = trayMenuTemplate(m, { restart() {}, locate() {}, claude, quit });
     expect(t.at(-1)).toMatchObject({ label: "Quit Coach", click: quit });
-    expect(t.filter((e) => "type" in e)).toHaveLength(2);
+    expect(t.find((e) => "label" in e && e.label === "Connect to Claude")).toMatchObject({ enabled: true, click: claude });
+    expect(t.filter((e) => "type" in e)).toHaveLength(3);
   });
   it("offers a hooked restart when openVaim runs without Coach", () => {
     const m = trayModel({ launcher: { kind: "unhooked-running", pid: 1 }, injected: false, features: {} }, { exeFound: true });

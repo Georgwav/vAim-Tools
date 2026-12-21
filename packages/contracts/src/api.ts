@@ -73,3 +73,17 @@ export const LogLine = z.object({
   data: z.record(z.string(), z.unknown()).optional(),
 });
 export type LogLine = z.infer<typeof LogLine>;
+
+/** "Connect to Claude": the MCP server's name in Claude's config, and what Coach did for each Claude app. */
+export const MCP_SERVER_NAME = "vaim-coach";
+export const ClaudeClient = z.enum(["claude-desktop", "claude-code"]);
+export type ClaudeClient = z.infer<typeof ClaudeClient>;
+export const ClaudeClientStatus = z.enum(["added", "updated", "already", "removed", "not_installed", "failed"]);
+export type ClaudeClientStatus = z.infer<typeof ClaudeClientStatus>;
+export const ClaudeConnectResult = z.object({
+  ok: z.boolean(),
+  /** Short plain-English line for the user. */
+  message: z.string().max(400),
+  clients: z.array(z.object({ client: ClaudeClient, status: ClaudeClientStatus, detail: z.string().max(400).optional() })),
+});
+export type ClaudeConnectResult = z.infer<typeof ClaudeConnectResult>;

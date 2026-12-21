@@ -69,7 +69,7 @@ export async function startCoachData(opts: StartOptions): Promise<CoachData> {
 
 export { CoachDb, AnalysisResult, ReplayFile, pendingMatchId } from "../db/database.js";
 export { resolvePaths, type CoachPaths } from "../db/paths.js";
-export { Operations } from "./ops.js";
+export { Operations, type Trainer, type TrainResult } from "./ops.js";
 export { UnavailableError, type CoachServices } from "./services.js";
 export { readApiInfo } from "./server.js";
 export { fileLogger, type Logger } from "./log.js";

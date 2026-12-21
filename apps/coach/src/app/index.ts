@@ -5,7 +5,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { mapWalls } from "@vaim-coach/adapter-openvaim/map-walls";
-import type { CoachConfig, PanelState } from "@vaim-coach/contracts";
+import type { ClaudeConnectResult, CoachConfig, PanelState } from "@vaim-coach/contracts";
 import type { ParserPack } from "@vaim-coach/replay";
 import { ingestExport } from "@vaim-coach/replay";
 import { startCoachData, type CoachData } from "../api/index.js";
@@ -16,6 +16,7 @@ import type { CoachSession } from "../launcher/session.js";
 import { MinimapStore } from "../viewer/minimaps.js";
 import { ViewerService, type PovOptions, type ViewerWindow } from "../viewer/service.js";
 import { agentNames } from "./agents.js";
+import { connectClaude, disconnectClaude } from "./claude-connect.js";
 import { createAnalyzer, type MatchLoader } from "./analyzer.js";
 import { CoachController } from "./controller.js";
 import { createServices, type PageChannel } from "./services.js";
@@ -37,6 +38,11 @@ export interface StartCoachOptions {
   minimaps?: MinimapStore | null;
   /** 3D clip player. Omitted: minimap viewer only. */
   pov?: Omit<PovOptions, "look">;
+  /**
+   * "Connect to Claude": Coach's exe and the bundled MCP server (dist/mcp.mjs, unpacked). Omitted (tests, dev
+   * without a build): connecting answers ok:false with what to do instead.
+   */
+  claude?: { exe: string; script: string };
   /** Coach's own updater (electron-updater in the packaged app). */
   coachUpdates?: { status(): PanelState["update"]["coach"]; check(): Promise<void> };
   /** Parser pack auto-install. Default: from this repo's published releases; null disables (tests). */
@@ -51,6 +57,9 @@ export interface Coach {
   controller: CoachController;
   viewer: ViewerService;
   paths: CoachPaths;
+  /** "Connect to Claude" (tray, 3D player): registers the MCP server with Claude Desktop / Claude Code. */
+  connectClaude(): Promise<ClaudeConnectResult>;
+  disconnectClaude(): Promise<ClaudeConnectResult>;
   stop(): Promise<void>;
 }
 
@@ -120,6 +129,14 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
   });
   const db = data.db;
 
+  const claude = (connect: boolean) => async (): Promise<ClaudeConnectResult> => {
+    if (!o.claude) {
+      log.warn("connect to claude: no MCP server in this build");
+      return { ok: false, message: "This Coach build has no Claude connector. Install Coach from the setup file, then try again.", clients: [] };
+    }
+    return (connect ? connectClaude : disconnectClaude)({ ...o.claude, log });
+  };
+
   const viewerLog = (level: "info" | "warn" | "error", msg: string, d?: Record<string, unknown>) => log[level](msg, d);
   const minimaps = o.minimaps === undefined ? new MinimapStore({ dir: `${paths.home}/maps`, log: viewerLog }) : o.minimaps;
   const source = createViewerSource({ paths, db, ingest, meSubject: () => meSubject });
@@ -132,9 +149,10 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     config: () => config,
     onReviewed: () => void controller?.refreshPanel(),
     onTrain: async (id, matchId) => {
-      if (!o.channel.attached() || !(await (id === null ? controller?.trainDeaths(matchId) : controller?.train(id, matchId)))) throw new Error("openVaim is not running");
+      if (!o.channel.attached() || !(await (id === null ? controller?.trainDeaths(matchId) : controller?.train(id, matchId)))?.playlist) throw new Error("openVaim is not running");
       viewer.close();
     },
+    onClaude: claude(true),
     log: viewerLog,
   });
 
@@ -157,6 +175,8 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     },
   });
   controller.start();
+  const trainer = controller;
+  data.ops.setTrainer({ fight: (id, matchId) => trainer.train(id, matchId), deaths: (matchId) => trainer.trainDeaths(matchId) });
 
   // Parser pack: install/update in the background, then retry replays that were waiting for it.
   const parser = o.parser === undefined ? new ParserUpdater({ paths, log }) : o.parser;
@@ -193,6 +213,8 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     controller: ctl,
     viewer,
     paths,
+    connectClaude: claude(true),
+    disconnectClaude: claude(false),
     async stop() {
       clearInterval(parserTimer);
       ctl.stop();
@@ -243,4 +265,5 @@ const PARSER_RETRY_MS = 6 * 3_600_000;
 
 export { ParserUpdater, ParserPackManifest } from "./parser-updater.js";
 export { detectMe } from "./identity-detect.js";
+export { connectClaude, disconnectClaude, claudeDesktopDirs, mcpLaunch, ASK_CLAUDE, type ClaudeConnectOptions } from "./claude-connect.js";
 export { loadConfig, loadIdentity, saveIdentity, loadParserPack, identityPath, parserPackPath } from "./settings.js";
