@@ -8,8 +8,8 @@ import { HOOKS } from "./hooks/index.js";
 import { probeAll } from "./features.js";
 import { isLocked, onRoundChange, onUnlock, watchPage } from "./hooks/page-watch.js";
 import { inRound, isStudioPage, screenRect } from "./hooks/page.js";
-import { ensureButton, mountLobbyButton, setBadge } from "./hooks/lobby-button.js";
-import { panelHost, watchPanelVisibility } from "./hooks/panel.js";
+import { ensureButton, mountLobbyButton, setBadge, setButtonState } from "./hooks/lobby-button.js";
+import { panelHost, panelTop, watchPanelVisibility } from "./hooks/panel.js";
 import { listResults, onRound } from "./hooks/round-history.js";
 import { listPlaylists, writePlaylist, deletePlaylist, resumeStart, startPlaylist } from "./hooks/playlists.js";
 import { listDrills, writeDrill, deleteDrill } from "./hooks/drills.js";
@@ -115,7 +115,8 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     if (panel?.element.isConnected) return panel;
     const host = panelHost();
     if (!host || isStudioPage()) return null;
-    panel = createPanel(host, onPanelAction);
+    panel = createPanel(host, onPanelAction, { mode: (m) => setButtonState(m), open: (o) => setButtonState(null, o) });
+    setButtonState(panel.mode());
     return panel;
   }
 
@@ -243,7 +244,8 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     ensureStyles(); // the Coach button is styled before the panel's first open
     mountLobbyButton(() => {
       const p = ensurePanel();
-      if (p?.toggle()) { sendLook(); post({ type: "panelOpened" }); }
+      p?.element.style.setProperty("--vc-cp-top", `${panelTop()}px`); // the screen starts under the game's top bar
+      if (p?.toggle()) { sendLook(); post({ type: "panelOpened" }); p.awaitAnswer(); }
     });
     attachHost();
     mountReplaysEntry({ open: openReplays, leave: () => replays?.hide(), place: (rect) => replays?.place(rect) });

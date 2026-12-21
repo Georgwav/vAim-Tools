@@ -18,6 +18,11 @@ export function panelHost(): HTMLElement | null {
   return document.body;
 }
 
+/** Where the Coach screen starts: the bottom of the lobby's top bar (0 when there is none). */
+export function panelTop(): number {
+  try { return Math.max(0, Math.round(document.querySelector(".hall-topnav")?.getBoundingClientRect().bottom ?? 0)); } catch { return 0; }
+}
+
 /** Calls hide() when a round starts or a game dialog opens. Rounds lock the pointer, so pointerlockchange covers it. */
 export function watchPanelVisibility(hide: () => void): void {
   document.addEventListener("pointerlockchange", () => { if (document.pointerLockElement) hide(); });

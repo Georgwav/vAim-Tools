@@ -2,8 +2,8 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion -- test lookups on a panel we just built */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PanelState } from "@vaim-coach/contracts";
-import { createPanel, EMPTY_STATE, INTRO_MS, type PanelAction, type PanelView } from "../src/ui/panel-view.js";
-import { STYLE_ID } from "../src/ui/styles.js";
+import { ANSWER_MS, createPanel, EMPTY_STATE, INTRO_MS, panelMode, type PanelAction, type PanelMode, type PanelView } from "../src/ui/panel-view.js";
+import { CSS, NATIVE_CSS, STYLE_ID } from "../src/ui/styles.js";
 import { THEME_STYLE_ID } from "../src/theme.js";
 
 const clip = (i: number, outcome: PanelState["clips"][number]["outcome"] = "lost") => ({
@@ -34,6 +34,7 @@ describe("Coach panel", () => {
     expect(document.querySelectorAll(`#${STYLE_ID}`)).toHaveLength(1);
     expect(panel.element.classList.contains("vc-root")).toBe(true);
     expect(panel.element.getAttribute("role")).toBe("dialog");
+    for (const css of [CSS, NATIVE_CSS]) expect(css).not.toContain("${"); // every short name in the template resolved
   });
 
   it("renders the empty state", () => {
@@ -118,6 +119,70 @@ describe("Coach panel", () => {
     expect(panel.toggle()).toBe(false);
     expect(el.hidden).toBe(true);
     expect(el.dataset.intro).toBeUndefined();
+  });
+});
+
+describe("Coach screen states, Esc and outside clicks", () => {
+  const modes: PanelMode[] = [];
+  const opens: boolean[] = [];
+  let panel: PanelView;
+  const at = (status: string): PanelState => ({ ...EMPTY_STATE, lastReplay: { matchId: "m", map: "Bind", score: "13-4", status } });
+  beforeEach(() => {
+    vi.useFakeTimers();
+    document.body.replaceChildren();
+    modes.length = 0; opens.length = 0;
+    panel = createPanel(document.body, () => undefined, { mode: (m) => modes.push(m), open: (o) => opens.push(o) });
+  });
+  afterEach(() => { panel.destroy(); vi.useRealTimers(); });
+
+  it("derives what Coach is doing from the state and the link", () => {
+    expect(panelMode(EMPTY_STATE, null)).toBe("connecting");
+    expect(panelMode(EMPTY_STATE, false)).toBe("offline");
+    expect(panelMode({ ...EMPTY_STATE, health: "down" }, true)).toBe("offline");
+    expect(panelMode(EMPTY_STATE, true)).toBe("empty");
+    for (const s of ["queued", "converting", "ingesting", "analyzing"]) expect(panelMode(at(s), true)).toBe("analyzing");
+    expect(panelMode(at("waiting_for_parser"), true)).toBe("waiting");
+    expect(panelMode(at("failed"), true)).toBe("failed");
+    expect(panelMode(at("done"), true)).toBe("ready");
+  });
+
+  it("says Coach is not running when it does not answer, and recovers when a state arrives", () => {
+    expect(panel.mode()).toBe("connecting");
+    panel.show();
+    panel.awaitAnswer();
+    vi.advanceTimersByTime(ANSWER_MS);
+    expect(panel.mode()).toBe("offline");
+    expect(panel.element.dataset.mode).toBe("offline");
+    expect(panel.element.querySelector(".vc-pstatus-text")!.textContent).toBe("Not running");
+    panel.setState(at("ingesting"));
+    expect(panel.mode()).toBe("analyzing");
+    expect([...panel.element.querySelectorAll(".vc-cp-steps li")].map((l) => (l as HTMLElement).dataset.step)).toEqual(["done", "done", "now", "next"]);
+    expect(modes).toEqual(["offline", "analyzing"]);
+    panel.awaitAnswer();
+    panel.setState(at("done")); // an answer in time keeps the link
+    vi.advanceTimersByTime(ANSWER_MS);
+    expect(panel.mode()).toBe("ready");
+  });
+
+  it("closes on Esc before the page sees it, and on a press outside it", () => {
+    const page = vi.fn();
+    document.addEventListener("keydown", page);
+    panel.show();
+    expect(opens).toEqual([true]);
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(esc);
+    expect(panel.isOpen()).toBe(false);
+    expect(esc.defaultPrevented).toBe(true);
+    expect(page).not.toHaveBeenCalled();
+    expect(opens).toEqual([true, false]);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(page).toHaveBeenCalledTimes(1); // closed: Esc belongs to the page again
+    panel.show();
+    const bar = document.createElement("nav");
+    document.body.append(bar);
+    bar.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(panel.isOpen()).toBe(false);
+    document.removeEventListener("keydown", page);
   });
 });
 
