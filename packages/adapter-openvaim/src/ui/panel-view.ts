@@ -43,6 +43,47 @@ export function updateLine(u: PanelState["update"]): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
+type CarryOver = NonNullable<PanelState["carryOver"]>[number];
+const SVG = "http://www.w3.org/2000/svg";
+const W = 312, H = 44, LINE_H = 18, BAR_H = 16;
+
+/**
+ * One column per match, oldest left. Grey bar = rounds of the drill type played before that match;
+ * red line = the match median, drawn so up = better (every metric is lower-is-better). Recent matches are bright.
+ */
+export function sparkline(doc: Document, c: CarryOver): SVGSVGElement {
+  const svg = doc.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("width", String(W));
+  svg.setAttribute("height", String(H));
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", c.line);
+  const n = c.matches.length;
+  const col = W / n;
+  const maxR = Math.max(1, ...c.matches.map((m) => m.rounds));
+  const meds = c.matches.map((m) => m.median);
+  const lo = Math.min(...meds), hi = Math.max(...meds);
+  const y = (v: number) => (hi === lo ? 4 + LINE_H / 2 : 4 + ((v - lo) / (hi - lo)) * LINE_H);
+  const add = (tag: string, attrs: Record<string, string>) => {
+    const e = doc.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    svg.appendChild(e);
+    return e;
+  };
+  const firstRecent = n - c.recent;
+  c.matches.forEach((m, i) => {
+    const h = m.rounds ? Math.max(2, (m.rounds / maxR) * BAR_H) : 0;
+    if (h) add("rect", { class: "vc-bar", x: (i * col + col * 0.3).toFixed(1), y: (H - h).toFixed(1), width: (col * 0.4).toFixed(1), height: h.toFixed(1), opacity: i >= firstRecent ? "1" : ".5" });
+  });
+  const pts = c.matches.map((m, i) => `${(i * col + col / 2).toFixed(1)},${y(m.median).toFixed(1)}`);
+  add("polyline", { class: "vc-trend", points: pts.join(" ") });
+  pts.forEach((p, i) => {
+    const [cx = "0", cy = "0"] = p.split(",");
+    add("circle", { class: "vc-trend", cx, cy, r: i >= firstRecent ? "3" : "2" });
+  });
+  return svg;
+}
+
 const canUpdate = (u: PanelState["update"]) => u.openVaim === "available" || u.coach === "available" || u.parser === "available";
 
 export function createPanel(host: HTMLElement, onAction: (action: PanelAction) => void): PanelView {
@@ -85,6 +126,17 @@ export function createPanel(host: HTMLElement, onAction: (action: PanelAction) =
         const row = el("div", "vc-row");
         row.append(button("Watch", { type: "watchClip", clipId: clip.id }, true), button("Train this", { type: "trainClip", clipId: clip.id }));
         card.append(el("p", undefined, clip.line), row);
+        body.push(card);
+      }
+    }
+    const carry = state.carryOver ?? [];
+    if (carry.length) {
+      body.push(el("h3", undefined, "Training → matches"));
+      for (const c of carry) {
+        const card = el("div", "vc-carry");
+        card.dataset.metric = c.metric;
+        card.dataset.trend = c.trend;
+        card.append(el("p", undefined, c.line), sparkline(host.ownerDocument, c));
         body.push(card);
       }
     }

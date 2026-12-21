@@ -197,6 +197,11 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     }
   }
   void refreshParser();
+  // Until a pack is installed, look again now and then: a pack published while Coach sits in the tray is picked up.
+  const parserTimer = setInterval(() => {
+    if (!pack) void refreshParser().catch((e: unknown) => log.warn("parser check failed", { error: String(e) }));
+  }, PARSER_RETRY_MS);
+  parserTimer.unref();
 
   const ctl = controller;
   const d = data;
@@ -211,6 +216,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     connectClaude: claude(true),
     disconnectClaude: claude(false),
     async stop() {
+      clearInterval(parserTimer);
       ctl.stop();
       viewer.close();
       await d.stop();
@@ -255,6 +261,8 @@ export function sessionChannel(session: CoachSession): PageChannel {
 export { CoachController, TRAIN_PLAYLIST, type UpdateStatus } from "./controller.js";
 export { createServices, type PageChannel } from "./services.js";
 export { createAnalyzer, exportDirFor, type MatchLoader } from "./analyzer.js";
+const PARSER_RETRY_MS = 6 * 3_600_000;
+
 export { ParserUpdater, ParserPackManifest } from "./parser-updater.js";
 export { detectMe } from "./identity-detect.js";
 export { connectClaude, disconnectClaude, claudeDesktopDirs, mcpLaunch, ASK_CLAUDE, type ClaudeConnectOptions } from "./claude-connect.js";

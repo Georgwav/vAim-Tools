@@ -7,7 +7,7 @@ name: canary
 # Green → close the hold issue and publish the newest held drafts.
 #
 # Repo variables (Settings → Variables): OPENVAIM_REPO (default unkwsr/open-aim), OPENVAIM_ASSET
-# (regex for the portable build asset, default "portable"), VRFKIT_REPO (default yakisoba0728/vrfkit),
+# (regex for the portable build or NSIS installer asset, default "portable|setup.*\.exe$"), VRFKIT_REPO (default yakisoba0728/vrfkit),
 # VRFKIT_ASSET (regex for the Windows binary asset).
 on:
   schedule:
@@ -30,7 +30,7 @@ concurrency:
 
 env:
   OPENVAIM_REPO: ${{ vars.OPENVAIM_REPO || 'unkwsr/open-aim' }}
-  OPENVAIM_ASSET: ${{ vars.OPENVAIM_ASSET || 'portable' }}
+  OPENVAIM_ASSET: ${{ vars.OPENVAIM_ASSET || 'portable|setup.*\.exe$' }}
   VRFKIT_REPO: ${{ vars.VRFKIT_REPO || 'yakisoba0728/vrfkit' }}
   VRFKIT_ASSET: ${{ vars.VRFKIT_ASSET || 'windows-x64\.zip$' }}
   GH_TOKEN: ${{ github.token }}
@@ -40,7 +40,7 @@ env:
 jobs:
   canary:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Latest upstream releases
         id: latest
@@ -94,7 +94,10 @@ jobs:
         env:
           BREAK_PROBE: ${{ inputs.break_probe }}
         run: |
-          $a = @("tools/canary/dist/canary.mjs", "run", "--out", "canary-out",
+          # First launch of openVaim >= 1.6 downloads ~5 GB of game files behind a setup page before the
+          # lobby loads, so allow 25 min and work on the runner's big temp drive.
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP
+          $a = @("tools/canary/dist/canary.mjs", "run", "--out", "canary-out", "--timeout-ms", "1500000",
                  "--openvaim-repo", $env:OPENVAIM_REPO, "--openvaim-asset", $env:OPENVAIM_ASSET)
           if ($env:VRFKIT_REPO) { $a += @("--vrfkit-repo", $env:VRFKIT_REPO, "--vrfkit-asset", $env:VRFKIT_ASSET) }
           if ($env:BREAK_PROBE) { $a += @("--break-probe", $env:BREAK_PROBE) }

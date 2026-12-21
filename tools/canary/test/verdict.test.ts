@@ -65,6 +65,10 @@ describe("release asset pick", () => {
     expect(pickAsset(assets, "portable")?.browser_download_url).toBe("u2");
     expect(pickAsset(assets, "\\.zip$")).toBeNull();
   });
+  it("default pattern finds the NSIS installer when there is no portable build", () => {
+    const only = [{ name: "openVaim-manifest.json", browser_download_url: "m", size: 1 }, { name: "openVaim-Setup.exe", browser_download_url: "s", size: 9 }];
+    expect(pickAsset(only, "portable|setup.*\\.exe$")?.browser_download_url).toBe("s");
+  });
   it("prefers the largest match", () => {
     expect(pickAsset(assets, "\\.exe$")?.name).toBe("openVaim-Setup-1.6.2.exe");
   });

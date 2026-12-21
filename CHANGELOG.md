@@ -4,6 +4,8 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 
 ## Unreleased
 
+- Coach panel: "Training → matches" shows whether training carries over: for up to two drill-trained metrics, one plain sentence (e.g. "Crosshair placement: better in your last 3 matches, after 40 pre-aim rounds") and a small SVG of the per-match median next to that drill type's rounds played before each match; nothing below three matches. Rounds get their drill type from Coach's own drills or pre-aim/flash naming (`apps/coach/src/db/carry-over.ts`, `CoachDb.carryOverInput`, contract `PanelState.carryOver`).
+- Coach left in the tray looks for a published parser pack every 6 hours until it has one.
 - Replay: line of sight is a 3D raycast against the map's own collision (openVaim's `pawn` set, read from the user's install at runtime by `adapter-openvaim/map-walls`, cached per map) instead of the 2D walk grid when available (`packages/replay/src/raycast.ts`, `AnalyzeInput.walls`); without it the walk grid is used as before.
 - Installer: packages only Coach's runtime files, unpacks the analysis worker next to DuckDB (`app.asar.unpacked`), gets an icon (built from the tray dot) and "vAim Coach" Start menu + desktop shortcuts; starting it again also reopens openVaim after a failed launch; the parser auto-install uses Windows' own `tar.exe` and logs while no pack is published; CI checks `app-update.yml` and the unpacked worker.
 
@@ -41,3 +43,5 @@ Every task adds a short note here (CLAUDE.md, definition of done).
 - MCP: `train_fight` (clipId, or matchId + engagementId) and `train_deaths` (matchId) do what the match player's "Train this" and "All my deaths" do: the fight or every death rebuilt as `AI · ` drills in a started playlist; they answer the playlist id and drill codes, and queue while openVaim is detached (dropped after 10 minutes, like start_playlist).
 - Match player in VALORANT's client look (navy, coral, gold hairlines, chamfered cards, chevron mistake pins, one short intro animation, nothing animates during playback); canvas labels as navy plates.
 - Connect to Claude in one click (tray menu or the match player's Claude button): Coach ships its MCP server (`dist/mcp.mjs`, run by Coach's own exe as Node) and registers it with Claude Desktop (normal and Store installs, backup first, other servers kept) and Claude Code; the server tells Claude the "fix my aim" workflow and adds a `fix_my_aim` prompt.
+- Canary installs openVaim's NSIS setup silently when the release has no portable build (v1.6.2 ships only openVaim-Setup.exe).
+- Canary waits up to 25 min for openVaim's first-run game file download (~5 GB) and works on the runner's temp drive.
