@@ -71,7 +71,7 @@ async function open(init: HostInit, paths: CoachPaths, log: Logger, page: EmbedC
         return () => void call("hidePov", key).catch(() => undefined);
       },
     },
-    pov: { exe: async () => init.exe, pageJs: () => readFile(join(init.dir, "pov.js"), "utf8") },
+    pov: { game: async () => init.game, pageJs: () => readFile(join(init.dir, "pov.js"), "utf8") },
     // The replay reader (58 MB) is only fetched for someone who uses replays: on the first import, or to keep one current.
     autoDownload: existsSync(join(paths.home, "parser", "pack.json")),
     workerUrl: pathToFileURL(join(init.dir, "worker.mjs")),
@@ -113,7 +113,7 @@ async function start(init: HostInit): Promise<void> {
 
   if (init.isolated) return;
   // Claude and ChatGPT that were connected through the separate Coach (or through a game folder that moved).
-  if (init.mcp) await refreshAi({ exe: init.exe, script: join(init.dir, "mcp.mjs"), log });
+  if (init.mcp) await refreshAi({ exe: init.exe, script: join(init.dir, "mcp.mjs"), log }, init.source);
   if (old) setTimeout(() => void uninstallOldCoach(paths, log), TIDY_AFTER_MS).unref();
 }
 

@@ -3,6 +3,7 @@
  * electron-main.ts passes a CoachSession channel and a BrowserWindow viewer; tests pass fakes.
  */
 import { join } from "node:path";
+import type { GameInstall } from "@vaim-coach/adapter-openvaim/clip-assets";
 import { mapWalls } from "@vaim-coach/adapter-openvaim/map-walls";
 import type { AiConnectResult, AiConnectState, AiConnectTarget, ClaudeConnectResult, CoachConfig, ImportPick, PanelState } from "@vaim-coach/contracts";
 import type { ParserPack } from "@vaim-coach/replay";
@@ -110,7 +111,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
       await saveIdentity(paths, { meSubject: subject });
     },
     parserPack: () => pack,
-    ...(o.pov ? { walls: mapWallsFrom(o.pov.exe, log) } : {}),
+    ...(o.pov ? { walls: mapWallsFrom(o.pov.game, log) } : {}),
     ...(loader ? { loader } : { ingest }),
     ...(o.workerUrl ? { workerUrl: o.workerUrl } : {}),
   });
@@ -256,15 +257,15 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
 }
 
 /** Map collision from the openVaim install for line of sight, read once per map. A missing install or map is not cached. */
-function mapWallsFrom(exe: () => Promise<string | null>, log: Logger): (map: string) => Promise<Float32Array | null> {
+function mapWallsFrom(game: () => Promise<GameInstall | null>, log: Logger): (map: string) => Promise<Float32Array | null> {
   const cache = new Map<string, Float32Array>();
   return async (map) => {
     const key = map.toLowerCase();
     const hit = cache.get(key);
     if (hit) return hit;
-    const path = await exe();
-    if (!path) return null;
-    const walls = await mapWalls(path, map);
+    const install = await game();
+    if (!install) return null;
+    const walls = await mapWalls(install, map);
     if (!walls) {
       log.info("no map collision in openVaim, using the walk grid", { map });
       return null;

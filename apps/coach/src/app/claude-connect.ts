@@ -31,7 +31,7 @@ import {
   type ClaudeConnectResult,
 } from "@vaim-coach/contracts";
 import type { Logger } from "../api/log.js";
-import { codexCommand, codexConfigFile, codexConnected, codexHome, editCodexConfig } from "./codex-config.js";
+import { codexConfigFile, codexConnected, codexHome, codexLaunch, editCodexConfig } from "./codex-config.js";
 
 export const ASK_CLAUDE = "build me a drill for what I have to fix in my aim";
 /** The example prompt the Settings section copies. */
@@ -381,19 +381,29 @@ export async function connectAi(o: ClaudeConnectOptions, target: AiConnectTarget
   return { target, ok, message: message.slice(0, 400), clients: [c] };
 }
 
-/** An entry Coach wrote: the separate Coach's exe, or openVaim's (Coach is built in there). */
-const isOurs = (command: unknown) => typeof command === "string" && /(^|[\\/])(vaim-coach|openVaim|AimTrainer)\.exe$/i.test(command);
+/** An entry Coach wrote for a Coach in the game: openVaim.exe, or any Electron on the built-in Coach's script. */
+const builtIn = (command: string, script: string) => /(^|[\\/])(openVaim|AimTrainer)\.exe$/i.test(command) || /[\\/]coach[\\/]mcp\.mjs$/i.test(script);
+/** … and for the separate Coach: its exe, or its dist/mcp.mjs when it ran from its source folder. */
+const separate = (command: string, script: string) => /(^|[\\/])vaim-coach\.exe$/i.test(command) || /[\\/]dist[\\/]mcp\.mjs$/i.test(script);
 
 /**
  * After an update or a moved game folder: assistants that are already connected get the current path. Never connects one
- * that was not, and leaves an entry the user changed by hand. Never throws.
+ * that was not, and leaves an entry the user changed by hand. `polite` (a game that runs from its source folder) also
+ * leaves the entry of another game that is still there. Never throws.
  */
-export async function refreshAi(o: ClaudeConnectOptions): Promise<AiClient[]> {
+export async function refreshAi(o: ClaudeConnectOptions, polite = false): Promise<AiClient[]> {
   if (!existsSync(o.script)) return [];
   const env = o.env ?? process.env;
   const home = o.home ?? homedir();
   const want = mcpLaunch(o.exe, o.script);
-  const stale = (entry: unknown) => isObject(entry) && isOurs(entry["command"]) && !sameLaunch(entry, want);
+  const stale = (entry: unknown) => {
+    if (!isObject(entry) || sameLaunch(entry, want)) return false;
+    const { command, args } = entry;
+    const script: unknown = Array.isArray(args) ? args[0] : "";
+    if (typeof command !== "string" || typeof script !== "string") return false;
+    if (separate(command, script)) return true;
+    return builtIn(command, script) && !(polite && existsSync(command) && existsSync(script));
+  };
   const moved: AiClient[] = [];
   const attempt = async (client: AiClient, f: () => Promise<boolean>) => {
     try {
@@ -412,7 +422,7 @@ export async function refreshAi(o: ClaudeConnectOptions): Promise<AiClient[]> {
   await attempt("claude-code", async () => stale(await claudeCodeEntry(env, home)) && (await code(o, want)).status === "updated");
   await attempt("codex", async () => {
     const file = codexConfigFile(env, home);
-    return isOurs(await codexCommand(file)) && (await editCodexConfig(file, want)) === "updated";
+    return stale(await codexLaunch(file)) && (await editCodexConfig(file, want)) === "updated";
   });
   if (moved.length) o.log.info("connections moved to this Coach", { clients: moved });
   return moved;

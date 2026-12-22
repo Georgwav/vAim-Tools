@@ -53,4 +53,11 @@ describe("clip assets", () => {
     expect(() => clipAssets(exe, "../rook", [], { agent: null, weapons: [] })).toThrow(/bad map/);
     expect(probe(join(root, "none", "openVaim.exe")).ok).toBe(false);
   });
+
+  it("takes the two web folders of a game that runs from source", () => {
+    const game = [join(root, "resources", "site"), join(root, "resources", "base")] as const;
+    expect(probe(game).ok).toBe(true);
+    const read = (from: string | typeof game) => clipAssets(from, "Rook", ["Astra"], { agent: "Reyna", weapons: ["Sheriff"] });
+    expect(read(game)).toEqual(read(exe));
+  });
 });

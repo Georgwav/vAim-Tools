@@ -13,13 +13,17 @@ import { MAX_PAYLOAD_BYTES } from "../bridge/messages.js";
 import { resolvePaths } from "../db/paths.js";
 import { OPENVAIM_ORIGINS } from "../launcher/openvaimTarget.js";
 import { viewerWindow } from "../main/viewer-window.js";
+import type { GameInstall } from "@vaim-coach/adapter-openvaim/clip-assets";
 import type { HostInit, MainCall, ToHost, ToMain } from "./protocol.js";
 
 export interface EmbedOptions {
   exe: string;
+  /** The game's web folders (site, base); default: resources next to the exe. */
+  game?: GameInstall;
   version: string;
   isolated?: boolean;
   mcp?: boolean;
+  source?: boolean;
   getWindow: () => BrowserWindow | null;
   log?: (line: string) => void;
 }
@@ -42,7 +46,7 @@ export function createEmbeddedCoach(o: EmbedOptions): EmbeddedCoach {
   const log = o.log ?? (() => {});
   const asset = (name: string) => join(__dirname, name);
   const paths = resolvePaths();
-  const init: HostInit = { dir: __dirname, exe: o.exe, version: o.version, isolated: !!o.isolated, mcp: o.mcp ?? true };
+  const init: HostInit = { dir: __dirname, exe: o.exe, game: o.game ?? o.exe, version: o.version, isolated: !!o.isolated, mcp: o.mcp ?? true, source: !!o.source };
   const adapter = wrapBundle(readFileSync(asset("adapter.js"), "utf8"), { allowedOrigins: OPENVAIM_ORIGINS });
   // The binding the adapter calls, over the game's own preload.
   const bind = `window[${JSON.stringify(BRIDGE_BINDING)}]=function(s){window.__aimDesktop.coach.send(s)};`;

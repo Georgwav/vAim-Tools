@@ -213,7 +213,7 @@ describe("viewer: watch a whole match", () => {
     };
     const service = new ViewerService({
       db, window, source: { mapOf: async () => "Ascent", loadMatch: async () => fixtureData() },
-      pov: { exe: async () => "C:/openVaim/openVaim.exe", pageJs: async () => "" },
+      pov: { game: async () => "C:/openVaim/openVaim.exe", pageJs: async () => "" },
     });
     const match = async () => {
       const url = urls.at(-1);

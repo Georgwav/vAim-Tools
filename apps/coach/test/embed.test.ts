@@ -172,4 +172,29 @@ describe("connections after the move", () => {
     expect(readFileSync(p.codex, "utf8")).toBe('model = "x"\n');
     expect(p.cli).toEqual([]);
   });
+
+  it("also moves a separate Coach that ran from its source folder", async () => {
+    const p = pc();
+    const old = mcpLaunch(String.raw`C:\x\node_modules\electron\dist\electron.exe`, String.raw`C:\x\apps\coach\dist\mcp.mjs`);
+    writeFileSync(p.desktop, JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: old } }));
+    writeFileSync(p.code, JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: old } }));
+    writeFileSync(p.codex, codexBlock(old));
+    expect(await refreshAi(p.o, true)).toEqual(["claude-desktop", "claude-code", "codex"]);
+    expect(servers(p.desktop)).toEqual({ [MCP_SERVER_NAME]: p.want });
+  });
+
+  it("a game from source leaves the entry of an installed game that is there, an installed game takes it", async () => {
+    const p = pc();
+    const dir = mkdtempSync(join(tmpdir(), "coach-game-"));
+    undo.push(() => rmSync(dir, { recursive: true, force: true }));
+    const other = mcpLaunch(join(dir, "openVaim.exe"), join(dir, "coach", "mcp.mjs"));
+    mkdirSync(join(dir, "coach"));
+    for (const f of [other.command, other.args[0] ?? ""]) writeFileSync(f, "");
+    writeFileSync(p.desktop, JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: other } }));
+    expect(await refreshAi(p.o, true)).toEqual([]);
+    expect(await refreshAi(p.o)).toEqual(["claude-desktop"]);
+    writeFileSync(p.desktop, JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: other } }));
+    rmSync(other.command);
+    expect(await refreshAi(p.o, true)).toEqual(["claude-desktop"]);
+  });
 });

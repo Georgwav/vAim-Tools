@@ -3,18 +3,23 @@
  * come from the same build. Page messages pass through as raw JSON and are parsed in the host (contracts PageToCoach).
  */
 import type { CoachToPage, ImportPick, ScreenRect } from "@vaim-coach/contracts";
+import type { GameInstall } from "@vaim-coach/adapter-openvaim/clip-assets";
 import type { ViewerPayload } from "@vaim-coach/viewer";
 
 export interface HostInit {
   /** This folder (resources/coach): worker.mjs, mcp.mjs, pov.js. */
   dir: string;
-  /** openVaim.exe: runs the MCP server for Claude and ChatGPT, and tells where the maps are. */
+  /** The game's exe (electron.exe from source): runs the MCP server for Claude and ChatGPT. */
   exe: string;
+  /** Where the maps and models are. */
+  game: GameInstall;
   version: string;
   /** A test profile (the game sets VAIM_COACH_HOME and VAIM_DEMOS_DIR to folders in it): nothing else is read or changed. */
   isolated: boolean;
   /** Can Claude start this exe later? Not when the game runs from a temporary folder (portable). */
   mcp: boolean;
+  /** The game runs from its source folder: it does not take the connection from an installed game. */
+  source: boolean;
 }
 
 /** Things only the main process can do. */

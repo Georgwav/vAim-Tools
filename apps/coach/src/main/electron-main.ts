@@ -143,7 +143,7 @@ async function main(): Promise<void> {
     log,
     version: app.getVersion(),
     pov: {
-      exe: async () => (await findOpenVaim({ configuredPath: config.openVaimPath ?? undefined }))?.exePath ?? null,
+      game: async () => (await findOpenVaim({ configuredPath: config.openVaimPath ?? undefined }))?.exePath ?? null,
       pageJs: () => readFile(asset("pov.js"), "utf8"),
     },
     autoDownload: !background,
