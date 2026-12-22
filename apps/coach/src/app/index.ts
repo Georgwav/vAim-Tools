@@ -136,12 +136,12 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     ...(o.demosSettleMs === undefined ? {} : { demosSettleMs: o.demosSettleMs }),
     ...(o.analyzeWaitMs === undefined ? {} : { analyzeWaitMs: o.analyzeWaitMs }),
   });
-  const db = data.db;
+  const { db, ops } = data;
 
   const claude = (connect: boolean) => async (): Promise<ClaudeConnectResult> => {
     if (!o.claude) {
       log.warn("connect to claude: no MCP server in this build");
-      return { ok: false, message: "This Coach build has no Claude connector. Install Coach from the setup file, then try again.", clients: [] };
+      return { ok: false, message: "This copy can't be connected to Claude. Install the game with its setup file, then try again.", clients: [] };
     }
     return (connect ? connectClaude : disconnectClaude)({ ...o.claude, log });
   };
@@ -181,6 +181,7 @@ export async function startCoach(o: StartCoachOptions): Promise<Coach> {
     ai,
     ...(o.pickReplays ? { pickReplays: o.pickReplays } : {}),
     onImport: () => allowDownloads(),
+    onRound: (playing) => ops.hold(playing),
     matches: {
       ...(minimaps ? { map: (raw: string) => minimaps.info(raw) } : {}),
       agents: names,
@@ -295,5 +296,5 @@ const PARSER_RETRY_MS = 6 * 3_600_000;
 
 export { ParserUpdater, ParserPackManifest } from "./parser-updater.js";
 export { detectMe } from "./identity-detect.js";
-export { connectClaude, disconnectClaude, connectAi, aiConnectState, claudeDesktopDirs, mcpLaunch, ASK_CLAUDE, ASK_AI, type ClaudeConnectOptions } from "./claude-connect.js";
+export { connectClaude, disconnectClaude, connectAi, refreshAi, aiConnectState, claudeDesktopDirs, mcpLaunch, ASK_CLAUDE, ASK_AI, type ClaudeConnectOptions } from "./claude-connect.js";
 export { loadConfig, loadIdentity, saveIdentity, loadParserPack, identityPath, parserPackPath } from "./settings.js";

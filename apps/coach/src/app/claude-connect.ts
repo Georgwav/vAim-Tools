@@ -31,7 +31,7 @@ import {
   type ClaudeConnectResult,
 } from "@vaim-coach/contracts";
 import type { Logger } from "../api/log.js";
-import { codexConfigFile, codexConnected, codexHome, editCodexConfig } from "./codex-config.js";
+import { codexCommand, codexConfigFile, codexConnected, codexHome, editCodexConfig } from "./codex-config.js";
 
 export const ASK_CLAUDE = "build me a drill for what I have to fix in my aim";
 /** The example prompt the Settings section copies. */
@@ -303,7 +303,7 @@ async function apply(o: ClaudeConnectOptions, want: McpLaunch | null): Promise<C
 export function connectClaude(o: ClaudeConnectOptions): Promise<ClaudeConnectResult> {
   if (!existsSync(o.script)) {
     o.log.error("connect to claude: MCP server missing", { script: o.script });
-    return Promise.resolve({ ok: false, message: "Coach's Claude connector is missing from this install. Reinstall Coach, then try again.", clients: [] });
+    return Promise.resolve({ ok: false, message: "Coach's Claude connector is missing from this install. Reinstall it, then try again.", clients: [] });
   }
   return apply(o, mcpLaunch(o.exe, o.script));
 }
@@ -368,7 +368,7 @@ export async function connectAi(o: ClaudeConnectOptions, target: AiConnectTarget
   if (target === "claude") return { target, ...(await connectClaude(o)) };
   if (!existsSync(o.script)) {
     o.log.error("connect to chatgpt: MCP server missing", { script: o.script });
-    return { target, ok: false, message: "Coach's connector is missing from this install. Reinstall Coach, then try again.", clients: [] };
+    return { target, ok: false, message: "Coach's connector is missing from this install. Reinstall it, then try again.", clients: [] };
   }
   const c = await codex(o, mcpLaunch(o.exe, o.script));
   const ok = c.status === "added" || c.status === "updated" || c.status === "already";
@@ -379,6 +379,43 @@ export async function connectAi(o: ClaudeConnectOptions, target: AiConnectTarget
       : "The ChatGPT desktop app isn't installed on this PC. Install it (or the Codex CLI), then try again. ChatGPT in the browser: use the tunnel setup below.";
   o.log.info("connect to chatgpt", { ok, status: c.status });
   return { target, ok, message: message.slice(0, 400), clients: [c] };
+}
+
+/** An entry Coach wrote: the separate Coach's exe, or openVaim's (Coach is built in there). */
+const isOurs = (command: unknown) => typeof command === "string" && /(^|[\\/])(vaim-coach|openVaim|AimTrainer)\.exe$/i.test(command);
+
+/**
+ * After an update or a moved game folder: assistants that are already connected get the current path. Never connects one
+ * that was not, and leaves an entry the user changed by hand. Never throws.
+ */
+export async function refreshAi(o: ClaudeConnectOptions): Promise<AiClient[]> {
+  if (!existsSync(o.script)) return [];
+  const env = o.env ?? process.env;
+  const home = o.home ?? homedir();
+  const want = mcpLaunch(o.exe, o.script);
+  const stale = (entry: unknown) => isObject(entry) && isOurs(entry["command"]) && !sameLaunch(entry, want);
+  const moved: AiClient[] = [];
+  const attempt = async (client: AiClient, f: () => Promise<boolean>) => {
+    try {
+      if (await f()) moved.push(client);
+    } catch (e) {
+      o.log.warn("connection not refreshed", { client, error: String(e).slice(0, 300) });
+    }
+  };
+  for (const dir of claudeDesktopDirs(env, o.platform ?? process.platform, home)) {
+    await attempt("claude-desktop", async () => {
+      const file = join(dir, "claude_desktop_config.json");
+      const servers = (await readJsonObject(file)).data["mcpServers"];
+      return isObject(servers) && stale(servers[MCP_SERVER_NAME]) && (await editDesktopConfig(file, want)) === "updated";
+    });
+  }
+  await attempt("claude-code", async () => stale(await claudeCodeEntry(env, home)) && (await code(o, want)).status === "updated");
+  await attempt("codex", async () => {
+    const file = codexConfigFile(env, home);
+    return isOurs(await codexCommand(file)) && (await editCodexConfig(file, want)) === "updated";
+  });
+  if (moved.length) o.log.info("connections moved to this Coach", { clients: moved });
+  return moved;
 }
 
 /** What the Settings section shows: which assistants are installed and connected. Reads only, never writes. */

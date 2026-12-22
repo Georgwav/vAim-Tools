@@ -12,6 +12,8 @@ Why:
 - openVaim's updater pulls from `unkwsr/open-aim` releases, checks the SHA-256 and replaces `app.asar`. A patched asar is wiped on every update, and a fork would mean merging and rebuilding every upstream release.
 - With injection, upstream updates land the same day and nothing gets merged. If upstream changes something we depend on, only the affected Coach feature turns off. The game keeps working.
 
+**Built into vAim (since 2026-12-22):** our own build, vAim, carries Coach itself, so its players install and start nothing else. The same code runs without the Electron shell: `apps/coach/src/embed/host.ts` is a utility process of the game (crash isolation, below-normal priority), `embed/main.ts` is the thin part in the game's main process (adapter injection, page messages, windows, file picker; no DuckDB there). There is no launcher, CDP, debug port, tray or updater of its own; vAim's updater ships it. Data folder, Local API and the MCP server's name are the same as the separate Coach's, which is closed and uninstalled at the first start (`embed/retire.ts`). The separate app below stays for a normal openVaim install.
+
 **Fallback (Plan B):** fork with a repointed updater plus CI that auto-merges upstream releases. Use it only if upstream blocks injection (see §11).
 
 ```

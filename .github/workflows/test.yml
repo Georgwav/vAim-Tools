@@ -49,3 +49,35 @@ jobs:
           if (-not (Test-Path apps/coach/release/win-unpacked/resources/app.asar.unpacked/node_modules/@duckdb/node-bindings-win32-x64)) { throw "DuckDB win32 binding not packaged" }
           if (-not (Test-Path apps/coach/release/win-unpacked/resources/app.asar.unpacked/dist/worker.mjs)) { throw "analysis worker not unpacked" }
           if (-not (Test-Path apps/coach/release/win-unpacked/resources/app-update.yml)) { throw "no app-update.yml: electron-updater cannot find releases" }
+
+  # Coach as part of vAim: built the way vAim's build takes it, then run in a real Electron, taking over from an
+  # installed and running separate Coach.
+  embed:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @vaim-coach/coach run dist
+      - run: pnpm --filter @vaim-coach/coach run embed
+      - run: node node_modules/electron/install.js
+        working-directory: apps/coach
+      - name: Install and start the separate Coach
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/coach/release -Filter 'vaim-coach-setup-*.exe' | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'vaim-coach.exe' | Select-Object -First 1
+          if (-not $exe) { throw "the separate Coach was not installed" }
+          "OLD_COACH_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+          Start-Process $exe.FullName
+          foreach ($i in 1..60) { if (Test-Path "$env:APPDATA/VaimCoach/api.json") { break }; Start-Sleep 1 }
+          Get-Content "$env:APPDATA/VaimCoach/logs/coach.log" -ErrorAction Ignore
+      - run: node_modules\.bin\electron.cmd smoke/embed.cjs --upgrade
+        shell: cmd
+        working-directory: apps/coach

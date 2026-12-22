@@ -16,3 +16,4 @@ pack.json
 *.duckdb
 *.duckdb.wal
 release/
+/apps/coach/embed/

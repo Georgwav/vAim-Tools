@@ -114,6 +114,7 @@ export class Operations {
   private line: { file: ReplayFile; run: () => Promise<void>; skip: () => void }[] = [];
   private working = false;
   private stopped = false;
+  private held: { until: Promise<void>; release: () => void } | null = null;
   private readonly settled = new Set<() => void>();
   /** Every replay in the pipeline with its stage. */
   readonly progress = new ProgressTracker();
@@ -296,10 +297,25 @@ export class Operations {
     void this.work();
   }
 
+  /** While a round is played no further replay is started (rule 6). The one being read goes on. */
+  hold(on: boolean): void {
+    if (on && !this.held && !this.stopped) {
+      let release = () => {};
+      const until = new Promise<void>((r) => (release = r));
+      this.held = { until, release };
+    } else if (!on) {
+      this.held?.release();
+      this.held = null;
+    }
+  }
+
   private async work(): Promise<void> {
     if (this.working) return;
     this.working = true;
-    for (let next = this.line.shift(); next; next = this.line.shift()) {
+    for (;;) {
+      while (this.held) await this.held.until;
+      const next = this.line.shift();
+      if (!next) break;
       await next.run();
       await this.running.get(next.file.sha256);
       for (const cb of this.settled) cb();
@@ -310,6 +326,7 @@ export class Operations {
   /** Shutdown: finishes the replay being read, leaves the others queued for the next start (resume). */
   async stop(): Promise<void> {
     this.stopped = true;
+    this.hold(false);
     for (const w of this.line.splice(0)) w.skip();
     await this.idle();
   }

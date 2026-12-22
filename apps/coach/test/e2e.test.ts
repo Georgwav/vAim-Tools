@@ -266,7 +266,7 @@ describe("Phase 4 end to end", { timeout: 120_000 }, () => {
   });
 
   it("Connect to Claude answers what to do when this build has no MCP bundle", async () => {
-    expect(await coach.connectClaude()).toMatchObject({ ok: false, clients: [], message: expect.stringContaining("Claude connector") });
+    expect(await coach.connectClaude()).toMatchObject({ ok: false, clients: [], message: expect.stringContaining("can't be connected to Claude") });
   });
 
   it("Update all triggers openVaim's own updater", async () => {

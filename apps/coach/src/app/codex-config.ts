@@ -270,3 +270,15 @@ export async function editCodexConfig(file: string, want: StdioLaunch | null): P
   }
   return want === null ? "removed" : current === null ? "added" : "updated";
 }
+
+/** The command in our table, null when absent or not a plain string. */
+export async function codexCommand(file: string): Promise<string | null> {
+  const { current } = await readCodexConfig(file);
+  const raw = /^\s*command\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*')\s*(?:#.*)?$/m.exec(current ?? "")?.[1];
+  if (!raw) return null;
+  try {
+    return raw.startsWith("'") ? raw.slice(1, -1) : (JSON.parse(raw) as string);
+  } catch {
+    return null; // a TOML escape JSON doesn't know
+  }
+}

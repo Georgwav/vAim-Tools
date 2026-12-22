@@ -59,6 +59,8 @@ export interface ControllerOptions {
    * for "folder"); null or [] when the user cancels. Omitted (tests without a picker, headless): imports fail politely.
    */
   pickReplays?: (pick: ImportPick) => Promise<readonly string[] | null>;
+  /** A round started or ended (a page that loads is in none). */
+  onRound?: (playing: boolean) => void;
   /** The user asked to import: a Coach the game started in the background may download what it needs from now on. */
   onImport?: () => void;
 }
@@ -196,6 +198,8 @@ export class CoachController {
         log.info("adapter hello", { adapter: m.adapterVersion, openVaim: m.openVaimVersion });
         this.skinSent = "";
         this.resultsAsked = false;
+        this.locked = false; // a page that just loaded is in no round
+        this.o.onRound?.(false);
         return;
       case "features":
         if (m.features.skin?.ok) await this.sendSkin();
@@ -222,6 +226,7 @@ export class CoachController {
         return this.refreshPanel();
       case "pointerLock":
         this.locked = m.locked;
+        this.o.onRound?.(m.locked);
         if (m.locked) this.o.viewer.close(); // nothing runs during a round
         if (!m.locked && this.dirty) await this.refreshPanel();
         if (!m.locked && this.matchesDirty) await this.refreshMatches();

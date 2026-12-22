@@ -5,7 +5,7 @@ import { API_HEALTH_PATH, ErrorBody, Health, MCP_TOOLS, apiRpcPath, type McpTool
 import { afterEach, describe, expect, it } from "vitest";
 import { startCoachData, type CoachData } from "../src/api/index.js";
 import { nullLogger } from "../src/api/log.js";
-import { readApiInfo } from "../src/api/server.js";
+import { readApiInfo } from "../src/api/api-file.js";
 import { MATCH, analysis, fakeServices, tempPaths } from "./t5-helpers.js";
 
 let t: ReturnType<typeof tempPaths>;

@@ -3,7 +3,7 @@
 Read `ARCHITECTURE.md` first. Your track and the files you own are in `TASKS.md`.
 
 ## Hard rules
-1. **Never modify openVaim.** Not its install, not its `app.asar`, not files in `%APPDATA%\AimTrainer`. All interaction goes through `packages/adapter-openvaim` at runtime.
+1. **Never modify openVaim** (vAim, our own build, is the exception: it carries Coach in `resources/coach`, see ARCHITECTURE §1). Not its install, not its `app.asar`, not files in `%APPDATA%\AimTrainer`. All interaction goes through `packages/adapter-openvaim` at runtime.
 2. **Only `packages/adapter-openvaim/src/hooks/*` may know openVaim internals** (selectors, storage keys, window globals, IPC names). Every hook exports `probe(): {ok, detail}`. A failing probe disables that feature. It never throws into the game.
 3. **Contracts are law.** Types come from `packages/contracts` (zod). Parse at every boundary: bridge messages, Local API, MCP, DuckDB reads, files. Changing a contract = its own PR, done first, all tracks rebase.
 4. **No LLM in the analysis path.** Detection, metrics, scoring and clip text are deterministic code + templates. Claude only reads the WeaknessReport.
@@ -31,6 +31,7 @@ Typed against contracts · tests pass · failure paths logged and degrade gracef
 - Tests live in `<pkg>/test/**/*.test.ts` (or next to source as `*.test.ts`). One root vitest run covers all packages.
 - Contract map: `common` (ids, ProbeResult, ErrorBody, `AI · ` prefix) · `metrics` · `config` (CoachConfig + `DEFAULT_CONFIG` + `parseConfig`) · `replay` (Replay, Engagement, Clip, WeaknessReport, `estimateTokens`) · `trainer` (Drill/AiDrill mirroring openVaim `scenario-format.md`, Playlist, RoundResult, templates, UndoSnapshot) · `track` (viewer data) · `bridge` (PageToCoach / CoachToPage, FeatureMatrix) · `mcp` (`MCP_TOOLS` input/output per §10 tool) · `api` (api.json, Local API paths, InboxItem, app paths, log line).
 - Coach app (Phase 4): `apps/coach/src/app` wires every track (`startCoach`, Electron-free, e2e-tested); `src/main` is the Electron shell. `pnpm --filter @vaim-coach/coach run dist` builds the installer into `apps/coach/release/`. First run is zero-touch: Coach finds the PUUID in VALORANT's `Saved\Config\<puuid>-<region>` folders (else its logs) among the match players and saves `identity.json`, and installs the newest published `parser-*` release (vrfkit + tools + embedded Python, every file SHA-checked) into `parser/` with `parser/pack.json`. Both files can also be written by hand. Parser packs are built by `release.yml` (workflow_dispatch, `vrfkit_tag`) as drafts; the canary publishes them.
+- Coach inside vAim: `pnpm --filter @vaim-coach/coach run embed` → `apps/coach/embed/`; `electron smoke/embed.cjs` (in `apps/coach`) runs it. vAim pins a commit of this repo in its `scripts/coach-version.json`; bump it there to ship a change.
 - The Local API is `POST /v1/rpc/<tool>` for every `MCP_TOOLS` entry, plus `GET /v1/health`, with `Authorization: Bearer <token>`.
 
 ## Fixtures (local only, `fixtures/` is git-ignored)

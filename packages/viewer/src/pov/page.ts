@@ -136,7 +136,7 @@ const post = async (path: string, body = "") => {
 };
 /** Coach's answer to the "Claude" button. */
 const ClaudeReply = z.object({ ok: z.boolean(), message: z.string().min(1).max(500) });
-const CLAUDE_FAILED = "Could not connect Claude. Use the tray menu.";
+const CLAUDE_FAILED = "Could not connect Claude. Try it in Settings, General.";
 const connectClaude = async (): Promise<string> => {
   const r = await fetch("claude", { method: "POST", body: "" });
   if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
