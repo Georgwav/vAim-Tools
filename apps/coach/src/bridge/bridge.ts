@@ -1,23 +1,11 @@
-import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import CDP from "chrome-remote-interface";
-import {
-  BRIDGE_BINDING,
-  BRIDGE_PROTOCOL,
-  CoachToPage,
-  PageToCoach,
-  type FeatureMatrix,
-} from "@vaim-coach/contracts";
+import { BRIDGE_BINDING, type CoachToPage, type FeatureMatrix, type PageToCoach } from "@vaim-coach/contracts";
 import { nullLogger, type Logger } from "../launcher/types.js";
 import { deliverExpression, wrapBundle } from "./inject.js";
+import { envelope, parsePayload, PendingAcks, type Ack, type CoachToPageBody } from "./messages.js";
 
-/** Payloads larger than this from the page are dropped. */
-export const MAX_PAYLOAD_BYTES = 256 * 1024;
-
-type Ack = Extract<PageToCoach, { type: "ack" }>;
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-/** A CoachToPage message without the envelope; the bridge fills in `v` and `id`. */
-export type CoachToPageBody = DistributiveOmit<CoachToPage, "v" | "id">;
+export { MAX_PAYLOAD_BYTES, type CoachToPageBody } from "./messages.js";
 
 export interface BridgeOptions {
   port: number;
@@ -33,12 +21,6 @@ export interface BridgeOptions {
 interface Attached {
   id: string;
   client: CDP.Client;
-}
-
-interface Pending {
-  resolve(a: Ack): void;
-  reject(e: Error): void;
-  timer: NodeJS.Timeout;
 }
 
 /**
@@ -59,7 +41,7 @@ export class CoachBridge extends EventEmitter<{
   private readonly targets = new Map<string, Attached>();
   private readonly connecting = new Set<string>();
   private readonly featureByTarget = new Map<string, FeatureMatrix>();
-  private readonly pending = new Map<string, Pending>();
+  private readonly acks = new PendingAcks();
   private timer: NodeJS.Timeout | null = null;
   private closed = false;
 
@@ -93,7 +75,7 @@ export class CoachBridge extends EventEmitter<{
 
   /** Fire-and-forget. Returns how many windows had a receiver. */
   async post(body: CoachToPageBody, targetId?: string): Promise<number> {
-    return this.deliver(this.envelope(body), targetId);
+    return this.deliver(envelope(body), targetId);
   }
 
   /**
@@ -101,44 +83,19 @@ export class CoachBridge extends EventEmitter<{
    * Goes to one window (the given one, else the first attached). Rejects on timeout or if nothing received it.
    */
   async request(body: CoachToPageBody, opts: { targetId?: string; timeoutMs?: number } = {}): Promise<Ack> {
-    const msg = this.envelope(body);
+    const msg = envelope(body);
     const targetId = opts.targetId ?? this.attachedTargets[0];
     if (!targetId) throw new Error("openVaim is not attached");
-    const ack = new Promise<Ack>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(msg.id);
-        reject(new Error(`no ack for ${msg.type} within ${opts.timeoutMs ?? 10_000} ms`));
-      }, opts.timeoutMs ?? 10_000);
-      timer.unref();
-      this.pending.set(msg.id, { resolve, reject, timer });
-    });
-    const n = await this.deliver(msg, targetId);
-    if (n === 0) {
-      this.settle(msg.id, new Error("adapter not loaded in openVaim"));
-    }
-    return ack;
+    return this.acks.request(msg, () => this.deliver(msg, targetId), opts.timeoutMs);
   }
 
   async close(): Promise<void> {
     this.closed = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    for (const id of [...this.pending.keys()]) this.settle(id, new Error("bridge closed"));
+    this.acks.failAll("bridge closed");
     await Promise.all([...this.targets.values()].map((t) => t.client.close().catch(() => {})));
     this.targets.clear();
-  }
-
-  private envelope(body: CoachToPageBody): CoachToPage {
-    return CoachToPage.parse({ ...body, v: BRIDGE_PROTOCOL, id: randomUUID() });
-  }
-
-  private settle(id: string, result: Ack | Error) {
-    const p = this.pending.get(id);
-    if (!p) return;
-    this.pending.delete(id);
-    clearTimeout(p.timer);
-    if (result instanceof Error) p.reject(result);
-    else p.resolve(result);
   }
 
   private async deliver(msg: CoachToPage, targetId?: string): Promise<number> {
@@ -217,24 +174,15 @@ export class CoachBridge extends EventEmitter<{
   }
 
   private onBinding(payload: string, targetId: string): void {
-    if (payload.length > MAX_PAYLOAD_BYTES) {
-      this.log.warn("bridge.payload_too_large", { target: targetId, bytes: payload.length });
-      return;
-    }
-    let msg: PageToCoach;
-    try {
-      msg = PageToCoach.parse(JSON.parse(payload));
-    } catch (e) {
-      this.log.warn("bridge.bad_message", { target: targetId, err: String(e).slice(0, 500) });
-      return;
-    }
+    const msg = parsePayload(payload, targetId, this.log);
+    if (!msg) return;
     switch (msg.type) {
       case "features":
         this.featureByTarget.set(targetId, msg.features);
         this.emit("features", msg.features, targetId);
         break;
       case "ack":
-        this.settle(msg.id, msg);
+        this.acks.settle(msg.id, msg);
         break;
       case "log":
         this.log[msg.level]("page.log", { target: targetId, msg: msg.msg });

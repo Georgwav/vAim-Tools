@@ -46,7 +46,7 @@ function offlineServices(config: CoachConfig): CoachServices {
 
 /** One read against the DB, opened read-only for the call only so Coach can take the write lock at any time. */
 export async function readOffline<K extends McpToolName>(paths: CoachPaths, log: Logger, tool: K, input: unknown): Promise<McpOutput<K>> {
-  if (!existsSync(paths.db)) throw new CoachOfflineError("Coach is not running and has no data yet. Start Coach once.");
+  if (!existsSync(paths.db)) throw new CoachOfflineError("Coach is not running and has no data yet. Start the game once.");
   let db: CoachDb;
   try {
     db = await CoachDb.open(paths.db, { readOnly: true });

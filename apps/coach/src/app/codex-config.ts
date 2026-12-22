@@ -270,3 +270,18 @@ export async function editCodexConfig(file: string, want: StdioLaunch | null): P
   }
   return want === null ? "removed" : current === null ? "added" : "updated";
 }
+
+/** The command and arguments in our table; null when there is no table or its command is not a plain string. */
+export async function codexLaunch(file: string): Promise<{ command: string; args: string[] } | null> {
+  const { current } = await readCodexConfig(file);
+  const string = `"(?:[^"\\\\]|\\\\.)*"|'[^']*'`;
+  const read = (raw: string) => (raw.startsWith("'") ? raw.slice(1, -1) : (JSON.parse(raw) as string));
+  const command = new RegExp(`^\\s*command\\s*=\\s*(${string})\\s*(?:#.*)?$`, "m").exec(current ?? "")?.[1];
+  const args = /^\s*args\s*=\s*\[([\s\S]*?)\]\s*(?:#.*)?$/m.exec(current ?? "")?.[1] ?? "";
+  if (!command) return null;
+  try {
+    return { command: read(command), args: [...args.matchAll(new RegExp(string, "g"))].map((m) => read(m[0])) };
+  } catch {
+    return null; // a TOML escape JSON doesn't know
+  }
+}

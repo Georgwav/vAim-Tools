@@ -5,13 +5,13 @@
  * Port + token are published in api.json for the MCP server.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { dirname } from "node:path";
 import { API_HEALTH_PATH, API_VERSION, ApiInfo, Health, MCP_TOOLS, McpToolName, type ErrorBody, type ErrorCode } from "@vaim-coach/contracts";
 import { z, ZodError } from "zod";
 import type { CoachPaths } from "../db/paths.js";
+import { readApiInfo, writeApiInfo } from "./api-file.js";
 import type { Logger } from "./log.js";
 import { BadRequestError, NotFoundError, type Operations } from "./ops.js";
 import { UnavailableError } from "./services.js";
@@ -142,22 +142,6 @@ export class LocalApi {
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(text), "cache-control": "no-store" });
     res.end(text);
     this.opts.log.info("api", { method: req.method, path, status, ms: Date.now() - started });
-  }
-}
-
-/** Atomic write; owner-only mode where the OS honours it. */
-export function writeApiInfo(file: string, info: ApiInfo): void {
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(info), { mode: 0o600 });
-  renameSync(tmp, file);
-}
-
-export function readApiInfo(file: string): ApiInfo | null {
-  try {
-    return ApiInfo.parse(JSON.parse(readFileSync(file, "utf8")));
-  } catch {
-    return null;
   }
 }
 

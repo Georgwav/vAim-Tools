@@ -71,5 +71,5 @@ export { CoachDb, AnalysisResult, ReplayFile, pendingMatchId } from "../db/datab
 export { resolvePaths, type CoachPaths } from "../db/paths.js";
 export { Operations, type Trainer, type TrainResult } from "./ops.js";
 export { UnavailableError, type CoachServices } from "./services.js";
-export { readApiInfo } from "./server.js";
+export { readApiInfo } from "./api-file.js";
 export { fileLogger, type Logger } from "./log.js";

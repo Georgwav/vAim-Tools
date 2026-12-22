@@ -14,6 +14,7 @@
   "scripts": {
     "build": "node build.mjs --minify",
     "dist": "pnpm -w run build && electron-builder --win --publish never",
+    "embed": "pnpm --filter @vaim-coach/adapter-openvaim --filter @vaim-coach/viewer run build && node build-embed.mjs",
     "start": "node build.mjs && electron ."
   },
   "dependencies": {

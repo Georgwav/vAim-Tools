@@ -219,7 +219,7 @@ const STATUS: Record<PanelMode, string> = {
 /** The stage without a weakness to show: tag, headline, what happens next (template text, never LLM). */
 const STAGE: Record<PanelMode, readonly [tag: string, say: string, text: string]> = {
   connecting: ["One moment", "Connecting to Coach", "This takes a few seconds."],
-  offline: ["Start Coach", "The Coach app is not running", "Start it on this PC. Your last match then shows up here by itself."],
+  offline: ["One moment", "Coach is not running", "It comes back by itself in a moment. If it does not, restart the game."],
   analyzing: ["New match", "Coach is reading your match", "The first thing to fix shows up here when it is done."],
   waiting: ["New VALORANT patch", "Coach can't read this patch yet", "It needs an update first, then it reads this match by itself."],
   failed: ["That didn't work", "Coach couldn't read this match", "Your next match gets a fresh try."],

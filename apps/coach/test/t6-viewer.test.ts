@@ -339,7 +339,7 @@ describe("3D match player", () => {
     const showPov = vi.fn();
     for (const exe of [null, "C:/nowhere/openVaim.exe"]) {
       const shown: unknown[] = [];
-      const { service } = setup({ window: { show: async (p) => void shown.push(p), showPov }, pov: { exe: async () => exe, pageJs: async () => "" } });
+      const { service } = setup({ window: { show: async (p) => void shown.push(p), showPov }, pov: { game: async () => exe, pageJs: async () => "" } });
       await service.watch(id);
       expect(shown).toHaveLength(1);
     }

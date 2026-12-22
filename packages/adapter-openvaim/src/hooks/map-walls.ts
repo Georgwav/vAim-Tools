@@ -10,8 +10,9 @@
 // "greybox" holds dev blockout meshes and "projectile"/"kill"/"gameplay" are ability, death and door volumes.
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { ProbeResult } from "@vaim-coach/contracts";
+import { webRoots, type GameInstall } from "./clip-assets.js";
 import { fail, ok } from "./types.js";
 
 /** Collision sets that block sight. */
@@ -27,8 +28,8 @@ interface Set3x4 {
   m: number[];
 }
 
-const roots = (exe: string) => ["site", "base"].map((r) => join(dirname(exe), "resources", r, "aim-maps"));
-const fileOf = (exe: string, id: string) => roots(exe).map((d) => join(d, `${id}.collision.json`)).find(existsSync);
+const roots = (game: GameInstall) => webRoots(game).map((r) => join(r, "aim-maps"));
+const fileOf = (game: GameInstall, id: string) => roots(game).map((d) => join(d, `${id}.collision.json`)).find(existsSync);
 
 const isNums = (v: unknown): v is number[] => Array.isArray(v) && v.every((n) => typeof n === "number");
 
@@ -37,10 +38,10 @@ const isNums = (v: unknown): v is number[] => Array.isArray(v) && v.every((n) =>
  * `map`: the replay's map name ("Plummet"), which openVaim uses as file name.
  * null when the install has no collision for that map. Throws on a malformed file.
  */
-export async function mapWalls(exe: string, map: string): Promise<Float32Array | null> {
+export async function mapWalls(game: GameInstall, map: string): Promise<Float32Array | null> {
   const id = map.toLowerCase();
   if (!/^[a-z0-9_-]+$/.test(id)) throw new Error(`bad map name ${map}`);
-  const file = fileOf(exe, id);
+  const file = fileOf(game, id);
   if (!file) return null;
   const j = JSON.parse(await readFile(file, "utf8")) as { prims?: unknown; sets?: Record<string, unknown> };
   if (!Array.isArray(j.prims) || typeof j.sets !== "object" || j.sets === null) throw new Error(`${id}.collision.json: no prims/sets`);
@@ -72,9 +73,9 @@ export async function mapWalls(exe: string, map: string): Promise<Float32Array |
   return out;
 }
 
-export function probe(exe: string): ProbeResult {
+export function probe(game: GameInstall): ProbeResult {
   try {
-    const maps = roots(exe).flatMap((d) => (existsSync(d) ? readdirSync(d) : [])).filter((f) => f.endsWith(".collision.json"));
+    const maps = roots(game).flatMap((d) => (existsSync(d) ? readdirSync(d) : [])).filter((f) => f.endsWith(".collision.json"));
     return maps.length > 0 ? ok(`${maps.length} maps with collision`) : fail("no map collision in the openVaim install");
   } catch (e) {
     return fail(String(e));

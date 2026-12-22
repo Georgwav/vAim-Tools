@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 import globals from "globals";
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/node_modules/**", "**/out/**", "coverage/**"] },
+  { ignores: ["**/dist/**", "**/node_modules/**", "**/out/**", "apps/coach/embed/**", "coverage/**"] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   {
@@ -25,5 +25,9 @@ export default tseslint.config(
     files: ["**/*.{js,mjs,cjs}"],
     languageOptions: { globals: { ...globals.node } },
     rules: { "no-console": "off" },
+  },
+  {
+    files: ["**/*.cjs"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
   },
 );

@@ -8,15 +8,13 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, Tray } from "electron";
+import { app, dialog, Menu, nativeImage, Notification, Tray } from "electron";
 import electronUpdater from "electron-updater";
 import { ATTACH_FLAG, type ImportPick, type PanelState } from "@vaim-coach/contracts";
-import type { ViewerPayload } from "@vaim-coach/viewer";
 import { fileLogger } from "../api/log.js";
 import { resolvePaths } from "../db/paths.js";
 import { createCoachLauncher, createTray, defaultKillSwitchDeps, findOpenVaim, loadAdapterBundle, readGameInfo, writeLaunchInfo, type CoachSession, type ElectronLike } from "../launcher/index.js";
-import { viewerHtml } from "../viewer/html.js";
-import { povWindow } from "./pov-window.js";
+import { viewerWindow } from "./viewer-window.js";
 import type { PageChannel } from "../app/services.js";
 import { loadConfig, sessionChannel, startCoach, type Coach } from "../app/index.js";
 
@@ -56,41 +54,6 @@ function setupUpdater(): void {
   autoUpdater.on("update-not-available", () => (coachStatus = "current"));
   autoUpdater.on("error", (e) => log.warn("coach updater", { error: String(e) }));
   void autoUpdater.checkForUpdates().catch((e: unknown) => log.warn("coach update check failed", { error: String(e) }));
-}
-
-/** The viewer window: inline bundle, strict CSP, no node; the preload exposes window.coachViewer. */
-function viewerWindow(getCoach: () => Coach | null) {
-  let win: BrowserWindow | null = null;
-  let payload: ViewerPayload | null = null;
-  ipcMain.handle("viewer:load", () => payload);
-  ipcMain.handle("viewer:markReviewed", (_e, req: unknown) => {
-    const c = getCoach();
-    if (!c) throw new Error("Coach is not ready");
-    return c.viewer.markReviewed(req);
-  });
-  return {
-    async show(p: ViewerPayload) {
-      payload = p;
-      const file = join(paths.home, "viewer.html");
-      await writeFile(file, viewerHtml(await readFile(asset("viewer.js"), "utf8")));
-      if (!win || win.isDestroyed()) {
-        win = new BrowserWindow({
-          width: 1280,
-          height: 860,
-          title: "Coach · Clip viewer",
-          autoHideMenuBar: true,
-          backgroundColor: "#0f1923", // no white flash before the page paints
-          webPreferences: { preload: asset("preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
-        });
-        win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-        win.webContents.on("will-navigate", (e) => e.preventDefault());
-      }
-      await win.loadFile(file);
-      win.show();
-      win.focus();
-    },
-    showPov: povWindow(),
-  };
 }
 
 /** Tray "Connect to Claude": write Claude's config, then say what happened and what to ask. */
@@ -168,12 +131,19 @@ async function main(): Promise<void> {
   let coach: Coach | null = null;
   coach = await startCoach({
     channel: session ? sessionChannel(session) : offlineChannel,
-    viewerWindow: viewerWindow(() => coach),
+    viewerWindow: viewerWindow({
+      home: paths.home,
+      asset,
+      markReviewed: (req) => {
+        if (!coach) throw new Error("Coach is not ready");
+        return coach.viewer.markReviewed(req);
+      },
+    }),
     paths,
     log,
     version: app.getVersion(),
     pov: {
-      exe: async () => (await findOpenVaim({ configuredPath: config.openVaimPath ?? undefined }))?.exePath ?? null,
+      game: async () => (await findOpenVaim({ configuredPath: config.openVaimPath ?? undefined }))?.exePath ?? null,
       pageJs: () => readFile(asset("pov.js"), "utf8"),
     },
     autoDownload: !background,

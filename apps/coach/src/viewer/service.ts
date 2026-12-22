@@ -12,7 +12,7 @@ import { DEFAULT_CONFIG, DEFAULT_LOOK, type AiDrill, type Clip, type ClipStatus,
 import { MarkReviewedRequest, ViewerPayload } from "@vaim-coach/viewer";
 import { buildClipTrack, type ViewerMatch } from "./build-track.js";
 import type { MinimapStore, ViewerLog } from "./minimaps.js";
-import { clipAssets } from "@vaim-coach/adapter-openvaim/clip-assets";
+import { clipAssets, type GameInstall } from "@vaim-coach/adapter-openvaim/clip-assets";
 import { deathsOf, momentOf } from "./moment.js";
 import { povMatch } from "./pov-scene.js";
 import { PovServer } from "./pov.js";
@@ -58,8 +58,8 @@ export class ViewerError extends Error {
 }
 
 export interface PovOptions {
-  /** openVaim.exe, null when it is not installed. */
-  exe: () => Promise<string | null>;
+  /** Where the game is, null when it is not installed. */
+  game: () => Promise<GameInstall | null>;
   /** Built packages/viewer/dist/pov.js. */
   pageJs: () => Promise<string>;
   /** Crosshair, aspect ratio and gun position from openVaim's settings. */
@@ -116,14 +116,14 @@ export class ViewerService {
       if (!clip) throw new ViewerError("no_data", `match ${matchId} has no mistakes to show without the 3D player`);
       await this.open(clip.id);
     };
-    const exe = window.showPov ? await pov?.exe() : null;
-    if (!pov || !window.showPov || !exe) return fallback();
+    const game = window.showPov ? await pov?.game() : null;
+    if (!pov || !window.showPov || !game) return fallback();
     const { viewer } = this.o.config?.() ?? DEFAULT_CONFIG;
     const warn = (msg: string) => this.log("warn", "pov: assets", { msg });
     const map = await this.o.source.mapOf(matchId);
     let mapFiles: Record<string, string>;
     try {
-      mapFiles = clipAssets(exe, map ?? "", [], { agent: null, weapons: [] }, warn).files;
+      mapFiles = clipAssets(game, map ?? "", [], { agent: null, weapons: [] }, warn).files;
     } catch (e) {
       this.log("warn", "viewer: no 3D map, opening the minimap", { map, error: String(e) });
       return fallback();
@@ -138,7 +138,7 @@ export class ViewerService {
         const { players, shots } = data.match;
         const me = players.find((p) => p.subject === data.meSubject);
         const own = { agent: me?.agent ?? null, weapons: shots.flatMap((s) => (s.subject === data.meSubject && s.weapon_name ? [s.weapon_name] : [])) };
-        const assets = clipAssets(exe, map ?? "", players.flatMap((p) => p.agent ?? []), own, warn);
+        const assets = clipAssets(game, map ?? "", players.flatMap((p) => p.agent ?? []), own, warn);
         return { ...povMatch({ data, clips, startClipId: clip?.id ?? null, viewer, assets }), files: assets.files };
       },
       onReviewed: async (id) => {

@@ -176,7 +176,7 @@ describe("Coach screen states, Esc and outside clicks", () => {
     expect(say()).toBe("Connecting to Coach");
     const states: [PanelState, string, boolean][] = [
       [EMPTY_STATE, "Play a VALORANT match", true], [at("converting"), "Coach is reading your match", false], [at("failed"), "Coach couldn't read this match", true],
-      [at("waiting_for_parser"), "Coach can't read this patch yet", true], [at("done"), "Nothing stood out", true], [{ ...EMPTY_STATE, health: "down" }, "The Coach app is not running", false],
+      [at("waiting_for_parser"), "Coach can't read this patch yet", true], [at("done"), "Nothing stood out", true], [{ ...EMPTY_STATE, health: "down" }, "Coach is not running", false],
     ];
     for (const [state, headline, warmup] of states) {
       panel.setState(state);
